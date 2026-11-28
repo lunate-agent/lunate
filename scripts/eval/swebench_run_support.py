@@ -61,7 +61,14 @@ def load_definition(path: Path) -> dict:
                 f"arm '{arm_id(model)}' names tool '{tool}', which the harness does not run; "
                 "use 'lunate' or 'mini-swe-agent'"
             )
-        if model.get("tier") != DECISION_TIER:
+        if model.get("tier") == DECISION_TIER:
+            # mini-swe-agent has no decision layer, so a decision arm has exactly one tool.
+            if tool != "lunate":
+                raise ValueError(
+                    f"decision arm '{arm_id(model)}' names tool '{tool}'; mini-swe-agent has no "
+                    "decision layer, so a decision arm runs only as a lunate arm"
+                )
+        else:
             validate_single_model_arm(model)
         validate_semantic_search(model, tool)
     lunate_models = {arm_chat_model(model) for model in models if arm_tool(model) == "lunate"}

@@ -167,6 +167,24 @@ class SwebenchArmDefinitionTests(unittest.TestCase):
     def test_a_run_without_a_lunate_arm_is_refused(self) -> None:
         self.assert_refused([baseline_arm()], "at least one lunate arm")
 
+    def test_a_decision_arm_on_the_baseline_tool_is_refused(self) -> None:
+        decision = {
+            "arm": "budget-with-decisions",
+            "tool": "mini-swe-agent",
+            "tier": "decision",
+            "main": {"id": MODEL, "credential": "CHAT_KEY"},
+            "decision": {"id": "opencode-go/glm-5.3-flash", "credential": "CHAT_KEY"},
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+
+        # mini-swe-agent has no decision layer, so the arm shape the baseline runs cannot carry
+        # one: the loader refuses it instead of admitting a configuration nothing can run.
+        self.assert_refused(
+            [lunate_arm("semantic-search-off", "off"), decision],
+            "runs only as a lunate arm",
+        )
+
 
 class SwebenchSemanticSearchHomeTests(unittest.TestCase):
     def arm(self) -> dict:

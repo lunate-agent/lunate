@@ -151,7 +151,8 @@ its `tier`, its model id and the credential variable that serves it, and a Lunat
 `semanticSearch` (`on` or `off`). An `on` arm also names the embeddings model and that model's
 credential (`GOOGLE_API_KEY` for `google/gemini-embedding-001`); an `off` arm names neither, and a
 `mini-swe-agent` arm cannot enable a Lunate tool. The definition loader refuses a malformed arm
-instead of skipping it, and a baseline arm whose model no Lunate arm runs.
+instead of skipping it, a baseline arm whose model no Lunate arm runs, and a decision arm that names
+any tool but `lunate` — mini-swe-agent has no decision layer to run it.
 
 The orchestrator turns an `on` arm into a prepared home in the run tree
 (`<run>/lunate-home/semantic-search-on/settings.json` and `providers.json`): `tools.extra` names the
