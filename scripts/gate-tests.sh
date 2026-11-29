@@ -409,6 +409,17 @@ for shard_bad in '2' '1/0' '0/2' '3/2' '4/2' 'a/2' '1/a' '1//2' '1/2/3' '' '  1/
   fi
 done
 
+# The indices 1..n, one per line, for the checks below to loop over. Pure bash on purpose: the macOS
+# runner ships no `seq` (it is GNU coreutils), and a `for i in $(seq 1 n)` whose command is missing
+# runs zero times instead of failing, so the partition checks compared empty lists and the gate went
+# red on a platform whose partition was right (#1056). The loop must not need an external tool.
+shard_indices() {
+  local index
+  for ((index = 1; index <= $1; index++)); do
+    printf '%s\n' "$index"
+  done
+}
+
 # One shard's slice of the real lunate.slnx for one culture pass, from the recorded weight table.
 shard_slice() {
   SHARD_I="$1" SHARD_N="$2" verify_shard_projects "${3:-default}"
@@ -424,10 +435,10 @@ shard_load() {
 # self-test proves the arithmetic the gate enforces.
 shard_over_a_third() {
   local shard_count="$1" shard_index total=0 load
-  for shard_index in $(seq 1 "$shard_count"); do
+  for shard_index in $(shard_indices "$shard_count"); do
     total=$((total + $(shard_load "$shard_index" "$shard_count")))
   done
-  for shard_index in $(seq 1 "$shard_count"); do
+  for shard_index in $(shard_indices "$shard_count"); do
     load="$(shard_load "$shard_index" "$shard_count")"
     if [ $((load * 3)) -gt "$total" ]; then
       printf '%s %s %s\n' "$shard_index" "$load" "$total"
@@ -457,7 +468,7 @@ shard_position_load() {
 # The busiest shard's recorded weight at one shard count, through a load function.
 shard_pole() {
   local load_fn="$1" shard_count="$2" shard_index load pole=0
-  for shard_index in $(seq 1 "$shard_count"); do
+  for shard_index in $(shard_indices "$shard_count"); do
     load="$("$load_fn" "$shard_index" "$shard_count")"
     if [ "$load" -gt "$pole" ]; then
       pole="$load"
@@ -561,6 +572,19 @@ shard_fail() {
   exit 1
 }
 
+# The macOS runner has no `seq`, so a loop that shells out to it is a macOS-only failure that no
+# Ubuntu or Windows leg can see (#1056). Pin the portable form here instead: a `seq` that cannot run
+# sits first in PATH, and the index loop the checks above use must still print its indices.
+echo "gate-tests: the shard checks must loop without an external tool, which the macOS runner does not ship"
+NOSEQ_DIR="$(mktemp -d "${SCRIPT_DIR}/../.gate-noseq.XXXXXX")"
+printf '#!/bin/sh\nexit 127\n' >"${NOSEQ_DIR}/seq"
+chmod +x "${NOSEQ_DIR}/seq"
+noseq_indices="$(PATH="${NOSEQ_DIR}:$PATH" shard_indices 4 | tr '\n' ' ')"
+rm -rf "$NOSEQ_DIR"
+if [ "$noseq_indices" != "1 2 3 4 " ]; then
+  shard_fail "shard_indices 4 printed '${noseq_indices}' while an unusable seq sat first in PATH, so a shard check depends on a tool the macOS runner does not have"
+fi
+
 echo "gate-tests: the project list must one-to-one match the solution's test projects"
 partition_all="$(LC_ALL=C sort < <(verify_test_projects))"
 partition_count="$(printf '%s\n' "$partition_all" | wc -l | tr -d ' ')"
@@ -585,7 +609,7 @@ echo "gate-tests: every culture pass must be partitioned, and every shard must o
 for shard_count in 1 2 3 4; do
   for shard_pass in default de-at; do
     shard_units_all=""
-    for shard_index in $(seq 1 "$shard_count"); do
+    for shard_index in $(shard_indices "$shard_count"); do
       shard_slice_one="$(shard_slice "$shard_index" "$shard_count" "$shard_pass")"
       if [ -z "$shard_slice_one" ]; then
         shard_fail "shard ${shard_index}/${shard_count} owns zero test projects in the ${shard_pass} pass"
@@ -652,7 +676,7 @@ fi
 echo "gate-tests: no shard may carry more than a third of its lane's recorded weight on the Ubuntu and Windows lanes' count (${lane_shard_count})"
 lane_total=0
 shard_loads=""
-for shard_index in $(seq 1 "$lane_shard_count"); do
+for shard_index in $(shard_indices "$lane_shard_count"); do
   shard_load_one="$(shard_load "$shard_index" "$lane_shard_count")"
   shard_loads="${shard_loads}${shard_index}:${shard_load_one}s "
   lane_total=$((lane_total + shard_load_one))
@@ -675,7 +699,7 @@ fi
 echo "gate-tests: macOS keeps its two-shard cap (${macos_shard_count}) and its weight partition must be no heavier than the position one"
 macos_total=0
 macos_loads=""
-for shard_index in $(seq 1 "$macos_shard_count"); do
+for shard_index in $(shard_indices "$macos_shard_count"); do
   shard_load_one="$(shard_load "$shard_index" "$macos_shard_count")"
   macos_loads="${macos_loads}${shard_index}:${shard_load_one}s "
   macos_total=$((macos_total + shard_load_one))
@@ -706,7 +730,7 @@ fi
 echo "gate-tests: every shard count must stay within the longest-processing-time bound"
 for shard_count in 1 2 3 4; do
   lane_total=0
-  for shard_index in $(seq 1 "$shard_count"); do
+  for shard_index in $(shard_indices "$shard_count"); do
     lane_total=$((lane_total + $(shard_load "$shard_index" "$shard_count")))
   done
   largest_job="$(verify_shard_primary_weight)"
@@ -721,7 +745,7 @@ for shard_count in 1 2 3 4; do
   if [ "$fair_share" -gt "$largest_job" ]; then
     largest_job="$fair_share"
   fi
-  for shard_index in $(seq 1 "$shard_count"); do
+  for shard_index in $(shard_indices "$shard_count"); do
     shard_load_one="$(shard_load "$shard_index" "$shard_count")"
     if [ $((shard_load_one * 3 * shard_count)) -gt $((largest_job * (4 * shard_count - 1))) ]; then
       shard_fail "shard ${shard_index}/${shard_count} carries ${shard_load_one}s of a ${lane_total}s lane, beyond the longest-processing-time bound (${largest_job}s lower bound on the optimum)"
@@ -859,7 +883,7 @@ for shard_pass in default de-at; do
   fi
   module_union_all="$(printf '%s\n' "$shard_modules_all" | tr ';' '\n' | LC_ALL=C sort)"
   for shard_count in 2 4; do
-    module_union="$(for shard_index in $(seq 1 "$shard_count"); do
+    module_union="$(for shard_index in $(shard_indices "$shard_count"); do
       CONFIGURATION=Release SHARD_I="$shard_index" SHARD_N="$shard_count" verify_shard_modules "$shard_pass" | tr ';' '\n'
     done | LC_ALL=C sort)"
     if [ "$module_union" != "$module_union_all" ]; then
