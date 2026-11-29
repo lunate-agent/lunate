@@ -50,7 +50,8 @@ if entry is not None:
         answer = entry["file"]
 if os.environ.get("FAKE_DOC_LOG"):
     with (Path(os.environ["FAKE_DOC_LOG"]) / "calls.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps({{"home": os.environ.get("LUNATE_HOME", ""), "prompt": prompt}}) + "\\n")
+        log.write(json.dumps({{"home": os.environ.get("LUNATE_HOME", ""), "prompt": prompt,
+                              "argv": sys.argv[1:]}}) + "\\n")
 
 cost = float(os.environ.get("FAKE_DOC_COST", "0.01"))
 print(json.dumps({{"type": "usage_updated", "modelId": "fake/chat", "costUsd": cost,
@@ -305,6 +306,10 @@ class DocSearchHarnessTests(unittest.TestCase):
         self.assertEqual(len(hinted), 2)
         self.assertTrue(all(call["home"].endswith("tool-on-hint") for call in hinted))
 
+        for call in calls:
+            self.assertIn("--model", call["argv"])
+            self.assertEqual(call["argv"][call["argv"].index("--model") + 1], MODEL)
+
         summary = self.summary(run_dir)
         self.assertEqual(summary["total"], 2)
         self.assertEqual(summary["maxCostUsd"], 2.0)
@@ -323,6 +328,22 @@ class DocSearchHarnessTests(unittest.TestCase):
             [model["arm"] for model in summary["definition"]["models"]],
             ["tool-off", "tool-on", "tool-on-hint"],
         )
+
+    def test_every_question_passes_the_arms_declared_chat_model(self):
+        other = "opencode-go/other-budget-model"
+        arms = three_arms()
+        for arm in arms:
+            arm["id"] = other
+        self.config_path.write_text(json.dumps(definition(arms)), encoding="utf-8")
+
+        code, _ = self.execute()
+
+        self.assertEqual(code, 0)
+        calls = self.calls()
+        self.assertEqual(len(calls), 6)
+        for call in calls:
+            self.assertIn("--model", call["argv"])
+            self.assertEqual(call["argv"][call["argv"].index("--model") + 1], other)
 
     def test_a_found_file_without_the_section_is_unresolved(self):
         code, run_dir = self.execute(FAKE_DOC_MODE="partial")

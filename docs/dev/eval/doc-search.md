@@ -34,9 +34,10 @@ as data:
 
 All three arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
 set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
-harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) refuses a definition
-with a missing arm, a duplicate arm, an on arm without an embeddings model, an off arm with one, or
-no positive cap, and refuses to start when a credential variable its arms name is not set.
+harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) passes each
+arm's declared chat model as `--model`, refuses a definition with a missing arm, a duplicate arm,
+an on arm without an embeddings model, an off arm with one, or no positive cap, and refuses to
+start when a credential variable its arms name is not set.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release

@@ -193,7 +193,7 @@ def run_question(
 ) -> dict:
     question_dir.mkdir(parents=True, exist_ok=True)
     prompt = prompt_for(definition, model, question)
-    command = [*lunate, "-p", "--json", "--yolo"]
+    command = [*lunate, "--model", arm_chat_model(model), "-p", "--json", "--yolo"]
     if remaining > 0:
         command += ["--max-cost", format(remaining, ".6f")]
     command.append(prompt)
