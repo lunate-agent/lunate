@@ -13,12 +13,13 @@ cd "$root" || exit 1
 output="$(mktemp "${TMPDIR:-/tmp}/lunate-gate-tests.XXXXXX")"
 trap 'rm -f "$output"' EXIT
 
-if bash scripts/gate-tests.sh >"$output" 2>&1; then
+status=0
+bash scripts/gate-tests.sh >"$output" 2>&1 || status=$?
+if [ "$status" -eq 0 ]; then
     cat "$output"
     exit 0
 fi
 
-status=$?
 cat "$output" >&2
 echo "gate-tests: failed once (exit ${status}) — retrying once under the flake budget" >&2
 

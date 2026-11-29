@@ -225,6 +225,27 @@ class GateExitTrapTests(unittest.TestCase):
         self.assertIn('return "$status"', body)
 
 
+class GateRetryWrapperTests(unittest.TestCase):
+    """The retry wrapper names the status the first attempt exited with, not the `if`'s."""
+
+    def test_the_first_attempts_exit_status_is_the_one_reported(self) -> None:
+        """`if cmd; then ...; fi` leaves `$?` at 0 when the branch is not taken, which read as exit 0."""
+        environment = dict(os.environ)
+        environment.update({"RID": "no-such-rid"})
+        result = subprocess.run(
+            ["bash", str(REPOSITORY_ROOT / "scripts" / "gate-tests-retry.sh")],
+            capture_output=True,
+            text=True,
+            env=environment,
+            cwd=str(REPOSITORY_ROOT),
+            check=False,
+        )
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("gate-tests: failed once (exit 1)", result.stderr)
+        self.assertIn("failed twice in a row", result.stderr)
+
+
 class GateFailureEndToEndTests(unittest.TestCase):
     """The gate itself, stopped at its first precondition: no build, no binary, no .NET required."""
 
