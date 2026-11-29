@@ -18,18 +18,19 @@ loses nothing but the time needed to embed the workspace again. A missing, unrea
 cache SHALL be treated as empty and rebuilt, never as an error the model sees.
 
 The index SHALL cover the workspace files `grep` and `find` may see: the `.gitignore` chain
-honoured, `.git` and directory symlinks excluded, binary files skipped, files above 256 KiB skipped.
-Files other than Markdown SHALL be split into line chunks of at most 40 lines. A Markdown file
-(`.md`) SHALL be split by ATX heading into sections: a section starts at a heading of level 1 to 3
-— indented by at most three spaces, which is what Markdown allows a heading; four spaces make the
-line an indented code block — and runs to the line before the next such heading, so a deeper
+honoured, `.git` and directory symlinks excluded, binary files skipped, files above 256 KiB
+skipped. Files other than Markdown SHALL be split into line chunks of at most 40 lines. A Markdown
+file (`.md`) SHALL be split by ATX heading into sections: a section starts at a heading of level 1
+to 3 — indented by at most three spaces, which is what Markdown allows a heading; four spaces make
+the line an indented code block — and runs to the line before the next such heading, so a deeper
 heading and a fenced code block never start a section, a section is never split, and the
-document's sections cover it whole, including any text before its first heading. A chunk SHALL carry its path, its 1-based start and end lines,
-the digest of its text and its vector. A chunk whose text digest and path are unchanged SHALL be
-reused instead of being embedded again. The index SHALL be capped at 2,000 chunks for files other
-than Markdown and at 20,000 chunks for Markdown files, both in deterministic path order; a file
-whose own budget is exhausted SHALL be skipped without stopping the walk, and the cap SHALL be
-stated in the search result when it was reached.
+document's sections cover it whole, including any text before its first heading. A chunk SHALL
+carry its path, its 1-based start and end lines, the digest of its text and its vector. A chunk
+whose text digest and path are unchanged SHALL be reused instead of being embedded again. The
+index SHALL be capped at 2,000 chunks for files other than Markdown and at 20,000 chunks for
+Markdown files, both in deterministic path order; a file whose own budget is exhausted SHALL be
+skipped without stopping the walk, and the cap SHALL be stated in the search result when it was
+reached.
 
 Building and updating the index SHALL happen on the first search call, never at startup, and SHALL
 batch the embedding requests (at most 64 inputs per request). A failed rebuild SHALL leave the
