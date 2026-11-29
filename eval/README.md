@@ -172,15 +172,17 @@ python3 scripts/eval/swebench_run.py --arm all \
   --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
 ```
 
-Every instance row records resolved, spend, steps, input and output tokens, wall time,
-`semanticSearchCalls` and `embeddingCalls`; every arm records its own name, the sum of its rows'
-search calls and `costPerResolvedUsd`. A `semantic_search` call is counted from the `tool_call_start`
-event that names the tool, so a call inside a step never becomes a step, and an embeddings usage
-record is not an agent step either. An arm that runs a non-chat usage model — a decision model or an
-embeddings model — is priced from the per-record prices on its usage events, so the on arm's
-embedding tokens are charged at the embeddings model's own rate; one unpriced record makes the
-instance unpriced. The comparison itself needs Docker with the official images and live provider
-credentials.
+Every `env:` credential the prepared home names is forwarded, not only the chat model's, so the
+embedding provider resolves inside the container — a home that names a variable that is not set stops
+the run instead of silently dropping the tool. Every instance row records resolved, spend, steps,
+input and output tokens, wall time, `semanticSearchCalls` and `embeddingCalls`; every arm records its
+own name, the sum of its rows' search calls and `costPerResolvedUsd`. A `semantic_search` call is
+counted from the `tool_call_start` event that names the tool, so a call inside a step never becomes a
+step, and an embeddings usage record is not an agent step either. An arm that runs a non-chat usage
+model — a decision model or an embeddings model — is priced from the per-record prices on its usage
+events, so the on arm's embedding tokens are charged at the embeddings model's own rate; one unpriced
+record makes the instance unpriced. The comparison itself needs Docker with the official images and
+live provider credentials.
 
 ### The decision arm
 

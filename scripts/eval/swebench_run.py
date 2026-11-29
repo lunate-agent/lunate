@@ -37,6 +37,7 @@ from swebench_run_support import (
     decision_model_id,
     elapsed_seconds,
     embeddings_model_id,
+    evidence_path,
     load_definition,
     load_subset,
     model_pricing,
@@ -166,7 +167,7 @@ def arm_home(work_root: Path, model: dict) -> Path | None:
 
 
 def read_lunate_row(
-    definition: dict, instance_id: str, model: dict, run_dir: Path, returncode: int
+    definition: dict, instance_id: str, model: dict, work_root: Path, run_dir: Path, returncode: int
 ) -> dict:
     run_json = {}
     if (run_dir / "run.json").is_file():
@@ -209,7 +210,7 @@ def read_lunate_row(
         "outputTokens": totals["outputTokens"],
         "limit": totals.get("limit"),
         "failure": failure,
-        "workDir": str(run_dir.relative_to(REPOSITORY)) if run_dir.is_relative_to(REPOSITORY) else str(run_dir),
+        "workDir": evidence_path(run_dir, work_root),
     }
 
 
@@ -229,7 +230,7 @@ def run_lunate_instance(
     log = work_root / "logs" / f"lunate-{arm_id(model)}-{safe(instance_id)}.log"
     result = run_command(command, cwd=REPOSITORY, env=env, log=log)
     run_dir = run_root / f"{arm_id(model)}-{safe(instance_id)}"
-    return read_lunate_row(definition, instance_id, model, run_dir, result.returncode)
+    return read_lunate_row(definition, instance_id, model, work_root, run_dir, result.returncode)
 
 
 def run_arm(
@@ -257,7 +258,7 @@ def run_arm(
             run_dir = arm_root / f"{arm_id(model)}-{safe(instance_id)}"
             if arm == "lunate" and definition.get("_resume") and (run_dir / "run.json").is_file():
                 rows_by_model[arm_id(model)] = read_lunate_row(
-                    definition, instance_id, model, run_dir, 0
+                    definition, instance_id, model, work_root, run_dir, 0
                 )
             else:
                 if run_dir.exists():
