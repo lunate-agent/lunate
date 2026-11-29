@@ -13,11 +13,39 @@ cd "${SCRIPT_DIR}/.."
 # check run's annotations, where the API returns it without an account. Every failure below therefore
 # goes through here, so a red leg names the check it failed in -- the report `scripts/verify.sh` and
 # `scripts/perf.sh` already write for their own steps (#1058).
+GATE_CHECK=""
+GATE_REPORTED=""
+
 gate_fail() {
+  GATE_REPORTED=1
   echo "gate-tests: FAIL: $1" >&2
   report_gate_failure "$1"
   exit 1
 }
+
+# Records the check that is running, so a failure that reaches no `gate_fail` -- a command dying under
+# `set -e`, or the runner killing the step -- still names it instead of leaving the check run with
+# nothing but an exit code, which is how this red stayed unattributable (#1058).
+gate_check() {
+  GATE_CHECK="$1"
+  echo "gate-tests: $1"
+}
+
+# The step's EXIT trap: the scratch cleanup, and one annotation for a failure nothing named.
+gate_exit() {
+  local status=$?
+  # The scratch cleanup is defined further down: a failure before it exists has nothing to remove, and
+  # the trap must not turn that into its own "command not found" exit.
+  if declare -F cleanup >/dev/null 2>&1; then
+    cleanup
+  fi
+  if [ "$status" -ne 0 ] && [ -z "$GATE_REPORTED" ]; then
+    report_gate_failure "the ${GATE_CHECK:-first} check did not finish: the gate self-tests exited ${status} without naming a failure"
+  fi
+  return "$status"
+}
+# Installed before the first check, so even a failure the script's own checks do not see names itself.
+trap gate_exit EXIT
 
 # The one sentence of a self-test's own output that says what failed, for the annotation; stderr keeps
 # the whole output. A self-test that named nothing reports its last non-empty line, not a shrug.
@@ -45,13 +73,13 @@ if ! dotnet csharpier --version >/dev/null 2>&1; then
   gate_fail "csharpier not found; install it with: dotnet tool restore"
 fi
 
-echo "gate-tests: perf.sh must fail with BUDGET_MS=1"
+gate_check "perf.sh must fail with BUDGET_MS=1"
 if BUDGET_MS=1 PERF_RUNS=5 PERF_WARMUP=1 PERF_RESULTS=artifacts/perf-gate-breach.json \
   "${SCRIPT_DIR}/perf.sh" "$BINARY" >/dev/null 2>&1; then
   gate_fail "perf.sh passed with BUDGET_MS=1; budget breach was not detected"
 fi
 
-echo "gate-tests: perf.sh must pass with BUDGET_MS=999999"
+gate_check "perf.sh must pass with BUDGET_MS=999999"
 if ! BUDGET_MS=999999 PERF_RUNS=5 PERF_WARMUP=1 PERF_RESULTS=artifacts/perf-gate-pass.json \
   "${SCRIPT_DIR}/perf.sh" "$BINARY" >/dev/null; then
   gate_fail "perf.sh failed with BUDGET_MS=999999"
@@ -62,7 +90,7 @@ fi
 # neither once sailed through as an empty string and an empty comparison — a gate
 # that could not read its own number passed. These three shims pin all of it down
 # without needing the real hyperfine.
-echo "gate-tests: perf.sh must read the hyperfine 2.x JSON, gate on its floor, and refuse a JSON it cannot read"
+gate_check "perf.sh must read the hyperfine 2.x JSON, gate on its floor, and refuse a JSON it cannot read"
 SHIM_DIR="$(mktemp -d)"
 shim_hyperfine() {
   cat >"${SHIM_DIR}/hyperfine" <<'SHIM'
@@ -132,23 +160,22 @@ SHIPPED_DIR=""
 WAIT_DIR=""
 SHARD_DIR=""
 cleanup() {
-  if [ -n "$FORMAT_DIR" ]; then
+  if [ -n "${FORMAT_DIR:-}" ]; then
     rm -rf "$FORMAT_DIR"
   fi
-  if [ -n "$CS15_DIR" ]; then
+  if [ -n "${CS15_DIR:-}" ]; then
     rm -rf "$CS15_DIR"
   fi
-  if [ -n "$SHIPPED_DIR" ]; then
+  if [ -n "${SHIPPED_DIR:-}" ]; then
     rm -rf "$SHIPPED_DIR"
   fi
-  if [ -n "$WAIT_DIR" ]; then
+  if [ -n "${WAIT_DIR:-}" ]; then
     rm -rf "$WAIT_DIR"
   fi
-  if [ -n "$SHARD_DIR" ]; then
+  if [ -n "${SHARD_DIR:-}" ]; then
     rm -rf "$SHARD_DIR"
   fi
 }
-trap cleanup EXIT
 # Route signals into a plain exit so a killed run still fires the EXIT trap.
 trap 'exit 129' HUP
 trap 'exit 130' INT
@@ -158,14 +185,14 @@ trap 'exit 143' TERM
 # root; remove ones older than 4 hours (a live run never lasts that long).
 find "${SCRIPT_DIR}/.." -maxdepth 1 -type d -name '.gate-*' -mmin +240 -exec rm -rf {} + 2>/dev/null || true
 
-echo "gate-tests: formatting gate must fail on an unformatted file"
+gate_check "formatting gate must fail on an unformatted file"
 FORMAT_DIR="$(mktemp -d "${SCRIPT_DIR}/../.gate-format.XXXXXX")"
 printf 'class C { void M() { var x = 1; } }\n' >"${FORMAT_DIR}/Unformatted.cs"
 if dotnet csharpier check "$FORMAT_DIR" >/dev/null 2>&1; then
   gate_fail "csharpier check passed for an unformatted file"
 fi
 
-echo "gate-tests: formatting gate must pass on a formatted file"
+gate_check "formatting gate must pass on a formatted file"
 rm "${FORMAT_DIR}/Unformatted.cs"
 printf 'class C\n{\n    void M()\n    {\n        var x = 1;\n    }\n}\n' >"${FORMAT_DIR}/Formatted.cs"
 if ! dotnet csharpier check "$FORMAT_DIR" >/dev/null; then
@@ -239,12 +266,12 @@ public static class Build
 }
 CSHARP
 
-echo "gate-tests: formatting gate must pass on the C# 15 constructs and trip on their unformatted copies"
+gate_check "formatting gate must pass on the C# 15 constructs and trip on their unformatted copies"
 for cs15_name in union closed labeled-jump collection-expression-arguments; do
   cs15_check "$cs15_name"
 done
 
-echo "gate-tests: shipped-API gate must fail for an uncommitted Shipped change"
+gate_check "shipped-API gate must fail for an uncommitted Shipped change"
 SHIPPED_DIR="$(mktemp -d "${SCRIPT_DIR}/../.gate-shipped.XXXXXX")"
 git -C "$SHIPPED_DIR" init -q
 git -C "$SHIPPED_DIR" branch -m main
@@ -260,14 +287,14 @@ if (cd "$SHIPPED_DIR" && . "${SCRIPT_DIR}/lib.sh" && check_shipped_api_unchanged
   gate_fail "shipped-API gate passed for an uncommitted Shipped change"
 fi
 
-echo "gate-tests: shipped-API gate must fail for a committed Shipped change on a branch"
+gate_check "shipped-API gate must fail for a committed Shipped change on a branch"
 git -C "$SHIPPED_DIR" add -A
 git -C "$SHIPPED_DIR" commit -qm "change"
 if (cd "$SHIPPED_DIR" && . "${SCRIPT_DIR}/lib.sh" && check_shipped_api_unchanged) >/dev/null 2>&1; then
   gate_fail "shipped-API gate passed for a committed Shipped change on a branch"
 fi
 
-echo "gate-tests: shipped-API gate must fail for a deleted Shipped file"
+gate_check "shipped-API gate must fail for a deleted Shipped file"
 git -C "$SHIPPED_DIR" checkout -- src/P/PublicAPI.Shipped.txt
 git -C "$SHIPPED_DIR" rm -q src/P/PublicAPI.Shipped.txt
 git -C "$SHIPPED_DIR" commit -qm "delete shipped"
@@ -275,7 +302,7 @@ if (cd "$SHIPPED_DIR" && . "${SCRIPT_DIR}/lib.sh" && check_shipped_api_unchanged
   gate_fail "shipped-API gate passed for a deleted Shipped file"
 fi
 
-echo "gate-tests: shipped-API gate must pass for a newly added tracking file"
+gate_check "shipped-API gate must pass for a newly added tracking file"
 git -C "$SHIPPED_DIR" checkout -q main
 git -C "$SHIPPED_DIR" checkout -qb bootstrap
 mkdir -p "${SHIPPED_DIR}/src/P2"
@@ -286,13 +313,13 @@ if ! (cd "$SHIPPED_DIR" && . "${SCRIPT_DIR}/lib.sh" && check_shipped_api_unchang
   gate_fail "shipped-API gate failed for a newly added tracking file"
 fi
 
-echo "gate-tests: shipped-API gate must pass on a clean main tree"
+gate_check "shipped-API gate must pass on a clean main tree"
 git -C "$SHIPPED_DIR" checkout -q main
 if ! (cd "$SHIPPED_DIR" && . "${SCRIPT_DIR}/lib.sh" && check_shipped_api_unchanged) >/dev/null; then
   gate_fail "shipped-API gate failed on a clean main tree"
 fi
 
-echo "gate-tests: wait-for-nuget.sh must wait for a version the fixture feed indexes late"
+gate_check "wait-for-nuget.sh must wait for a version the fixture feed indexes late"
 # A file:// URL is read by curl, which may be the native build: on Windows an MSYS path (/tmp/...)
 # is not a path it can open, so every fixture URL is written the way Windows sees it.
 fixture_url() {
@@ -352,7 +379,7 @@ if ! grep -q 'registration .*3 version(s) across 1 linked page(s)' "$wait_log"; 
   gate_fail "wait-for-nuget.sh did not read the linked registration page"
 fi
 
-echo "gate-tests: wait-for-nuget.sh must fail naming the feed state when the version never appears"
+gate_check "wait-for-nuget.sh must fail naming the feed state when the version never appears"
 printf '{"versions":["0.1.0"]}\n' >"${fc}/${fixture_id}/index.json"
 wait_rc=0
 bash "$wait_for_nuget" --package Lunate.Fixture.Pkg --version 0.3.0 \
@@ -370,7 +397,7 @@ for expected in 'did not list Lunate.Fixture.Pkg 0.3.0 within 3s' '0.3.0 absent'
   fi
 done
 
-echo "gate-tests: wait-for-nuget.sh must not pass a listed version whose content is missing"
+gate_check "wait-for-nuget.sh must not pass a listed version whose content is missing"
 printf '{"versions":["0.1.0","0.4.0"]}\n' >"${fc}/${fixture_id}/index.json"
 wait_rc=0
 bash "$wait_for_nuget" --package Lunate.Fixture.Pkg --version 0.4.0 \
@@ -387,12 +414,12 @@ fi
 rm -rf "$WAIT_DIR"
 WAIT_DIR=""
 
-echo "gate-tests: check-package-metadata.sh self-test must pass"
+gate_check "check-package-metadata.sh self-test must pass"
 if ! bash "${SCRIPT_DIR}/check-package-metadata.sh" --self-test >/dev/null; then
   gate_fail "check-package-metadata.sh accepted or misreported an incomplete package"
 fi
 
-echo "gate-tests: the shard spec parser must accept i/n and reject junk, zero and out-of-range"
+gate_check "the shard spec parser must accept i/n and reject junk, zero and out-of-range"
 . "${SCRIPT_DIR}/test-parallel.sh"
 shard_got="$(shard_spec_parse '2/4')"
 shard_i="${shard_got%% *}"
@@ -567,7 +594,7 @@ shard_lane_count_problem() {
 # The macOS runner has no `seq`, so a loop that shells out to it is a macOS-only failure that no
 # Ubuntu or Windows leg can see (#1056). Pin the portable form here instead: a `seq` that cannot run
 # sits first in PATH, and the index loop the checks above use must still print its indices.
-echo "gate-tests: the shard checks must loop without an external tool, which the macOS runner does not ship"
+gate_check "the shard checks must loop without an external tool, which the macOS runner does not ship"
 NOSEQ_DIR="$(mktemp -d "${SCRIPT_DIR}/../.gate-noseq.XXXXXX")"
 printf '#!/bin/sh\nexit 127\n' >"${NOSEQ_DIR}/seq"
 chmod +x "${NOSEQ_DIR}/seq"
@@ -577,14 +604,14 @@ if [ "$noseq_indices" != "1 2 3 4 " ]; then
   gate_fail "shard_indices 4 printed '${noseq_indices}' while an unusable seq sat first in PATH, so a shard check depends on a tool the macOS runner does not have"
 fi
 
-echo "gate-tests: the project list must one-to-one match the solution's test projects"
+gate_check "the project list must one-to-one match the solution's test projects"
 partition_all="$(LC_ALL=C sort < <(verify_test_projects))"
 partition_count="$(printf '%s\n' "$partition_all" | wc -l | tr -d ' ')"
 if [ "$partition_count" -eq 0 ] || [ "$partition_count" -ne "$(grep -o 'Tests\.csproj' lunate.slnx | wc -l | tr -d ' ')" ]; then
   gate_fail "verify_test_projects reads $partition_count projects; lunate.slnx has $(grep -o 'Tests\.csproj' lunate.slnx | wc -l | tr -d ' ') (post-#179 extraction regression?)"
 fi
 
-echo "gate-tests: no weight row may name a test project the solution does not have"
+gate_check "no weight row may name a test project the solution does not have"
 stale_rows="$(verify_shard_stale_rows)"
 if [ -n "$stale_rows" ]; then
   gate_fail "scripts/verify-shard-weights.tsv names projects lunate.slnx no longer has:
@@ -592,12 +619,12 @@ ${stale_rows}
 Refresh it with: scripts/shard-weights.sh weights --from <dir of verify-timing artifacts> --out scripts/verify-shard-weights.tsv"
 fi
 
-echo "gate-tests: the weight table must record shard 1's non-test pre-load"
+gate_check "the weight table must record shard 1's non-test pre-load"
 if ! grep -Eq '^#primary[[:space:]]+[0-9]+$' "${SCRIPT_DIR}/verify-shard-weights.tsv"; then
   gate_fail "scripts/verify-shard-weights.tsv has no #primary row; shard 1's publish, budgets and roundtrips would be planned as free"
 fi
 
-echo "gate-tests: every culture pass must be partitioned, and every shard must own a unit, at 1 to 4 shards"
+gate_check "every culture pass must be partitioned, and every shard must own a unit, at 1 to 4 shards"
 for shard_count in 1 2 3 4; do
   for shard_pass in default de-at; do
     shard_units_all=""
@@ -621,7 +648,7 @@ for shard_count in 1 2 3 4; do
   done
 done
 
-echo "gate-tests: every test project must be in exactly one shard, with both culture passes together"
+gate_check "every test project must be in exactly one shard, with both culture passes together"
 for shard_count in 1 2 3 4; do
   split_projects="$(SHARD_I=1 SHARD_N="$shard_count" verify_shard_plan | awk -F'\t' '
     { if (!($2 in first)) { first[$2] = $3 } else if (first[$2] != $3) { print $2 } }
@@ -631,7 +658,7 @@ for shard_count in 1 2 3 4; do
   fi
 done
 
-echo "gate-tests: the partition must be byte-identical across calls"
+gate_check "the partition must be byte-identical across calls"
 shard_plan_once="$(SHARD_I=1 SHARD_N=4 verify_shard_plan)"
 shard_plan_twice="$(SHARD_I=1 SHARD_N=4 verify_shard_plan)"
 if [ "$shard_plan_once" != "$shard_plan_twice" ]; then
@@ -664,7 +691,7 @@ fi
 # Fails when the Ubuntu and Windows lanes' own count cannot meet the card's third: two shards always
 # leave one carrying half the lane, and only the count the matrix runs is worth checking, because a
 # manual dispatch that picks a smaller count is a baseline measurement.
-echo "gate-tests: no shard may carry more than a third of its lane's recorded weight on the Ubuntu and Windows lanes' count (${lane_shard_count})"
+gate_check "no shard may carry more than a third of its lane's recorded weight on the Ubuntu and Windows lanes' count (${lane_shard_count})"
 lane_total=0
 shard_loads=""
 for shard_index in $(shard_indices "$lane_shard_count"); do
@@ -687,7 +714,7 @@ fi
 # macOS keeps the card's two-shard cap. Its acceptance is the best wall time within two shards, so the
 # gate reports the recorded before/after and requires the weight partition to be no heavier than the
 # position partition it replaced; the longest-processing-time bound below covers the rest.
-echo "gate-tests: macOS keeps its two-shard cap (${macos_shard_count}) and its weight partition must be no heavier than the position one"
+gate_check "macOS keeps its two-shard cap (${macos_shard_count}) and its weight partition must be no heavier than the position one"
 macos_total=0
 macos_loads=""
 for shard_index in $(shard_indices "$macos_shard_count"); do
@@ -718,7 +745,7 @@ fi
 # fair share and its heaviest project. At four shards the recorded table has such a project
 # (Lunate.Extensibility.Testing.Tests alone is heavier than a quarter of the lane), so the bound uses
 # that lower bound instead of pretending the fair share is attainable.
-echo "gate-tests: every shard count must stay within the longest-processing-time bound"
+gate_check "every shard count must stay within the longest-processing-time bound"
 for shard_count in 1 2 3 4; do
   lane_total=0
   for shard_index in $(shard_indices "$shard_count"); do
@@ -744,7 +771,7 @@ for shard_count in 1 2 3 4; do
   done
 done
 
-echo "gate-tests: the heaviest project must be planned as one project, not one unit per culture pass"
+gate_check "the heaviest project must be planned as one project, not one unit per culture pass"
 heaviest_project=""
 heaviest_weight=0
 while IFS= read -r shard_project; do
@@ -764,7 +791,7 @@ if [ -n "$heaviest_project" ]; then
   fi
 fi
 
-echo "gate-tests: a project with no weight row must be partitioned at the default weight, not dropped"
+gate_check "a project with no weight row must be partitioned at the default weight, not dropped"
 SHARD_DIR="$(mktemp -d "${SCRIPT_DIR}/../.gate-shard.XXXXXX")"
 printf '#primary\t0\ntests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj\t7\n' >"${SHARD_DIR}/partial.tsv"
 defaulted_weight="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/partial.tsv" verify_shard_weight tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj)"
@@ -779,13 +806,13 @@ if [ ! -f "${SCRIPT_DIR}/verify-shard-weights.tsv" ]; then
   gate_fail "scripts/verify-shard-weights.tsv is missing; the partition would fall back to the default weight for every project"
 fi
 
-echo "gate-tests: a weight row naming a project the solution does not have is reported as stale"
+gate_check "a weight row naming a project the solution does not have is reported as stale"
 printf '#primary\t0\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj\t42\n' >"${SHARD_DIR}/stale.tsv"
 if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" verify_shard_stale_rows)" ]; then
   gate_fail "a weight row naming a project lunate.slnx does not have was not reported as stale"
 fi
 
-echo "gate-tests: the balance check must reject a lane whose pole is a third of it, not wave it through"
+gate_check "the balance check must reject a lane whose pole is a third of it, not wave it through"
 # Every project weighs 1 s and the pole weighs 5000 s: the project lands in one shard whatever the
 # table says, but its two passes then put that shard over a third of the lane, which no partition can
 # fix - the check has to say so rather than report a partition it cannot balance.
@@ -809,14 +836,14 @@ pole_split="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/pole.tsv" SHARD_I=1 SHARD_
 if [ "$pole_split" -ne 1 ]; then
   gate_fail "the pole's project was planned into ${pole_split} shard(s), not one"
 fi
-echo "gate-tests: the third is a four-shard property, which is why macOS keeps its two-shard cap and its own acceptance"
+gate_check "the third is a four-shard property, which is why macOS keeps its two-shard cap and its own acceptance"
 # The recorded table at two shards leaves one shard carrying about half the lane. The card does not ask
 # macOS for the third; it asks for the best wall time within two shards (#789).
 if [ -z "$(shard_over_a_third 2)" ]; then
   gate_fail "the balance check accepted two shards on the recorded table, so the third cannot be why macOS is capped"
 fi
 
-echo "gate-tests: the lane-count reader must resolve both count variables and reject a lane it cannot read"
+gate_check "the lane-count reader must resolve both count variables and reject a lane it cannot read"
 lane_counts_real="$(shard_lane_counts "$WORKFLOW")"
 lane_counts_want="$(printf '%s\t%s\n' macos-latest "$macos_shard_count" ubuntu-latest "$lane_shard_count" windows-latest "$lane_shard_count" | LC_ALL=C sort)"
 if [ "$lane_counts_real" != "$lane_counts_want" ]; then
@@ -855,7 +882,7 @@ if [ -n "$(shard_over_a_third "$lane_shard_count")" ]; then
   gate_fail "the recorded table's own partition is over a third at ${lane_shard_count} shards, which the check above should have failed on"
 fi
 
-echo "gate-tests: the shard module expression must be one built-assembly path per culture pass, joined with ';'"
+gate_check "the shard module expression must be one built-assembly path per culture pass, joined with ';'"
 for shard_pass in default de-at; do
   shard_modules_all="$(CONFIGURATION=Release SHARD_I=1 SHARD_N=1 verify_shard_modules "$shard_pass")"
   module_count="$(printf '%s\n' "$shard_modules_all" | tr ';' '\n' | grep -c .)"
@@ -883,7 +910,7 @@ for shard_pass in default de-at; do
   done
 done
 
-echo "gate-tests: the shard wall-time recorders write the shard, the project and the non-test time"
+gate_check "the shard wall-time recorders write the shard, the project and the non-test time"
 if ! grep -Fq 'shard-timing.sh' "${SCRIPT_DIR}/verify.sh"; then
   gate_fail "verify.sh does not invoke shard-timing.sh, so no shard records its wall time"
 fi
@@ -899,7 +926,7 @@ if ! recorder_output="$(bash "${SCRIPT_DIR}/shard-weights.sh" --self-test 2>&1)"
   gate_fail "shard-weights.sh self-test failed: $(self_test_failure_line "$recorder_output")"
 fi
 
-echo "gate-tests: a shard that would own zero test projects must fail instead of running nothing"
+gate_check "a shard that would own zero test projects must fail instead of running nothing"
 # More shards than units: shard 64 owns nothing, and a shard that runs nothing must never look green.
 for shard_pass in default de-at; do
   shard_rc=0

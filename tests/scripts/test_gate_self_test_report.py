@@ -122,6 +122,23 @@ class GateFailureWiringTests(unittest.TestCase):
         self.assertIn('echo "gate-tests: FAIL:', function_body(text, "gate_fail"))
         self.assertNotIn("shard_fail", text)
 
+    def test_the_trap_is_installed_once_before_the_first_check(self) -> None:
+        """Two EXIT traps would replace each other, and the cleanup is one of them."""
+        text = without_comments(GATE_TESTS.read_text(encoding="utf-8"))
+
+        self.assertEqual(text.count("trap gate_exit EXIT"), 1)
+        self.assertNotIn("trap cleanup EXIT", text)
+        self.assertLess(text.index("trap gate_exit EXIT"), text.index("gate_check \""))
+
+    def test_every_check_announces_itself_to_the_trap(self) -> None:
+        """The trap's attribution is only as good as the last check it was told about."""
+        text = without_comments(GATE_TESTS.read_text(encoding="utf-8"))
+        bare = [line for line in text.splitlines() if line.startswith('echo "gate-tests: ')]
+
+        self.assertGreaterEqual(text.count('gate_check "'), 30)
+        # Only the closing line is printed without becoming "the check that is running".
+        self.assertEqual(bare, ['echo "gate-tests: OK"'])
+
     def test_the_failure_helper_reports_and_exits(self) -> None:
         """Exiting without the report is what left the macOS leg unattributable."""
         body = function_body(without_comments(GATE_TESTS.read_text(encoding="utf-8")), "gate_fail")
@@ -145,6 +162,67 @@ class GateFailureWiringTests(unittest.TestCase):
         text = without_comments(VERIFY.read_text(encoding="utf-8"))
 
         self.assertIn("tests/scripts/test_gate_self_test_report.py", text)
+
+
+def gate_exit(status: str, check: str, reported: str) -> subprocess.CompletedProcess:
+    """Runs the step's EXIT trap on its own, the way bash fires it: with the exit status in `$?`."""
+    text = without_comments(GATE_TESTS.read_text(encoding="utf-8"))
+    bodies = "\n".join(function_body(text, name) for name in ("gate_check", "gate_exit"))
+    script = (
+        "set -uo pipefail\n"
+        f'. "{LIB}"\n'
+        f"{bodies}\n"
+        f'GATE_CHECK="{check}"\n'
+        f'GATE_REPORTED="{reported}"\n'
+        f"( exit {status} )\n"
+        "gate_exit\n"
+        f"exit {status}\n"
+    )
+    return subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+
+
+class GateExitTrapTests(unittest.TestCase):
+    """A failure nothing named -- a command dying under `set -e` -- still has to reach the check run."""
+
+    def test_an_unnamed_failure_names_the_check_that_was_running(self) -> None:
+        """The check names are printed before they run, so the last one is the one that died."""
+        result = gate_exit("1", "the balance check must reject a lane whose pole is a third of it", "")
+
+        self.assertIn(
+            "::error::gate-tests: the the balance check must reject a lane whose pole is a third of it "
+            "check did not finish: the gate self-tests exited 1 without naming a failure",
+            result.stdout,
+        )
+
+    def test_a_failure_before_the_first_check_still_reports_something(self) -> None:
+        """Nothing has run yet, and an annotation with no check is still better than a bare exit code."""
+        result = gate_exit("2", "", "")
+
+        self.assertIn(
+            "::error::gate-tests: the first check did not finish: the gate self-tests exited 2 "
+            "without naming a failure",
+            result.stdout,
+        )
+
+    def test_a_failure_that_named_itself_is_not_reported_twice(self) -> None:
+        """`gate_fail` already wrote the exact sentence; a second annotation would bury it."""
+        result = gate_exit("1", "the four-shard plan is not deterministic", "1")
+
+        self.assertEqual(result.stdout, "")
+
+    def test_a_green_run_carries_no_annotation(self) -> None:
+        """A passing leg must not leave an error annotation behind."""
+        result = gate_exit("0", "a shard that would own zero test projects must fail", "")
+
+        self.assertEqual(result.stdout, "")
+
+    def test_the_trap_runs_the_cleanup_it_can_find(self) -> None:
+        """The scratch directories are removed on a red run too; an undefined cleanup must not exit 127."""
+        text = without_comments(GATE_TESTS.read_text(encoding="utf-8"))
+        body = function_body(text, "gate_exit")
+
+        self.assertIn("declare -F cleanup", body)
+        self.assertIn('return "$status"', body)
 
 
 class GateFailureEndToEndTests(unittest.TestCase):
