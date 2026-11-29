@@ -101,3 +101,14 @@
       the failed-pass and pooled recording paths are pinned by a focused test.
 - [x] 8.4 Refresh the spec delta, proposal, design and changelog with the recorder paths, the measured
       two-shard numbers and the final Windows pole, then re-run the self-tests and archive last.
+
+## 9. Rework — a failed recording is a warning, never a red gate
+
+- [x] 9.1 In `scripts/verify.sh`, make a recorder failure emit one warning to the job log and to
+      `GITHUB_STEP_SUMMARY`, and return zero so the gate stays green; the partition keeps planning from
+      the committed `scripts/verify-shard-weights.tsv`, the last known weights a failed run cannot refresh.
+- [x] 9.2 In `tests/scripts/test_verify_project_recording.py`, pin the failure path: the warning reaches
+      both logs, `run_tests` still exits zero, the table file is unchanged and the plan still uses its
+      recorded row rather than the default weight.
+- [x] 9.3 Amend the delta spec, design and changelog with the recorder-failure behaviour, then re-run the
+      self-tests, the named tests, `openspec validate --all --strict` and the archive as the last commit.

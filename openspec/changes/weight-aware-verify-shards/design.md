@@ -119,7 +119,10 @@ platform's own per-module summary out of the pass output and writes
 the name because a shard runs both passes and one file per (shard, pass) keeps both records. The
 recorder runs on a pass that fails after its retry budget as well as on a green one, and the pooled
 runner concatenates its per-project logs into the same record, so a red leg and an opt-in local run do
-not lose the wall times they measured. `shard-weights.sh weights --from <dir>` folds a lane's records
+not lose the wall times they measured. A recorder that fails is a warning in the job log and in the
+step summary and leaves the gate green, because timings are telemetry rather than a product check; the
+partition then keeps planning from the committed table, whose rows are the last known weights the
+failed run did not refresh. `shard-weights.sh weights --from <dir>` folds a lane's records
 into a table, taking the slower of a project's two recorded passes so the heavier pass is what the
 partition compensates for.
 

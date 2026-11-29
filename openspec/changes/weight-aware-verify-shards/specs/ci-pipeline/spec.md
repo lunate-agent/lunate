@@ -55,9 +55,13 @@ Windows pole against the third and the macOS two-shard pole against the position
 
 Every gate run SHALL record the wall time of each test project it runs, next to the per-shard record
 `scripts/shard-timing.sh` already writes, one record per shard and culture pass so that a shard which
-ran both passes keeps both. That recording SHALL also cover a pass that fails after its retry budget
-and each pass of the opt-in pooled runner, because those runs executed their projects before the leg
-exited. `scripts/shard-weights.sh weights --from <dir>` SHALL fold such records back into
+ran both passes keeps both. Recording SHALL be attempted on every gate run. That recording SHALL also
+cover a pass that fails after its retry budget and each pass of the opt-in pooled runner, because those
+runs executed their projects before the leg exited. A failure to record SHALL NOT fail the gate --
+timings are telemetry, never a product check -- but it SHALL be a visible warning in the job log and in
+the step summary, and the partition SHALL fall back to the last known weights in
+`scripts/verify-shard-weights.tsv`, which a failed run does not refresh.
+`scripts/shard-weights.sh weights --from <dir>` SHALL fold such records back into
 `scripts/verify-shard-weights.tsv`, taking a project's slower recorded pass, so a real run refreshes
 the weights instead of anyone estimating them.
 
@@ -132,6 +136,12 @@ the weights instead of anyone estimating them.
 - **GIVEN** a gate run whose default or de-AT pass fails after its retry budget, or an opt-in pooled run
 - **WHEN** the pass finishes
 - **THEN** its per-project records are written for every project it ran before the leg exits, so a red run's wall times are not lost
+
+#### Scenario: A failed recording is a warning, never a red gate
+
+- **GIVEN** a gate run whose per-project recorder fails on a culture pass
+- **WHEN** the pass finishes
+- **THEN** the warning is visible in the job log and in the step summary, the gate stays green, and the partition still plans from the last known weights in `scripts/verify-shard-weights.tsv`
 
 #### Scenario: A shard's two culture passes are both kept
 
