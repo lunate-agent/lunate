@@ -15,11 +15,11 @@ internal static class MarkdownSections
     internal static IEnumerable<(int StartLine, int EndLine, string Text)> Of(string[] lines)
     {
         List<int> starts = [0];
-        var fence = '\0';
+        Fence fence = default;
         for (var index = 0; index < lines.Length; index++)
         {
             string line = lines[index];
-            if (TogglesFence(line, ref fence) || fence != '\0')
+            if (TogglesFence(line, ref fence) || fence.IsOpen)
             {
                 continue;
             }
@@ -45,21 +45,35 @@ internal static class MarkdownSections
     }
 
     /// <summary>
-    /// Tracks a fenced code block: a line opening a ``` or ~~~ fence starts one, a line of the same
-    /// marker closes it, and every line between them is content. Returns whether the line itself is
-    /// a fence line.
+    /// Tracks a fenced code block the way CommonMark reads one: a fence opens with a run of at least
+    /// three backticks or tildes (a backtick fence's info string holds no backtick), and closes only
+    /// on a line of the same marker whose run is at least as long as the opening run and is followed
+    /// by nothing but spaces. Every other line between them is content, so <c>```not-a-closer</c>
+    /// closes nothing and the <c>#</c> lines after it stay comments. A fence's indentation is not
+    /// judged, because a fence in a list item starts at that item's margin rather than at column
+    /// zero. Returns whether the line itself is a fence line.
     /// </summary>
-    private static bool TogglesFence(string line, ref char fence)
+    private static bool TogglesFence(string line, ref Fence fence)
     {
-        string trimmed = line.TrimStart();
-        if (trimmed.Length < 3 || trimmed[0] is not ('`' or '~'))
+        var indent = 0;
+        while (indent < line.Length && line[indent] == ' ')
+        {
+            indent++;
+        }
+
+        if (indent == line.Length)
         {
             return false;
         }
 
-        char marker = trimmed[0];
+        char marker = line[indent];
+        if (marker is not ('`' or '~'))
+        {
+            return false;
+        }
+
         var markers = 0;
-        while (markers < trimmed.Length && trimmed[markers] == marker)
+        while (indent + markers < line.Length && line[indent + markers] == marker)
         {
             markers++;
         }
@@ -69,19 +83,33 @@ internal static class MarkdownSections
             return false;
         }
 
-        if (fence == '\0')
+        string rest = line[(indent + markers)..];
+        if (!fence.IsOpen)
         {
-            fence = marker;
+            if (marker == '`' && rest.Contains('`', StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            fence = new Fence(marker, markers);
             return true;
         }
 
-        if (fence != marker)
+        if (fence.Marker != marker || markers < fence.Length || rest.Trim().Length != 0)
         {
             return false;
         }
 
-        fence = '\0';
+        fence = default;
         return true;
+    }
+
+    /// <summary>An open fenced code block: its marker and the length of its opening run.</summary>
+    private readonly struct Fence(char marker, int length)
+    {
+        internal char Marker { get; } = marker;
+        internal int Length { get; } = length;
+        internal bool IsOpen => Marker != '\0';
     }
 
     /// <summary>The ATX heading level of a line, or 0 when the line is not a heading.</summary>

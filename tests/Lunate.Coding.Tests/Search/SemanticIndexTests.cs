@@ -196,6 +196,122 @@ public sealed class SemanticIndexTests
     }
 
     [Fact]
+    public void A_fence_like_content_line_closes_nothing_and_the_heading_after_it_stays_content()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "```bash",
+                "echo one",
+                "```not-a-closer",
+                "# still a comment, not a heading",
+                "~~~",
+                "```x```",
+                "echo two",
+                "```",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource shell = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("```not-a-closer", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("# still a comment, not a heading", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("~~~", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("```x```", shell.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void A_closing_fence_is_at_least_as_long_as_the_one_that_opened_it()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Nested",
+                "",
+                "````markdown",
+                "```bash",
+                "# still a comment, not a heading",
+                "```",
+                "````",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource nested = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Nested", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("# still a comment, not a heading", nested.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void A_fence_in_a_list_item_closes_on_its_own_marker_at_its_own_indent()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Install",
+                "",
+                "1. Run the installer:",
+                "",
+                "   ```bash",
+                "# still a comment, not a heading",
+                "   ```",
+                "",
+                "2. Done.",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource install = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Install", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("# still a comment, not a heading", install.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
     public void Markdown_has_its_own_chunk_budget_beside_the_two_thousand_for_other_files()
     {
         using var fixture = new Fixture();
