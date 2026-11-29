@@ -88,6 +88,27 @@ report_failed_step() {
   fi
 }
 
+# Names the gate self-test that failed, for a reader who has only the run's check run.
+#
+# The same asymmetry as above: a red `Gate self-tests` step on `main` is triaged from the check run,
+# because the job log answers "Sign in to view logs" to anyone without an account. The gate printed its
+# thirty-eight check names and the failing one into the log alone, so `verify (macos-latest, 1/2)`'s red
+# in run 46251147648 carried nothing but "Process completed with exit code 1" and the card could name
+# the step but not the check that failed (#1058). The message is flattened to one line -- a workflow
+# command is one line, and `scripts/gate-tests.sh` has messages that carry a list.
+report_gate_failure() {
+  local check="${1:-}"
+
+  if [ -z "$check" ]; then
+    return 0
+  fi
+  check="${check//$'\n'/; }"
+  printf '::error::gate-tests: %s\n' "$check"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf -- '- gate self-test failed: %s\n' "$check" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
 # Strips the ANSI SGR sequences Microsoft.Testing.Platform writes when GitHub Actions asks for color.
 # `GITHUB_ACTIONS=true` makes the runner color its output even into a redirected file, so every line the
 # readers below look for arrives as `\x1b[31mfailed\x1b[m <test>` and `... \x1b[31mfailed with 1 error(s)\x1b[m`.

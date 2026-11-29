@@ -607,6 +607,11 @@ platform_checks() {
   step "a red startup budget names its measurement"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_perf_report.py"
 
+  # And the same reader for the gate's own self-tests: a red `Gate self-tests` on macOS named only the
+  # step, so the check that failed could not be read from the check run (#1058).
+  step "a red gate self-test names its check"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_gate_self_test_report.py"
+
   step "public API"
   if ! check_shipped_api_unchanged; then
     exit 1
