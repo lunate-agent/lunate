@@ -612,6 +612,11 @@ platform_checks() {
   step "a red gate self-test names its check"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_gate_self_test_report.py"
 
+  # The shard-weight recorder's self-test ran under the macOS runner's trailing-slash `TMPDIR`, which
+  # made every fixture path differ from `PWD` by a `//` and reddened the macOS gate alone (#1058).
+  step "the shard-weight recorder survives the macOS TMPDIR"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_shard_weights.py"
+
   step "public API"
   if ! check_shipped_api_unchanged; then
     exit 1

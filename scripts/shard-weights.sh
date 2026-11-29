@@ -154,6 +154,16 @@ record() {
   #     which is why the duration, not the verdict, is what identifies a result line.
   local parsed
   parsed="$(strip_ansi | awk -v root="${PWD}/" '
+    # The module path and the shell PWD can differ by a run of slashes: the macOS TMPDIR ends
+    # with one, so a fixture under it carries `.../T//lunate-...` while bash sets PWD to
+    # `.../T/lunate-...`. A literal prefix comparison then stripped nothing and every project was
+    # recorded as an absolute path, which is why this self-test failed on the macOS runner alone
+    # (#1058). Compare the two with their slash runs collapsed.
+    function squeeze(path) {
+      while (sub(/\/\//, "/", path)) { }
+      return path
+    }
+    BEGIN { root = squeeze(root) }
     /\.dll \(/ {
       line = $0
       if (match(line, /\(([0-9]+m )?([0-9]+s )?[0-9]+ms\)[[:space:]]*$/) == 0) {
@@ -163,6 +173,7 @@ record() {
       module = line
       sub(/ \(.*/, "", module)
       sub(/^[[:space:]]+/, "", module)
+      module = squeeze(module)
       if (index(module, root) == 1) {
         module = substr(module, length(root) + 1)
       }
@@ -339,6 +350,26 @@ LOG
     failures=$((failures + 1))
   fi
 
+  # macOS's `TMPDIR` ends with a slash, so `mktemp` hands back `.../T//lunate-...` and the fixture
+  # path carries `//` while the shell's `PWD`, set on `cd`, does not. The recorder compared the two
+  # literally, stored every project as an absolute path, and failed six checks on the macOS runner
+  # and nowhere else (#1058).
+  local work_slashed="${dir}/work-slashed/lunate"
+  mkdir -p "$work_slashed"
+  printf '%s (net11.0|arm64) passed [+9/x0/?0] (1s 500ms)\n' \
+    "${dir}//work-slashed/lunate/tests/Lunate.Ai.Tests/bin/Release/net11.0/Lunate.Ai.Tests.dll" \
+    >"${dir}/slashed.log"
+  if ! (cd "$work_slashed" && bash "$SELF" record --rid linux-x64 --shard 1 --shard-count 2 --pass default \
+    --out-dir "${dir}/out-slashed" <"${dir}/slashed.log" >/dev/null 2>&1); then
+    printf 'self-test: FAIL: a pass output whose path repeats a slash was rejected\n' >&2
+    failures=$((failures + 1))
+  elif ! grep -Fq '"project":"tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj","seconds":2' \
+    "${dir}/out-slashed/verify-linux-x64-1-of-2-default-projects.jsonl" 2>/dev/null; then
+    printf 'self-test: FAIL: a path written with a repeated slash was not stripped to the project: %s\n' \
+      "$(cat "${dir}/out-slashed/verify-linux-x64-1-of-2-default-projects.jsonl" 2>/dev/null)" >&2
+    failures=$((failures + 1))
+  fi
+
   # The same shard, its other culture pass: a shard runs both, so each pass gets its own record. The
   # de-AT record must not replace the default one, or the fold can never see the slower pass.
   printf '%s\n' \
@@ -462,8 +493,11 @@ LOG
 }
 
 self_test() {
-  local dir failures=0
-  dir="$(mktemp -d "${TMPDIR:-/tmp}/lunate-shard-weights.XXXXXX")"
+  local dir failures=0 base
+  # The trailing slash macOS puts on `TMPDIR` (`/var/folders/.../T/`) would otherwise reach the
+  # fixture as a `//` that `PWD` does not carry (#1058).
+  base="${TMPDIR:-/tmp}"
+  dir="$(mktemp -d "${base%/}/lunate-shard-weights.XXXXXX")"
   _self_test_cases "$dir" || failures=$?
   rm -rf "$dir"
   if [ "$failures" -ne 0 ]; then
