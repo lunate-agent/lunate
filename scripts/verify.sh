@@ -172,16 +172,27 @@ PY
 
 # Every gate run writes the wall time of each test project it ran, beside the shard's own record, so a
 # later change refreshes scripts/verify-shard-weights.tsv from a real run instead of estimating it
-# (#789). `VERIFY_TIMING_PASS` names the culture pass for the call; a recorder problem is a warning,
-# because the weights decide the balance and never the completeness of the partition.
+# (#789). `VERIFY_TIMING_PASS` names the culture pass for the call.
+#
+# A recorder failure is a visible warning, never a red gate: timings are telemetry, not a product
+# check, so a run whose recorder breaks must still be green. The warning carries what failed and what
+# happens next — the partition keeps planning from scripts/verify-shard-weights.tsv, whose rows are
+# the last known weights this run did not manage to refresh — and it goes to the job log and, on CI,
+# to the step summary where a reader looks first (#789).
 record_project_times() {
-  local log="$1" pass="$2"
-  bash "${SCRIPT_DIR}/shard-weights.sh" record \
+  local log="$1" pass="$2" warning
+  if ! bash "${SCRIPT_DIR}/shard-weights.sh" record \
     --rid "$RID" \
     --shard "$SHARD_I" \
     --shard-count "$SHARD_N" \
-    --pass "$pass" <"$log" ||
-    echo "verify: could not record the ${pass} pass's per-project wall times" >&2
+    --pass "$pass" <"$log"; then
+    warning="verify: could not record the ${pass} pass's per-project wall times - the shard plan keeps the last known weights from scripts/verify-shard-weights.tsv"
+    echo "$warning" >&2
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+      echo "- ${warning}" >>"$GITHUB_STEP_SUMMARY"
+    fi
+  fi
+  return 0
 }
 
 # `VERIFY_TIMING_PASS` is set only around the two pass commands. A pass that fails still ran its

@@ -4,10 +4,14 @@
 spec requires every gate run that ran test projects to leave that record. Two paths exited before the
 recorder did: a pass that failed twice in a row (the flake budget is spent, then the leg exits), and the
 optional pooled runner (`LUNATE_VERIFY_JOBS`), which writes one log per project and never calls the
-recorder at all. Both still ran projects, so both still have to record them.
+recorder at all. Both still ran projects, so both still have to record them. A recorder that fails must
+warn in the job log and the step summary without failing the gate, and the partition keeps planning
+from the last known weights.
 
 These tests run the gate's own `run_tests` and pooled recorder out of `scripts/verify.sh`, with a fake
-`shard-weights.sh` and fake test command, so the wiring is exercised rather than only grepped.
+`shard-weights.sh` and fake test command, so the wiring is exercised rather than only grepped. The
+recorder-failure case also runs the partition functions out of `scripts/test-parallel.sh` against a
+fixture table, so "the plan falls back to the last known weights" is asserted and not only written.
 """
 
 import os
@@ -19,6 +23,7 @@ from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 VERIFY = REPOSITORY_ROOT / "scripts" / "verify.sh"
+TEST_PARALLEL = REPOSITORY_ROOT / "scripts" / "test-parallel.sh"
 
 
 def function_body(text: str, name: str) -> str:
@@ -54,15 +59,25 @@ class VerifyProjectRecordingTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.temp.cleanup()
 
-    def run_harness(self, body: str, fake_test: str) -> subprocess.CompletedProcess[str]:
+    def run_harness(
+        self,
+        body: str,
+        fake_test: str,
+        functions: tuple[str, ...] = (
+            "record_project_times",
+            "record_project_times_if_configured",
+            "run_tests",
+        ),
+        globals: str = "",
+        extra_function_text: str = "",
+    ) -> subprocess.CompletedProcess[str]:
         """Runs extracted gate functions with a fake test command and a fake recorder."""
         fake = self.root / "fake-test"
         fake.write_text(fake_test, encoding="utf-8")
         fake.chmod(0o755)
-        functions = "\n\n".join(
-            function_body(self.verify_text, name)
-            for name in ("record_project_times", "record_project_times_if_configured", "run_tests")
-        )
+        function_text = "\n\n".join(function_body(self.verify_text, name) for name in functions)
+        if extra_function_text:
+            function_text = f"{function_text}\n\n{extra_function_text}"
         harness = self.root / "harness.sh"
         harness.write_text(
             textwrap.dedent(
@@ -75,7 +90,8 @@ class VerifyProjectRecordingTests(unittest.TestCase):
                 VERIFY_TMP_ROOT={str(self.verify_tmp_root)!r}
                 report_failed_tests() {{ :; }}
                 record_flake() {{ :; }}
-                {functions}
+                {globals}
+                {function_text}
                 {body}
                 """
             ),
@@ -125,6 +141,72 @@ class VerifyProjectRecordingTests(unittest.TestCase):
         recorded = self.record_log.read_text(encoding="utf-8")
         self.assertIn("--pass default", recorded)
         self.assertIn("Lunate.Ai.Tests.dll", recorded)
+
+    def test_a_failed_recorder_warns_in_both_logs_and_keeps_the_last_known_weights(self) -> None:
+        """A broken recorder leaves a warning in the log and summary, a green gate and the old table."""
+        (self.script_dir / "shard-weights.sh").write_text(
+            textwrap.dedent(
+                """\
+                #!/usr/bin/env bash
+                echo "shard-weights: no per-module result found in the default pass output" >&2
+                exit 2
+                """
+            ),
+            encoding="utf-8",
+        )
+        summary = self.root / "step-summary.md"
+        summary.write_text("", encoding="utf-8")
+        table = self.root / "weights.tsv"
+        table_text = "#primary\t120\ntests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj\t423\n"
+        table.write_text(table_text, encoding="utf-8")
+        result = self.run_harness(
+            'run_tests "test" "$1"\nverify_shard_loads',
+            textwrap.dedent(
+                """\
+                #!/usr/bin/env bash
+                echo "tests/Lunate.Ai.Tests/bin/Release/net11.0/Lunate.Ai.Tests.dll (net11.0) passed (1s 000ms)"
+                echo "total: 7"
+                """
+            ),
+            functions=(
+                "record_project_times",
+                "record_project_times_if_configured",
+                "run_tests",
+            ),
+            extra_function_text="\n\n".join(
+                function_body(TEST_PARALLEL.read_text(encoding="utf-8"), name)
+                for name in (
+                    "verify_shard_table",
+                    "verify_shard_weight",
+                    "verify_shard_primary_weight",
+                    "verify_shard_units",
+                    "verify_shard_plan",
+                    "verify_shard_loads",
+                )
+            ),
+            globals=textwrap.dedent(
+                f"""\
+                GITHUB_STEP_SUMMARY={str(summary)!r}
+                VERIFY_SHARD_WEIGHTS_FILE={str(table)!r}
+                VERIFY_SHARD_DEFAULT_WEIGHT=60
+                VERIFY_SHARD_TAB=$'\\t'
+                VERIFY_SHARD_PASSES="default de-at"
+                SHARD_I=1
+                SHARD_N=2
+                verify_test_projects() {{ printf '%s\\n' tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj; }}
+                """
+            ),
+        )
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        warning = "could not record the default pass's per-project wall times"
+        self.assertIn(warning, result.stderr, "the warning must reach the job log")
+        self.assertIn(warning, summary.read_text(encoding="utf-8"), "the warning must reach the summary")
+        # The only project's shard carries both passes of the 423 s row, so 846 s; the default weight
+        # would have made it 120 s, so a plan that read it forgot the last known weights.
+        self.assertIn("1\t120", result.stdout)
+        self.assertIn("2\t846", result.stdout, "planning must keep using the last known weights")
+        self.assertEqual(table.read_text(encoding="utf-8"), table_text)
 
     def test_the_pooled_runner_records_each_pass_from_its_project_logs(self) -> None:
         """The pooled path runs one project per log, so the recorder reads their concatenation."""
