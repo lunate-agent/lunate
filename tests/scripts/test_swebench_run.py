@@ -84,9 +84,9 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["OPENCODE_GO_API_KEY"], arm_credentials(off))
         self.assertEqual("on", on["semanticSearch"])
         self.assertTrue(semantic_search_enabled(on))
-        self.assertEqual("google/gemini-embedding-001", embeddings_model_id(on))
+        self.assertEqual("openrouter/openai/text-embedding-3-small", embeddings_model_id(on))
         self.assertEqual(
-            {"OPENCODE_GO_API_KEY", "GOOGLE_API_KEY"}, set(arm_credentials(on))
+            {"OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY"}, set(arm_credentials(on))
         )
         # Apart from the tool's state and the note, the two Lunate arms are the same arm.
         tool_only = ("arm", "semanticSearch", "embeddings", "note")
@@ -109,19 +109,20 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["semantic_search"], settings["tools"]["extra"])
         self.assertEqual("embeddings", settings["usages"]["embeddings"])
         self.assertEqual(
-            "google/gemini-embedding-001",
+            "openrouter/openai/text-embedding-3-small",
             settings["profiles"]["embeddings"]["model"],
         )
         # The chat model stays on --model, so the home carries no chat profile.
         self.assertNotIn("chat", settings["usages"])
         self.assertEqual(1, len(providers))
         entry = providers[0]
-        self.assertEqual("google", entry["kind"])
-        self.assertEqual("env:GOOGLE_API_KEY", entry["credentialReference"])
+        self.assertEqual("openrouter", entry["kind"])
+        self.assertEqual("https://openrouter.ai/api/v1", entry["baseUrl"])
+        self.assertEqual("env:OPENROUTER_API_KEY", entry["credentialReference"])
         self.assertEqual(
             settings["profiles"]["embeddings"]["provider"], entry["name"]
         )
-        self.assertNotIn("GOOGLE_API_KEY", json.dumps(home).replace("env:GOOGLE_API_KEY", ""))
+        self.assertNotIn("OPENROUTER_API_KEY", json.dumps(home).replace("env:OPENROUTER_API_KEY", ""))
 
     def test_a_second_decision_arm_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

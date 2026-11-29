@@ -22,10 +22,10 @@
       "credential": "OPENCODE_GO_API_KEY",
       "semanticSearch": "on",
       "embeddings": {
-        "id": "google/gemini-embedding-001",
-        "credential": "GOOGLE_API_KEY"
+        "id": "openrouter/openai/text-embedding-3-small",
+        "credential": "OPENROUTER_API_KEY"
       },
-      "note": "The same budget model with semantic_search enabled; its generated home adds tools.extra and usages.embeddings, nothing else."
+      "note": "The same budget model with semantic_search enabled; its generated home adds tools.extra and usages.embeddings, nothing else. The embeddings go through OpenRouter — the route the #1028 comparison used — so the two runs are comparable and no Google key is needed."
     },
     {
       "arm": "baseline",
