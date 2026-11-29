@@ -1,0 +1,454 @@
+#!/usr/bin/env python3
+"""Run the three prose doc-search arms on the fixed question set.
+
+The SWE-bench orchestrator (``scripts/eval/swebench_run.py``) decides the code case; this harness
+decides the prose case: questions whose answers are a requirement, a decision or a doc section in
+this repository. It runs one question set under three arms — ``semantic_search`` off, on, and on
+with an explicit hint to locate with the tool first — and records, per question and per arm, whether
+the expected file and section were found, the steps, the input and output tokens, the spend and the
+``semantic_search`` call count.
+
+The configuration is data in ``eval/doc-search/run.json``, and the summary embeds it, so the numbers
+travel with the arms, model ids, embeddings model, hint and cap that produced them.
+
+Examples:
+  python3 scripts/eval/doc_search.py --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
+  python3 scripts/eval/doc_search.py --limit 1 --lunate-bin <fake> --run-id smoke
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from swebench_run_support import (  # noqa: E402
+    arm_chat_model,
+    arm_credentials,
+    arm_id,
+    embeddings_model_id,
+    semantic_search_home_files,
+    trajectory_totals,
+)
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+DOC_SEARCH_DIR = REPOSITORY / "eval" / "doc-search"
+DEFAULT_LUNATE = REPOSITORY / "src" / "Lunate.Coding" / "bin" / "Release" / "net11.0" / "lunate.dll"
+ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
+
+
+def write_text_lf(path: Path, text: str) -> None:
+    """Lunate-owned output is LF and UTF-8 without a BOM, wherever the run happens."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--config", default=str(DOC_SEARCH_DIR / "run.json"))
+    parser.add_argument("--questions", help="override the definition's question set")
+    parser.add_argument("--lunate-bin", default=str(DEFAULT_LUNATE))
+    parser.add_argument("--work-dir", default=str(DOC_SEARCH_DIR / "runs"))
+    parser.add_argument(
+        "--run-id", default="doc-search-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    )
+    parser.add_argument("--limit", type=int, help="run only the first N questions (smoke runs)")
+    return parser.parse_args(argv)
+
+
+def load_definition(path: Path) -> dict:
+    definition = json.loads(path.read_text(encoding="utf-8"))
+    validate_definition(definition)
+    return definition
+
+
+def validate_definition(definition: dict) -> None:
+    """Refuse a malformed definition instead of running an arm the comparison cannot use."""
+    if not definition.get("questionSet"):
+        raise ValueError("run.json must name its questionSet")
+    if not definition.get("answerInstruction"):
+        raise ValueError("run.json must name the answerInstruction")
+    limits = definition.get("limits") or {}
+    if not isinstance(limits.get("maxCostUsd"), (int, float)) or limits["maxCostUsd"] <= 0:
+        raise ValueError("run.json must record a positive maxCostUsd")
+    models = definition.get("models") or []
+    ids = [arm_id(model) for model in models]
+    if sorted(ids) != sorted(ARM_NAMES):
+        raise ValueError(
+            "run.json must name exactly the arms tool-off, tool-on and tool-on-hint; got "
+            + ", ".join(ids or ["none"])
+        )
+    if len(set(ids)) != len(ids):
+        raise ValueError("run.json names an arm twice")
+    by_arm = {arm_id(model): model for model in models}
+    chat_models = {arm_chat_model(model) for model in models}
+    credentials = {model.get("credential") for model in models}
+    if len(chat_models) != 1 or len(credentials) != 1:
+        raise ValueError("every arm must run the same chat model with the same credential")
+    for name, model in by_arm.items():
+        state = model.get("semanticSearch")
+        if state not in ("on", "off"):
+            raise ValueError(f"arm '{name}' must name semanticSearch 'on' or 'off'")
+        if state == "off":
+            if model.get("embeddings") is not None:
+                raise ValueError(f"arm '{name}' is off but names an embeddings model")
+            if model.get("hint"):
+                raise ValueError(f"arm '{name}' is off but carries hint text")
+            continue
+        embeddings = model.get("embeddings")
+        if not isinstance(embeddings, dict) or not embeddings.get("id"):
+            raise ValueError(f"arm '{name}' is on but names no embeddings model")
+        if not embeddings.get("credential"):
+            raise ValueError(f"arm '{name}' must name the embeddings credential variable")
+    on = {name: embeddings_model_id(by_arm[name]) for name in ("tool-on", "tool-on-hint")}
+    if len(set(on.values())) != 1:
+        raise ValueError("the two on arms must name the same embeddings model")
+    if not by_arm["tool-on-hint"].get("hint"):
+        raise ValueError("the tool-on-hint arm must carry its hint text")
+    if by_arm["tool-on"].get("hint"):
+        raise ValueError("only the tool-on-hint arm carries hint text")
+
+
+def load_questions(definition: dict, path: Path | None = None) -> list[dict]:
+    question_path = path or resolve(definition["questionSet"])
+    document = json.loads(question_path.read_text(encoding="utf-8"))
+    questions = document.get("questions") or []
+    if not questions:
+        raise ValueError(f"{question_path} names no questions")
+    seen: set[str] = set()
+    for entry in questions:
+        for field in ("id", "file", "section", "question"):
+            if not isinstance(entry.get(field), str) or not entry[field]:
+                raise ValueError(f"a question is missing '{field}' in {question_path}")
+        if entry["id"] in seen:
+            raise ValueError(f"duplicate question id '{entry['id']}'")
+        if entry["section"].strip().lower() in entry["question"].strip().lower():
+            raise ValueError(
+                f"question '{entry['id']}' repeats its section heading; phrase it differently"
+            )
+        seen.add(entry["id"])
+    return questions
+
+
+def resolve(value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else REPOSITORY / path
+
+
+def missing_credentials(definition: dict, environ: dict | None = None) -> list[str]:
+    environ = os.environ if environ is None else environ
+    names: list[str] = []
+    for model in definition["models"]:
+        for name in arm_credentials(model):
+            if name and not environ.get(name) and name not in names:
+                names.append(name)
+    return names
+
+
+def prompt_for(definition: dict, model: dict, question: dict) -> str:
+    hint = (model.get("hint") or "").strip()
+    instruction = definition["answerInstruction"].strip()
+    return "\n\n".join(part for part in (hint, question["question"].strip(), instruction) if part)
+
+
+def final_answer(events: list[dict]) -> str:
+    """The text of the last assistant message with content — the same answer print mode prints."""
+    messages: dict[str, list[str]] = {}
+    for event in events:
+        if event.get("type") == "text_message_content" and event.get("text"):
+            messages.setdefault(str(event.get("messageId")), []).append(event["text"])
+    for text in reversed(list(messages.values())):
+        joined = "".join(text).strip()
+        if joined:
+            return joined
+    return ""
+
+
+def answer_found(answer: str, question: dict) -> tuple[bool, bool]:
+    """Whether the answer names the expected file and the expected section heading."""
+    normalized = answer.replace("\\", "/").lower()
+    file_found = question["file"].lower() in normalized
+    section_found = question["section"].lower() in normalized
+    return file_found, section_found
+
+
+def run_question(
+    definition: dict,
+    model: dict,
+    question: dict,
+    question_dir: Path,
+    remaining: float,
+    environ: dict,
+    timeout: int,
+    lunate: list[str],
+) -> dict:
+    question_dir.mkdir(parents=True, exist_ok=True)
+    prompt = prompt_for(definition, model, question)
+    command = [*lunate, "-p", "--json", "--yolo"]
+    if remaining > 0:
+        command += ["--max-cost", format(remaining, ".6f")]
+    command.append(prompt)
+    started = datetime.now(timezone.utc)
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=REPOSITORY,
+            env=environ,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        stdout, stderr_text, exit_code = completed.stdout, completed.stderr, completed.returncode
+    except subprocess.TimeoutExpired as expired:
+        stdout = expired.stdout or ""
+        stderr_text = (expired.stderr or "") + f"\n[timeout after {timeout}s]\n"
+        exit_code = None
+    finished = datetime.now(timezone.utc)
+    seconds = round((finished - started).total_seconds(), 3)
+    if isinstance(stdout, bytes):
+        stdout = stdout.decode("utf-8", errors="replace")
+    if isinstance(stderr_text, bytes):
+        stderr_text = stderr_text.decode("utf-8", errors="replace")
+    write_text_lf(question_dir / "trajectory.jsonl", stdout)
+    write_text_lf(question_dir / "stderr.log", stderr_text)
+
+    events: list[dict] = []
+    for line in stdout.splitlines():
+        if line.strip():
+            try:
+                events.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+    answer = final_answer(events)
+    write_text_lf(question_dir / "answer.txt", answer + ("\n" if answer else ""))
+    totals = trajectory_totals(
+        question_dir / "trajectory.jsonl", embeddings_model=embeddings_model_id(model)
+    )
+    file_found, section_found = answer_found(answer, question)
+    priced = totals["uncostedRecords"] == 0
+    record = {
+        "id": question["id"],
+        "file": question["file"],
+        "section": question["section"],
+        "arm": arm_id(model),
+        "fileFound": file_found,
+        "sectionFound": section_found,
+        "resolved": file_found and section_found,
+        "steps": totals["steps"],
+        "inputTokens": totals["inputTokens"],
+        "outputTokens": totals["outputTokens"],
+        "spendUsd": totals["costUsd"] if priced else None,
+        "semanticSearchCalls": totals["semanticSearchCalls"],
+        "seconds": seconds,
+        "exitCode": exit_code,
+        "limit": totals["limit"],
+        "workDir": relative(question_dir),
+    }
+    write_text_lf(question_dir / "record.json", json.dumps(record, indent=2) + "\n")
+    return record
+
+
+def lunate_command(path: str) -> list[str]:
+    """A self-contained binary runs itself; a framework-dependent ``.dll`` runs through dotnet."""
+    return ["dotnet", path] if path.endswith(".dll") else [path]
+
+
+def relative(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPOSITORY))
+    except ValueError:
+        return str(path)
+
+
+def run_arm(
+    definition: dict,
+    model: dict,
+    questions: list[dict],
+    run_dir: Path,
+    remaining: float,
+    environ: dict,
+    timeout: int,
+    lunate: list[str],
+) -> tuple[list[dict], float, bool]:
+    """Runs one arm until its questions or the shared cap are spent."""
+    home = run_dir / "lunate-home" / arm_id(model)
+    arm_env = dict(environ)
+    arm_env.pop("LUNATE_HOME", None)
+    if model.get("semanticSearch") == "on":
+        for name, contents in semantic_search_home_files(model).items():
+            write_text_lf(home / name, json.dumps(contents, indent=2) + "\n")
+        arm_env["LUNATE_HOME"] = str(home)
+
+    rows: list[dict] = []
+    spent = 0.0
+    for question in questions:
+        if remaining <= 0:
+            return rows, spent, True
+        row = run_question(
+            definition,
+            model,
+            question,
+            run_dir / "questions" / arm_id(model) / question["id"],
+            remaining,
+            arm_env,
+            timeout,
+            lunate,
+        )
+        rows.append(row)
+        if row["spendUsd"] is None:
+            return rows, spent, True
+        spent += row["spendUsd"]
+        remaining = max(0.0, remaining - row["spendUsd"])
+    return rows, spent, False
+
+
+def summarize_arm(model: dict, rows: list[dict]) -> dict:
+    spend = None if any(row["spendUsd"] is None for row in rows) else round(
+        sum(row["spendUsd"] for row in rows), 6
+    )
+    resolved = sum(1 for row in rows if row["resolved"])
+    return {
+        "armId": arm_id(model),
+        "model": arm_chat_model(model),
+        "semanticSearch": model.get("semanticSearch"),
+        "embeddings": embeddings_model_id(model),
+        "hint": model.get("hint"),
+        "questions": len(rows),
+        "resolved": resolved,
+        "spendUsd": spend,
+        "steps": sum(row["steps"] for row in rows),
+        "inputTokens": sum(row["inputTokens"] for row in rows),
+        "outputTokens": sum(row["outputTokens"] for row in rows),
+        "semanticSearchCalls": sum(row["semanticSearchCalls"] for row in rows),
+        "costPerResolvedUsd": (
+            None if spend is None or resolved == 0 else round(spend / resolved, 6)
+        ),
+        "instances": rows,
+    }
+
+
+def render_markdown(summary: dict) -> str:
+    lines = [
+        f"# Doc-search — `semantic_search` on prose — {summary['runId']}",
+        "",
+        f"Question set: `{summary['questionSet']}` ({summary['total']} questions).",
+        f"Cost cap: ${summary['maxCostUsd']:.2f}; reported spend: "
+        + (f"${summary['totalSpendUsd']:.4f}." if summary["totalSpendUsd"] is not None else "unknown.")
+        + (" The cap stopped the run." if summary["capReached"] else ""),
+        "",
+        "| Arm | Model | Tool | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for arm in summary["arms"]:
+        spend = "unknown" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
+        per = "unknown" if arm["costPerResolvedUsd"] is None else f"${arm['costPerResolvedUsd']:.4f}"
+        lines.append(
+            f"| `{arm['armId']}` | `{arm['model']}` | {arm['semanticSearch']} | "
+            f"{arm['resolved']}/{arm['questions']} | {spend} | {arm['steps']} | "
+            f"{arm['inputTokens']} / {arm['outputTokens']} | {arm['semanticSearchCalls']} | {per} |"
+        )
+    lines += ["", "## Per question", ""]
+    lines.append("| Question | Arm | File | Section | Steps | In / out | Spend | Search |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    for arm in summary["arms"]:
+        for row in arm["instances"]:
+            found = f"{row['file']} / {row['section']}" if row["resolved"] else "not found"
+            spend = "unknown" if row["spendUsd"] is None else f"${row['spendUsd']:.4f}"
+            lines.append(
+                f"| `{row['id']}` | `{row['arm']}` | {found} | {row['steps']} | "
+                f"{row['inputTokens']} / {row['outputTokens']} | {spend} | "
+                f"{row['semanticSearchCalls']} |"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    definition = load_definition(Path(args.config))
+    questions_path = Path(args.questions) if args.questions else None
+    questions = load_questions(definition, questions_path)
+    if args.limit is not None:
+        questions = questions[: max(0, args.limit)]
+    timeout = int(definition.get("questionTimeoutSeconds", 600))
+    cap = float(definition["limits"]["maxCostUsd"])
+
+    missing = missing_credentials(definition)
+    if missing:
+        print(
+            "doc-search: missing credential environment variable(s): "
+            + ", ".join(missing)
+            + "; export them and retry",
+            file=sys.stderr,
+        )
+        return 2
+    lunate = lunate_command(args.lunate_bin)
+    if not Path(args.lunate_bin).exists():
+        print(f"doc-search: the Lunate binary '{args.lunate_bin}' does not exist", file=sys.stderr)
+        return 2
+
+    run_dir = Path(args.work_dir) / args.run_id
+    if run_dir.exists() and any(run_dir.iterdir()):
+        print(f"doc-search: the run directory '{run_dir}' is not empty", file=sys.stderr)
+        return 2
+
+    remaining = cap
+    cap_reached = False
+    arms: list[dict] = []
+    for model in definition["models"]:
+        rows, spent, stopped = run_arm(
+            definition,
+            model,
+            questions,
+            run_dir,
+            remaining,
+            dict(os.environ),
+            timeout,
+            lunate,
+        )
+        remaining = max(0.0, remaining - spent)
+        cap_reached |= stopped
+        arms.append(summarize_arm(model, rows))
+        if stopped and remaining > 0:
+            # An unpriced row: the run cannot say what it spent, so it stops like the cap stop.
+            break
+        if remaining <= 0:
+            cap_reached = True
+
+    total_spend = None
+    if not any(arm["spendUsd"] is None for arm in arms):
+        total_spend = round(sum(arm["spendUsd"] for arm in arms), 6)
+    summary = {
+        "schemaVersion": 1,
+        "runId": args.run_id,
+        "questionSet": definition["questionSet"],
+        "answerInstruction": definition["answerInstruction"],
+        "total": len(questions),
+        "maxCostUsd": cap,
+        "totalSpendUsd": total_spend,
+        "capReached": cap_reached,
+        "arms": arms,
+        "definition": {
+            "questionSet": definition["questionSet"],
+            "answerInstruction": definition["answerInstruction"],
+            "limits": definition["limits"],
+            "models": definition["models"],
+        },
+    }
+    write_text_lf(run_dir / "summary.json", json.dumps(summary, indent=2) + "\n")
+    write_text_lf(run_dir / "summary.md", render_markdown(summary))
+    print(str(run_dir / "summary.md"))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

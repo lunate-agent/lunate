@@ -1,0 +1,6 @@
+# A run's working tree lives here so its summary and answers resolve in a checkout. The index cache
+# under an arm's LUNATE_HOME and the raw trajectories stay out of git; the summary, the per-question
+# answer and its record are the evidence a results card commits deliberately.
+trajectory.jsonl
+stderr.log
+**/lunate-home/*/cache/

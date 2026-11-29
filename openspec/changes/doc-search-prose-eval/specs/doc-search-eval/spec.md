@@ -102,8 +102,8 @@ questions and record the spend and the limit stop rather than an agent failure.
 
 A run SHALL write its summary to `eval/doc-search/runs/<run-id>/summary.json` and `summary.md`, and
 the summary SHALL name the run id, the question set, the three arm entries (model ids, embeddings
-model, hint, prepared home) and the cap that produced the numbers. The harness SHALL write the
-evidently needed per-question artifacts under the same run directory and SHALL refuse to start a run
+model, hint, prepared home) and the cap that produced the numbers. The harness SHALL write the per-question
+artifacts its evidence needs under the same run directory and SHALL refuse to start a run
 whose credential variables are not set, naming each missing variable before any model request.
 
 #### Scenario: A run without credentials refuses to start

@@ -121,22 +121,20 @@ public sealed class SemanticIndexTests
             lines.Add($"Alpha body line {index.ToString(CultureInfo.InvariantCulture)}.");
         }
 
-        lines.AddRange(
-            [
-                "",
-                "#### Scenario: First",
-                "",
-                "- **GIVEN** alpha one",
-                "",
-                "#### Scenario: Second",
-                "",
-                "- **GIVEN** alpha two",
-                "",
-                "## Other",
-                "",
-                "Tail.",
-            ]
-        );
+        lines.AddRange([
+            "",
+            "#### Scenario: First",
+            "",
+            "- **GIVEN** alpha one",
+            "",
+            "#### Scenario: Second",
+            "",
+            "- **GIVEN** alpha two",
+            "",
+            "## Other",
+            "",
+            "Tail.",
+        ]);
         File.WriteAllLines(fixture.Workspace.File("notes.md"), lines);
 
         (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
@@ -144,24 +142,24 @@ public sealed class SemanticIndexTests
             .CollectSources(CancellationToken.None);
 
         Assert.False(capped);
-        SemanticIndex.ChunkSource requirement = Assert.Single(
-            sources,
-            source => source.Text.StartsWith("### Requirement: Alpha", StringComparison.Ordinal)
+        SemanticIndex.ChunkSource requirement = Assert.Single(sources, source =>
+            source.Text.StartsWith("### Requirement: Alpha", StringComparison.Ordinal)
         );
 
         // The requirement's 50 body lines and both level-4 scenarios are one chunk, never split.
         Assert.Contains("GIVEN** alpha one", requirement.Text, StringComparison.Ordinal);
         Assert.Contains("GIVEN** alpha two", requirement.Text, StringComparison.Ordinal);
-        Assert.DoesNotContain(
-            sources,
-            source => source.Text.StartsWith("#### Scenario", StringComparison.Ordinal)
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("#### Scenario", StringComparison.Ordinal)
         );
         Assert.True(requirement.EndLine - requirement.StartLine > SemanticIndex.ChunkLines);
 
         // The sections cover the document whole: every non-blank line is inside a chunk.
         foreach (string line in lines.Where(line => !string.IsNullOrWhiteSpace(line)))
         {
-            Assert.Contains(sources, source => source.Text.Contains(line, StringComparison.Ordinal));
+            Assert.Contains(sources, source =>
+                source.Text.Contains(line, StringComparison.Ordinal)
+            );
         }
     }
 
@@ -188,9 +186,8 @@ public sealed class SemanticIndexTests
             .Index(new RecordingEmbeddingsClient(Vocabulary))
             .CollectSources(CancellationToken.None);
 
-        SemanticIndex.ChunkSource shell = Assert.Single(
-            sources,
-            source => source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        SemanticIndex.ChunkSource shell = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Shell", StringComparison.Ordinal)
         );
 
         Assert.Contains("# not a heading, a comment", shell.Text, StringComparison.Ordinal);
@@ -232,13 +229,43 @@ public sealed class SemanticIndexTests
             .CollectSources(CancellationToken.None);
 
         Assert.True(capped);
-        Assert.Equal(
-            SemanticIndex.MaxChunks + 1,
-            sources.Count(source => source.Path == "a.md")
+        Assert.Equal(SemanticIndex.MaxChunks + 1, sources.Count(source => source.Path == "a.md"));
+        Assert.Equal(SemanticIndex.MaxChunks, sources.Count(source => source.Path == "z.txt"));
+    }
+
+    [Fact]
+    public void The_repositorys_markdown_fits_its_own_budget_and_is_indexed_whole()
+    {
+        string root = TestPaths.RepositoryRoot;
+        SemanticIndex index = new(
+            root,
+            Path.Combine(Path.GetTempPath(), "lunate-doc-search-index.json"),
+            "fake/embed"
         );
-        Assert.Equal(
-            SemanticIndex.MaxChunks,
-            sources.Count(source => source.Path == "z.txt")
+
+        (List<SemanticIndex.ChunkSource> sources, _) = index.CollectSources(CancellationToken.None);
+
+        HashSet<string> markdown = new(
+            FileIndex
+                .VisibleEntries(new SystemWorkspaceFiles(root))
+                .Where(entry =>
+                    !entry.IsDirectory
+                    && entry.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+                )
+                .Select(entry => entry.Path),
+            StringComparer.Ordinal
+        );
+        HashSet<string> indexed = new(
+            sources
+                .Where(source => source.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                .Select(source => source.Path),
+            StringComparer.Ordinal
+        );
+
+        Assert.Equal(markdown, indexed);
+        Assert.True(
+            sources.Count(source => source.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                > SemanticIndex.MaxChunks
         );
     }
 

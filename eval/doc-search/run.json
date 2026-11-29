@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "questionSet": "eval/doc-search/questions.json",
+  "answerInstruction": "Answer with the repository-relative path of the file that holds the answer, then the exact heading of the section that answers the question, one per line.",
+  "limits": {
+    "maxCostUsd": 2.0
+  },
+  "questionTimeoutSeconds": 600,
+  "models": [
+    {
+      "arm": "tool-off",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "note": "The budget model as the product ships it: semantic_search off, no prepared home."
+    },
+    {
+      "arm": "tool-on",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "on",
+      "embeddings": {
+        "id": "google/gemini-embedding-001",
+        "credential": "GOOGLE_API_KEY"
+      },
+      "note": "The same budget model with semantic_search enabled; its generated home adds tools.extra and usages.embeddings, nothing else."
+    },
+    {
+      "arm": "tool-on-hint",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "on",
+      "embeddings": {
+        "id": "google/gemini-embedding-001",
+        "credential": "GOOGLE_API_KEY"
+      },
+      "hint": "Locate the answer with semantic_search first: search for the concept in the question, then read the file and section it returns. Do not answer from memory.",
+      "note": "The tool-on arm plus an explicit prompt hint to use the tool before reading."
+    }
+  ]
+}

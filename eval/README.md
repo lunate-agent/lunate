@@ -291,6 +291,27 @@ On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
 images have no ICU.
 
+## The prose doc-search eval
+
+`semantic_search` was called zero times on SWE-bench code instances (#1028); the prose case is
+measured separately, with questions whose answers are a requirement in `openspec/specs/`, a decision
+in `adr/` or a section of `docs/`.
+
+- The set is [`eval/doc-search/questions.json`](doc-search/questions.json): 25 questions, each with
+the repository-relative file and the section heading that answers it, phrased differently from the
+heading. A test asserts every question names a file and section that exist.
+- The arms are data in [`eval/doc-search/run.json`](doc-search/run.json): `tool-off`, `tool-on` (a
+prepared `LUNATE_HOME` enabling the tool and binding `usages.embeddings`) and `tool-on-hint` (the
+same home plus an explicit prompt hint), all on the budget model, under one US$2.00 cap.
+- `scripts/eval/doc_search.py` runs every arm on every question in this checkout and writes each
+question's answer and record plus `summary.json` / `summary.md` to
+`eval/doc-search/runs/<run-id>/`. Per question and per arm it records the right file/section, steps,
+input/output tokens, spend and `semantic_search` calls. Only the summary and the answers are meant
+to be committed; the index cache and raw trajectories are ignored.
+
+The command and the measurement fields are documented in
+[`docs/dev/eval/doc-search.md`](../docs/dev/eval/doc-search.md).
+
 ## Row schema
 
 `results.csv` header (committed once): `date,phase,tool,model,tasks,passed,pass_rate,steps,total_tokens,seconds,edit_tiers,notes`.

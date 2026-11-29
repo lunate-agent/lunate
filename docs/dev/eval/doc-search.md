@@ -1,0 +1,66 @@
+# Doc-search — does `semantic_search` help on prose?
+
+The code benchmark decides whether the optional `semantic_search` tool helps an agent find a
+function; this eval asks the question the tool was built for: can an agent find a requirement, a
+decision or a documented fact when the answer is prose in `openspec/specs/`, `adr/` or `docs/`?
+
+The question set is fixed, the three arms are fixed, and a run's summary carries both, so a number
+can always be read against the configuration that produced it.
+
+## The question set
+
+[`eval/doc-search/questions.json`](../../../eval/doc-search/questions.json) holds 25 questions
+across the three documentation homes. Every entry names the repository-relative file and the heading
+of the section that answers it, and every question is phrased differently from that heading — a
+question that copies its section's words would measure substring search, not semantic search. A
+test asserts the set's size, its unique ids, that every named file exists, that every named heading
+exists in that file, and that no question contains its heading verbatim.
+
+Questions are answered with the file path and the section heading, so the harness scores the
+user-visible outcome rather than the trajectory: an arm is resolved on a question only when the
+final answer names both. How the file was found — `grep`, `read` or `semantic_search` — is not
+scored directly; the `semantic_search` call count is measured beside it.
+
+## The three arms
+
+[`eval/doc-search/run.json`](../../../eval/doc-search/run.json) names the budget model and the arms
+as data:
+
+| Arm | `semantic_search` | Difference |
+| --- | --- | --- |
+| `tool-off` | off | No prepared `LUNATE_HOME`; the product as it ships. |
+| `tool-on` | on | A prepared home whose `tools.extra` names the tool and whose `usages.embeddings` binds `google/gemini-embedding-001`. |
+| `tool-on-hint` | on | The same home, plus a prompt hint to locate the answer with `semantic_search` first. |
+
+All three arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
+set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
+harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) refuses a definition
+with a missing arm, a duplicate arm, an on arm without an embeddings model, an off arm with one, or
+no positive cap, and refuses to start when a credential variable its arms name is not set.
+
+```bash
+dotnet build src/Lunate.Coding -c Release
+export OPENCODE_GO_API_KEY=... GOOGLE_API_KEY=...
+python3 scripts/eval/doc_search.py --lunate-bin src/Lunate.Coding/bin/Release/net11.0/lunate.dll \
+  --run-id <run-id>
+```
+
+The run happens in this checkout, not in a container: the questions are about this repository, and
+the tool's index cache is written under the run's own `LUNATE_HOME`. A run writes
+`eval/doc-search/runs/<run-id>/summary.json` and `summary.md`, plus each question's `answer.txt`,
+`record.json`, trajectory and stderr log. The index cache and the raw trajectories are kept out of
+git; the summary and the answers are the evidence a results card commits.
+
+## What a summary records
+
+Per question and per arm: whether the expected file and section were found, steps, input and output
+tokens, spend, `semantic_search` calls, wall time and the exit code. A step is a chat-model usage
+record; a `semantic_search` call is a `tool_call_start` event naming the tool, so a tool call inside
+a step never becomes a step. Per arm: its id, resolved count, spend, steps, summed tokens, summed
+search calls and cost per resolved question. A question whose usage record carries no price makes
+the run unpriced and stops it, and reaching the cap stops it with the spend and the limit stop
+recorded.
+
+The measurements are the input to #981's rule. Removal of `semantic_search` waits for both this
+prose comparison and the 50-instance code run (#860); a summary that shows no improvement in either
+case is the evidence for taking the tool out.

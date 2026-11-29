@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "description": "Prose questions for the semantic_search comparison. Every answer lives in one section of openspec/specs/, adr/ or docs/, and every question is phrased differently from that section's heading. A run answers with the repository-relative file and the section heading, which the harness checks against this file.",
+  "questions": [
+    {
+      "id": "semantic-index-storage",
+      "file": "openspec/specs/semantic-search/spec.md",
+      "section": "Requirement: The workspace index is a rebuildable cache",
+      "question": "Where is the embeddings index for a workspace stored, and what is lost when that store is deleted?"
+    },
+    {
+      "id": "semantic-search-offering",
+      "file": "openspec/specs/semantic-search/spec.md",
+      "section": "Requirement: Optional semantic search tool",
+      "question": "Which conditions make the embeddings-backed search available to the model, and what is printed when its usage is not configured?"
+    },
+    {
+      "id": "benchmark-credentials",
+      "file": "openspec/specs/benchmark-harness/spec.md",
+      "section": "Requirement: Environment-only credentials",
+      "question": "How does the SWE-bench adapter keep provider keys out of the run directory and out of command-line arguments?"
+    },
+    {
+      "id": "benchmark-budget-stop",
+      "file": "openspec/specs/benchmark-harness/spec.md",
+      "section": "Requirement: One cost cap per run",
+      "question": "What happens when a benchmark run reaches its spending limit, and how is a record without a known price reported?"
+    },
+    {
+      "id": "decision-approval-deny",
+      "file": "openspec/specs/decision-layer/spec.md",
+      "section": "Requirement: Approval gate escalates, never blocks",
+      "question": "What does an unattended run do when the advising model recommends refusing a tool call?"
+    },
+    {
+      "id": "loop-tool-errors",
+      "file": "openspec/specs/agent-loop/spec.md",
+      "section": "Requirement: Tool execution safety",
+      "question": "What keeps the conversation history valid when a tool fails, is denied, or never receives its arguments?"
+    },
+    {
+      "id": "container-lifetime",
+      "file": "openspec/specs/execution-environment/spec.md",
+      "section": "Requirement: One container per session, mounted only at the workspace",
+      "question": "How long does a container execution environment live, what is mounted into it, and what is deliberately absent?"
+    },
+    {
+      "id": "profile-model-scope",
+      "file": "openspec/specs/provider-store/spec.md",
+      "section": "Requirement: A profile's model resolves in its provider's scope",
+      "question": "How is a model id that a custom endpoint echoes resolved to a catalogue entry and its pricing?"
+    },
+    {
+      "id": "verified-edits-introduced",
+      "file": "openspec/specs/verified-edits/spec.md",
+      "section": "Requirement: Only introduced errors refuse",
+      "question": "When a staged C# write makes the compiler complain, which failures block the write and which do not?"
+    },
+    {
+      "id": "json-cost-field",
+      "file": "openspec/specs/print-mode/spec.md",
+      "section": "Requirement: Cost in JSON output",
+      "question": "When does a usage record in the JSON event stream carry a numeric costUsd field?"
+    },
+    {
+      "id": "resumed-spend",
+      "file": "openspec/specs/agent-sessions/spec.md",
+      "section": "Requirement: Run-limit records and resumed spend",
+      "question": "How is money already spent accounted for when a saved conversation is resumed?"
+    },
+    {
+      "id": "gate-stages",
+      "file": "openspec/specs/repo-quality/spec.md",
+      "section": "Requirement: The gate has two stages",
+      "question": "Which checks must pass before a change is ready for review, and which ones run later in CI?"
+    },
+    {
+      "id": "skills-budget-scaling",
+      "file": "openspec/specs/skills/spec.md",
+      "section": "Requirement: The skills index budget scales with the model",
+      "question": "How much room do skill descriptions get in the prompt, and what determines that amount?"
+    },
+    {
+      "id": "package-install-record",
+      "file": "openspec/specs/packages/spec.md",
+      "section": "Requirement: The install record",
+      "question": "Where does Lunate write down an installed package, and what does that record contain?"
+    },
+    {
+      "id": "verify-shard-partition",
+      "file": "openspec/specs/ci-pipeline/spec.md",
+      "section": "Requirement: Weight-aware verify shard partition",
+      "question": "How are the verification shards divided so that one slow test project does not dominate a single shard?"
+    },
+    {
+      "id": "tool-environment-setting",
+      "file": "openspec/specs/agent-config/spec.md",
+      "section": "Requirement: Tool-environment pass-through setting",
+      "question": "Which environment variables may reach a tool's child process, and where is that list configured?"
+    },
+    {
+      "id": "adr-own-tool-loop",
+      "file": "adr/0003-loop-own-vs-maf-harness.md",
+      "section": "Why the tool loop must be ours",
+      "question": "Why does Lunate execute tool calls in its own loop instead of a framework's function-invoking client?"
+    },
+    {
+      "id": "adr-usage-role",
+      "file": "adr/0027-provider-store-model-profiles-and-usages.md",
+      "section": "Amendment 2026-11-22 \u2014 a usage is a role with declared capability requirements",
+      "question": "In the provider store, what does a usage mean and what must a model declare to fill one?"
+    },
+    {
+      "id": "adr-net11-alternatives",
+      "file": "adr/0041-net11-target-frameworks.md",
+      "section": "Alternatives considered",
+      "question": "Which alternative target-framework layouts did the .NET 11 decision reject, and why?"
+    },
+    {
+      "id": "adr-posix-descriptor-options",
+      "file": "adr/0034-posix-child-descriptor-isolation.md",
+      "section": "Considered Options",
+      "question": "Which approaches were weighed for stopping a spawned child from holding file descriptors it should not?"
+    },
+    {
+      "id": "event-path",
+      "file": "docs/dev/architecture.md",
+      "section": "The event path",
+      "question": "How does an event produced during a run reach the terminal and the session file?"
+    },
+    {
+      "id": "design-principles",
+      "file": "docs/dev/guide.md",
+      "section": "Design principles",
+      "question": "Which guiding principles shape the product's design?"
+    },
+    {
+      "id": "csharp-unions",
+      "file": "docs/dev/csharp-15.md",
+      "section": "Union types",
+      "question": "Where does C# 15's union support appear in the codebase, and what problem does it solve?"
+    },
+    {
+      "id": "first-run-limits",
+      "file": "docs/dev/eval/swebench-first-run.md",
+      "section": "What this run does and does not show",
+      "question": "What conclusions may not be drawn from the first published SWE-bench run?"
+    },
+    {
+      "id": "release-asset-contract",
+      "file": "docs/dev/distribution.md",
+      "section": "Asset contract",
+      "question": "Which files does a release publish, and what is guaranteed about each of them?"
+    }
+  ]
+}
