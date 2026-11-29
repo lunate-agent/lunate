@@ -35,6 +35,8 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
 {
     internal const int ChunkLines = 40;
     internal const int MaxChunks = 2_000;
+    internal const int MaxMarkdownChunks = 20_000;
+    internal const int MaxMarkdownHeadingLevel = 3;
     internal const int MaxFileBytes = 256 * 1024;
     internal const int BatchSize = 64;
     private const int ProbeBytes = 8192;
@@ -197,13 +199,16 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
 
     /// <summary>
     /// The workspace's chunks in deterministic path order: the search tools' walk, a binary probe,
-    /// the size cap and the chunk cap. Reading stops at the cap, so a huge workspace pays for the
-    /// capped prefix only.
+    /// the size cap and the two chunk caps. Markdown has its own budget, because the docs are what
+    /// the prose questions are asked against; a file whose own budget is spent is skipped without
+    /// stopping the walk, so one kind never hides the other.
     /// </summary>
     internal (List<ChunkSource> Sources, bool Capped) CollectSources(CancellationToken ct)
     {
         List<ChunkSource> sources = [];
         var capped = false;
+        var otherChunks = 0;
+        var markdownChunks = 0;
         IReadOnlyList<WorkspaceEntry> entries;
         try
         {
@@ -222,10 +227,13 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 continue;
             }
 
-            if (sources.Count >= MaxChunks)
+            bool markdown = IsMarkdown(entry.Path);
+            int taken = markdown ? markdownChunks : otherChunks;
+            int limit = markdown ? MaxMarkdownChunks : MaxChunks;
+            if (taken >= limit)
             {
                 capped = true;
-                break;
+                continue;
             }
 
             string absolute = Path.Combine(
@@ -238,15 +246,34 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 continue;
             }
 
-            sources.AddRange(ChunksOf(entry.Path, text, MaxChunks - sources.Count));
+            List<ChunkSource> chunks = [.. ChunksOf(entry.Path, text, limit - taken)];
+            sources.AddRange(chunks);
+            if (markdown)
+            {
+                markdownChunks += chunks.Count;
+                capped |= markdownChunks >= MaxMarkdownChunks;
+            }
+            else
+            {
+                otherChunks += chunks.Count;
+                capped |= otherChunks >= MaxChunks;
+            }
         }
 
-        return (sources, capped || sources.Count >= MaxChunks);
+        return (sources, capped);
     }
+
+    private static bool IsMarkdown(string path) =>
+        path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<ChunkSource> ChunksOf(string path, string text, int room)
     {
         string[] lines = TextFile.SplitLines(text);
+        return IsMarkdown(path) ? MarkdownChunksOf(path, lines, room) : LineChunksOf(path, lines, room);
+    }
+
+    private static IEnumerable<ChunkSource> LineChunksOf(string path, string[] lines, int room)
+    {
         var taken = 0;
         for (var start = 0; start < lines.Length && taken < room; start += ChunkLines)
         {
@@ -260,6 +287,107 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             taken++;
             yield return new ChunkSource(path, start + 1, end, chunkText, Digest(chunkText));
         }
+    }
+
+    /// <summary>
+    /// Splits Markdown into sections: one chunk per ATX heading of level 1 to 3, running to the line
+    /// before the next one. A deeper heading stays inside its section and a fenced code block never
+    /// starts one, so a requirement keeps its scenarios and a section is never split. Any text before
+    /// the first heading is its own chunk, and the sections cover the document whole.
+    /// </summary>
+    private static IEnumerable<ChunkSource> MarkdownChunksOf(
+        string path,
+        string[] lines,
+        int room
+    )
+    {
+        List<int> starts = [0];
+        var fence = '\0';
+        for (var index = 0; index < lines.Length; index++)
+        {
+            string line = lines[index];
+            if (TogglesFence(line, ref fence) || fence != '\0')
+            {
+                continue;
+            }
+
+            if (index > 0 && HeadingLevel(line) is >= 1 and <= MaxMarkdownHeadingLevel)
+            {
+                starts.Add(index);
+            }
+        }
+
+        var taken = 0;
+        for (var index = 0; index < starts.Count && taken < room; index++)
+        {
+            int start = starts[index];
+            int end = index + 1 < starts.Count ? starts[index + 1] : lines.Length;
+            string chunkText = string.Join('\n', lines[start..end]);
+            if (string.IsNullOrWhiteSpace(chunkText))
+            {
+                continue;
+            }
+
+            taken++;
+            yield return new ChunkSource(path, start + 1, end, chunkText, Digest(chunkText));
+        }
+    }
+
+    /// <summary>
+    /// Tracks a fenced code block: a line opening a ``` or ~~~ fence starts one, a line of the same
+    /// marker closes it, and every line between them is content. Returns whether the line itself is
+    /// a fence line.
+    /// </summary>
+    private static bool TogglesFence(string line, ref char fence)
+    {
+        string trimmed = line.TrimStart();
+        if (trimmed.Length < 3 || trimmed[0] is not ('`' or '~'))
+        {
+            return false;
+        }
+
+        char marker = trimmed[0];
+        var markers = 0;
+        while (markers < trimmed.Length && trimmed[markers] == marker)
+        {
+            markers++;
+        }
+
+        if (markers < 3)
+        {
+            return false;
+        }
+
+        if (fence == '\0')
+        {
+            fence = marker;
+            return true;
+        }
+
+        if (fence != marker)
+        {
+            return false;
+        }
+
+        fence = '\0';
+        return true;
+    }
+
+    /// <summary>The ATX heading level of a line, or 0 when the line is not a heading.</summary>
+    private static int HeadingLevel(string line)
+    {
+        var hashes = 0;
+        while (hashes < line.Length && line[hashes] == '#')
+        {
+            hashes++;
+        }
+
+        if (hashes is < 1 or > 6)
+        {
+            return 0;
+        }
+
+        return hashes == line.Length || char.IsWhiteSpace(line[hashes]) ? hashes : 0;
     }
 
     /// <summary>

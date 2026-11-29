@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.AI;
 
 namespace Lunate.Coding.Tests;
@@ -97,6 +99,147 @@ public sealed class SemanticIndexTests
         SemanticSearchResult result = await SearchAsync(index, client, "alpha");
 
         Assert.Equal("keep.txt", Assert.Single(result.Hits).Path);
+    }
+
+    [Fact]
+    public void A_markdown_section_is_one_chunk_and_keeps_its_scenarios()
+    {
+        using var fixture = new Fixture();
+        var lines = new List<string>
+        {
+            "# Index notes",
+            "",
+            "Intro paragraph.",
+            "",
+            "## Requirements",
+            "",
+            "### Requirement: Alpha",
+            "",
+        };
+        for (var index = 0; index < 50; index++)
+        {
+            lines.Add($"Alpha body line {index.ToString(CultureInfo.InvariantCulture)}.");
+        }
+
+        lines.AddRange(
+            [
+                "",
+                "#### Scenario: First",
+                "",
+                "- **GIVEN** alpha one",
+                "",
+                "#### Scenario: Second",
+                "",
+                "- **GIVEN** alpha two",
+                "",
+                "## Other",
+                "",
+                "Tail.",
+            ]
+        );
+        File.WriteAllLines(fixture.Workspace.File("notes.md"), lines);
+
+        (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        Assert.False(capped);
+        SemanticIndex.ChunkSource requirement = Assert.Single(
+            sources,
+            source => source.Text.StartsWith("### Requirement: Alpha", StringComparison.Ordinal)
+        );
+
+        // The requirement's 50 body lines and both level-4 scenarios are one chunk, never split.
+        Assert.Contains("GIVEN** alpha one", requirement.Text, StringComparison.Ordinal);
+        Assert.Contains("GIVEN** alpha two", requirement.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            sources,
+            source => source.Text.StartsWith("#### Scenario", StringComparison.Ordinal)
+        );
+        Assert.True(requirement.EndLine - requirement.StartLine > SemanticIndex.ChunkLines);
+
+        // The sections cover the document whole: every non-blank line is inside a chunk.
+        foreach (string line in lines.Where(line => !string.IsNullOrWhiteSpace(line)))
+        {
+            Assert.Contains(sources, source => source.Text.Contains(line, StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public void A_heading_inside_a_fenced_block_starts_no_section()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "```bash",
+                "# not a heading, a comment",
+                "```",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource shell = Assert.Single(
+            sources,
+            source => source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("# not a heading, a comment", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("```", shell.Text, StringComparison.Ordinal);
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void Markdown_has_its_own_chunk_budget_beside_the_two_thousand_for_other_files()
+    {
+        using var fixture = new Fixture();
+        var markdown = new StringBuilder();
+        for (var index = 0; index <= SemanticIndex.MaxChunks; index++)
+        {
+            markdown
+                .Append("## Section ")
+                .Append(index.ToString(CultureInfo.InvariantCulture))
+                .Append('\n')
+                .Append('\n')
+                .Append("Alpha body.\n")
+                .Append('\n');
+        }
+
+        File.WriteAllText(fixture.Workspace.File("a.md"), markdown.ToString());
+        var code = new StringBuilder();
+        for (
+            var line = 0;
+            line < ((SemanticIndex.MaxChunks + 1) * SemanticIndex.ChunkLines);
+            line++
+        )
+        {
+            code.Append('a').Append('\n');
+        }
+
+        File.WriteAllText(fixture.Workspace.File("z.txt"), code.ToString());
+
+        (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        Assert.True(capped);
+        Assert.Equal(
+            SemanticIndex.MaxChunks + 1,
+            sources.Count(source => source.Path == "a.md")
+        );
+        Assert.Equal(
+            SemanticIndex.MaxChunks,
+            sources.Count(source => source.Path == "z.txt")
+        );
     }
 
     private static async Task<SemanticSearchResult> SearchAsync(
