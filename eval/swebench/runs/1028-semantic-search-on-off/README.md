@@ -11,4 +11,6 @@ the v0.8.0 linux-x64 release binary, on the first published run's five Verified 
   called" measurement).
 
 Per instance the committed evidence is `predictions.jsonl` and, when the instance submitted a patch,
-`report.json` — the official evaluation's own report. Trajectories and logs stay out of git.
+`report.json` — the official evaluation's own report. Trajectories, logs and the per-instance
+`run.json` run records were not retained in the repository, so the summary records wall time as
+unknown rather than reconstructing it.

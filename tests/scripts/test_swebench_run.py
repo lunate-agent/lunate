@@ -1555,6 +1555,23 @@ class SwebenchRunEvidenceTests(unittest.TestCase):
 
         self.assertEqual(EVAL / "runs", Path(arguments.work_dir))
 
+    def test_every_instance_row_and_arm_records_the_search_call_count(self) -> None:
+        summary = json.loads((EVAL / "summary.json").read_text(encoding="utf-8"))
+
+        for arm in summary["arms"]:
+            self.assertTrue(arm.get("armId"), "arm has no id")
+            self.assertIn("semanticSearchCalls", arm)
+            self.assertEqual(
+                arm["semanticSearchCalls"],
+                sum(row["semanticSearchCalls"] for row in arm["instances"]),
+                f"{arm['armId']}: arm total disagrees with its rows",
+            )
+            self.assertIn("costPerResolvedUsd", arm)
+            for row in arm["instances"]:
+                for field in ("resolved", "spendUsd", "steps", "seconds", "semanticSearchCalls"):
+                    self.assertIn(field, row, f"{row['instanceId']}: row has no {field}")
+                self.assertIsInstance(row["semanticSearchCalls"], int)
+
     def test_every_instance_row_links_committed_official_evidence(self) -> None:
         summary = json.loads((EVAL / "summary.json").read_text(encoding="utf-8"))
 
