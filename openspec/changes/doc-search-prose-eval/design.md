@@ -53,7 +53,9 @@ SWE-bench adapter is tested with a fake Docker.
 
 ### Markdown sections split at headings of level 1–3, not at every heading
 
-A section starts at an ATX heading of level 1 to 3 and runs to the next such heading. Specs put
+A section starts at an ATX heading of level 1 to 3 and runs to the next such heading. A heading may
+be indented by up to three spaces, the most Markdown allows; four spaces make the line an indented
+code block, whose `#` starts nothing. Specs put
 `### Requirement:` at level 3 and its `#### Scenario:` blocks at level 4, so a requirement and all
 its scenarios are one chunk; ADR `## Decision` sections keep their `###` subsections; a guide's
 `## Section` keeps its `###` subsections. Splitting at every heading would separate a requirement

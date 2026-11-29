@@ -3,6 +3,7 @@
 - [x] 1.1 `SemanticIndex.ChunksOf` splits a `.md` file at ATX headings of level 1–3, keeping a requirement and its deeper scenario headings in one chunk, tracking fenced code blocks so a `#` line inside a fence starts no section, and keeping the preamble as its own chunk.
 - [x] 1.2 The walk keeps two budgets — `MaxChunks = 2,000` for other files, `MaxMarkdownChunks = 20,000` for `.md` — skips a file whose budget is exhausted without stopping the walk, and still reports the cap when it is reached.
 - [x] 1.3 `SemanticIndexTests` covers section chunking (a 60-line requirement with `#### Scenario:` blocks is one chunk), a heading inside a fence, and Markdown beyond the 2,000-code/2,000-Markdown boundary.
+- [x] 1.4 A heading indented by up to three spaces starts its own section, and a `#` line indented by four stays content — the review's finding on `MarkdownSections.HeadingLevel`; `SemanticIndexTests` covers both.
 
 ## 2. The question set
 

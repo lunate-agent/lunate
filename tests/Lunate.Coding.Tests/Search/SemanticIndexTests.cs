@@ -164,6 +164,61 @@ public sealed class SemanticIndexTests
     }
 
     [Fact]
+    public void A_heading_indented_by_up_to_three_spaces_starts_its_own_section()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "Body.",
+                "",
+                " # One space",
+                "",
+                "Body.",
+                "",
+                "  ## Two spaces",
+                "",
+                "Body.",
+                "",
+                "   ### Three spaces",
+                "",
+                "Body.",
+                "",
+                "    # indented code, not a heading",
+                "",
+                "    still code.",
+                "",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        // Each of the three indents Markdown allows starts a section of its own.
+        Assert.Collection(
+            sources,
+            source => Assert.StartsWith("## Shell", source.Text, StringComparison.Ordinal),
+            source => Assert.StartsWith(" # One space", source.Text, StringComparison.Ordinal),
+            source => Assert.StartsWith("  ## Two spaces", source.Text, StringComparison.Ordinal),
+            source =>
+            {
+                Assert.StartsWith("   ### Three spaces", source.Text, StringComparison.Ordinal);
+
+                // Four spaces is an indented code block, whose `#` line stays content.
+                Assert.Contains(
+                    "    # indented code, not a heading",
+                    source.Text,
+                    StringComparison.Ordinal
+                );
+                Assert.Contains("    still code.", source.Text, StringComparison.Ordinal);
+            }
+        );
+    }
+
+    [Fact]
     public void A_heading_inside_a_fenced_block_starts_no_section()
     {
         using var fixture = new Fixture();

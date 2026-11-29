@@ -3,13 +3,17 @@ namespace Lunate.Coding;
 /// <summary>
 /// Splits Markdown by ATX heading: a section starts at a heading of level 1 to 3 and runs to the
 /// line before the next one, so a requirement keeps its deeper scenario headings and a section is
-/// never split. A fenced code block never starts a section (a <c>#</c> line inside a fence is a
-/// comment), text before the first heading is its own section, and the sections cover the document
-/// whole.
+/// never split. A heading counts at any indent Markdown allows, up to three spaces; four spaces make
+/// the line an indented code block. A fenced code block never starts a section (a <c>#</c> line
+/// inside a fence is a comment), text before the first heading is its own section, and the sections
+/// cover the document whole.
 /// </summary>
 internal static class MarkdownSections
 {
     internal const int MaxHeadingLevel = 3;
+
+    /// <summary>The spaces a heading may be indented by before it is an indented code block.</summary>
+    private const int MaxHeadingIndent = 3;
 
     /// <summary>One section as 1-based inclusive line numbers and its exact text.</summary>
     internal static IEnumerable<(int StartLine, int EndLine, string Text)> Of(string[] lines)
@@ -112,11 +116,26 @@ internal static class MarkdownSections
         internal bool IsOpen => Marker != '\0';
     }
 
-    /// <summary>The ATX heading level of a line, or 0 when the line is not a heading.</summary>
+    /// <summary>
+    /// The ATX heading level of a line, or 0 when the line is not a heading. A heading may be
+    /// indented by up to three spaces, as Markdown allows; four or more spaces make the line an
+    /// indented code block, whose <c>#</c> is a comment rather than a heading.
+    /// </summary>
     private static int HeadingLevel(string line)
     {
+        var indent = 0;
+        while (indent < line.Length && line[indent] == ' ')
+        {
+            indent++;
+        }
+
+        if (indent > MaxHeadingIndent)
+        {
+            return 0;
+        }
+
         var hashes = 0;
-        while (hashes < line.Length && line[hashes] == '#')
+        while (indent + hashes < line.Length && line[indent + hashes] == '#')
         {
             hashes++;
         }
@@ -126,6 +145,7 @@ internal static class MarkdownSections
             return 0;
         }
 
-        return hashes == line.Length || char.IsWhiteSpace(line[hashes]) ? hashes : 0;
+        int after = indent + hashes;
+        return after == line.Length || char.IsWhiteSpace(line[after]) ? hashes : 0;
     }
 }
