@@ -28,6 +28,9 @@ VERIFY = REPOSITORY_ROOT / "scripts" / "verify.sh"
 # Calls the report the way the gate does: one sentence about the check that failed.
 CALL = 'set -euo pipefail; . "$0"; report_gate_failure "$@"'
 
+# The same for a check that failed once and passed on the retry: the step ends green.
+CALL_FLAKE = 'set -euo pipefail; . "$0"; report_gate_flake "$@"'
+
 
 def without_comments(text: str) -> str:
     return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
@@ -111,6 +114,62 @@ class GateFailureReportTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
+
+
+class GateFlakeReportTests(unittest.TestCase):
+    """A pass-on-retry is a green step, so its check has to be named by a warning."""
+
+    def report_flake(self, check: str, summary: str | None = None) -> subprocess.CompletedProcess:
+        environment = {key: value for key, value in os.environ.items() if key != "GITHUB_STEP_SUMMARY"}
+        if summary is not None:
+            environment["GITHUB_STEP_SUMMARY"] = summary
+        return subprocess.run(
+            ["bash", "-c", CALL_FLAKE, str(LIB), check],
+            capture_output=True,
+            text=True,
+            env=environment,
+            check=False,
+        )
+
+    def test_the_flaked_check_is_named_in_a_warning_annotation(self) -> None:
+        """The annotation is the one place a reader without an account sees which check flaked."""
+        result = self.report_flake("the four-shard plan is not deterministic")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            result.stdout,
+            "::warning::gate-tests: the four-shard plan is not deterministic "
+            "(failed once, passed on the retry)\n",
+        )
+
+    def test_the_job_summary_keeps_its_flake_row(self) -> None:
+        """The summary row the wrapper wrote before is unchanged; it moved into the one report."""
+        handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8")
+        handle.close()
+        summary = Path(handle.name)
+        try:
+            result = self.report_flake("wait-for-nuget.sh reported no wait", str(summary))
+            written = summary.read_text(encoding="utf-8")
+        finally:
+            summary.unlink()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            written, "- flake: gate self-tests (wait-for-nuget.sh reported no wait) passed on retry\n"
+        )
+
+    def test_an_unnamed_flake_still_reports(self) -> None:
+        """The wrapper may not find the first attempt's sentence; it says `unknown`, never nothing."""
+        result = self.report_flake("")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("::warning::gate-tests: unknown (failed once, passed on the retry)", result.stdout)
+
+    def test_a_warning_never_uses_the_error_level(self) -> None:
+        """An `::error::` on a green step reddens nothing but reads as a failure; the level is warning."""
+        result = self.report_flake("a shard that would own zero test projects must fail")
+
+        self.assertNotIn("::error::", result.stdout)
 
 
 class GateFailureWiringTests(unittest.TestCase):
@@ -244,6 +303,59 @@ class GateRetryWrapperTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("gate-tests: failed once (exit 1)", result.stderr)
         self.assertIn("failed twice in a row", result.stderr)
+
+    def test_a_pass_on_retry_names_the_check_in_the_check_run(self) -> None:
+        """The second attempt is green, so only a warning can carry the check that flaked (#1058)."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            scripts = root / "scripts"
+            scripts.mkdir()
+            for copy in ("gate-tests-retry.sh", "lib.sh"):
+                (scripts / copy).write_bytes((REPOSITORY_ROOT / "scripts" / copy).read_bytes())
+            attempts = root / "attempts"
+            (scripts / "gate-tests.sh").write_text(
+                "#!/usr/bin/env bash\n"
+                "label='the four-shard plan is not deterministic'\n"
+                f'if [ ! -f "{attempts}" ]; then\n'
+                f'  : >"{attempts}"\n'
+                '  echo "gate-tests: $label"\n'
+                '  echo "gate-tests: FAIL: $label" >&2\n'
+                "  exit 1\n"
+                "fi\n"
+                'echo "gate-tests: OK"\n',
+                encoding="utf-8",
+            )
+            summary = root / "summary.md"
+            ledger = root / "flake-ledger.jsonl"
+            environment = dict(os.environ)
+            environment.update(
+                {
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                    "LUNATE_FLAKE_LEDGER": str(ledger),
+                }
+            )
+            result = subprocess.run(
+                ["bash", str(scripts / "gate-tests-retry.sh")],
+                capture_output=True,
+                text=True,
+                env=environment,
+                cwd=str(root),
+                check=False,
+            )
+            written = summary.read_text(encoding="utf-8")
+            recorded = ledger.read_text(encoding="utf-8")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("failed once (exit 1)", result.stderr)
+        self.assertIn(
+            "::warning::gate-tests: gate-tests: FAIL: the four-shard plan is not deterministic "
+            "(failed once, passed on the retry)",
+            result.stdout,
+        )
+        self.assertIn("- flake: gate self-tests (", written)
+        self.assertIn("the four-shard plan is not deterministic", written)
+        self.assertIn("the four-shard plan is not deterministic", recorded)
+        self.assertIn('"step": "gate self-tests"', recorded)
 
 
 class GateFailureEndToEndTests(unittest.TestCase):

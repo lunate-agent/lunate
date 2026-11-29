@@ -44,9 +44,10 @@ with open(path, "a", encoding="utf-8") as handle:
     handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
 PY
     echo "FLAKE: gate self-tests — passed on retry: ${first:-unknown}" >&2
-    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-        echo "- flake: gate self-tests (${first:-unknown}) passed on retry" >>"$GITHUB_STEP_SUMMARY"
-    fi
+    # The step ends green, so the check run carries no failure annotation: the warning is the only
+    # place a reader without an account learns which check flaked (#1058).
+    . "${root}/scripts/lib.sh"
+    report_gate_flake "${first}"
     exit 0
 fi
 

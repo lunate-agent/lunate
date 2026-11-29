@@ -109,6 +109,24 @@ report_gate_failure() {
   fi
 }
 
+# Names a self-test that failed once and passed on its retry, for a reader who has only the run's check
+# run. A step that ends green carries no failure annotation, so a flake's name reached the step summary
+# and the log alone -- neither of which an account-less reader can fetch, and a card that asks whether a
+# red leg was a one-off flake cannot tell which check flaked (#1058). The level is `warning`, because the
+# leg passed.
+report_gate_flake() {
+  local check="${1:-}"
+
+  if [ -z "$check" ]; then
+    check="unknown"
+  fi
+  check="${check//$'\n'/; }"
+  printf '::warning::gate-tests: %s (failed once, passed on the retry)\n' "$check"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf -- '- flake: gate self-tests (%s) passed on retry\n' "$check" >> "$GITHUB_STEP_SUMMARY"
+  fi
+}
+
 # Strips the ANSI SGR sequences Microsoft.Testing.Platform writes when GitHub Actions asks for color.
 # `GITHUB_ACTIONS=true` makes the runner color its output even into a redirected file, so every line the
 # readers below look for arrives as `\x1b[31mfailed\x1b[m <test>` and `... \x1b[31mfailed with 1 error(s)\x1b[m`.
