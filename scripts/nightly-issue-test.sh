@@ -236,14 +236,19 @@ _expect_no_stderr() {
 # is the worker's, and the flake instruction — rerun the run and comment what you saw — is a person's, so
 # it lives under its own `## Maintainer steps` heading after that prose and never inside it. A card that
 # ends its prose on the instruction parked #1069 and #1064 on a sentence no sandboxed worker can meet.
+# The instruction is person-only wherever it appears above the heading, so an instruction line there fails
+# even when the same instruction also appears under the heading.
 _expect_maintainer_steps() {
     local name="$1"
     CASES=$((CASES + 1))
     if ! awk '
         index($0, "Triage the failing step.") && !/If it is a runner flake/ { triage = NR }
         $0 == "## Maintainer steps" { heading = NR }
-        index($0, "If it is a runner flake, rerun the run and comment what you saw instead of opening a second card.") && !/Triage the failing step/ { instruction = NR }
-        END { exit !(triage && heading && instruction && triage < heading && heading < instruction) }
+        index($0, "If it is a runner flake, rerun the run and comment what you saw instead of opening a second card.") {
+            if (!heading) before = NR
+            instruction = NR
+        }
+        END { exit !(triage && heading && instruction && !before && triage < heading && heading < instruction) }
     ' "$tmp/gh.log"; then
         echo "self-test: FAIL: ${name}: the card does not put the flake instruction under '## Maintainer steps' after the triage paragraph, and out of it" >&2
         sed 's/^/    /' "$tmp/gh.log" >&2
