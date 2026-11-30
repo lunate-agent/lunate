@@ -40,11 +40,11 @@ so one big file disables the search for the whole workspace.
 - `src/Lunate.Coding/Search/SemanticIndex.cs` — input token limit, chunk splitting, limit-aware
   cache, per-chunk retry and skips.
 - `src/Lunate.Coding/Models/EmbeddingsUsage.cs` — the resolved limit travels with the binding.
-- `src/Lunate.Coding/Models/EmbeddingFailures.cs` — classify an input-length 400 and extract the
+- `src/Lunate.Ai/Providers/ProviderErrorDetails.cs` — classify an input-length 400 and extract the
   provider's message from the response body.
 - `src/Lunate.Coding/Tools/SemanticSearchTool.cs` — render skipped chunks and the provider's message.
 - `tests/Lunate.Coding.Tests/Search/SemanticIndexTests.cs`,
   `tests/Lunate.Coding.Tests/Tools/SemanticSearchToolTests.cs`,
-  `tests/Lunate.Coding.Tests/Models/EmbeddingFailuresTests.cs` — the new tests.
+  `tests/Lunate.Ai.Tests/Providers/ProviderErrorDetailsTests.cs` — the new tests.
 - `docs/models-and-providers.md` — the embeddings usage's limit, split and skip behaviour.
 - No public API change, no new NuGet package, no session-format change.

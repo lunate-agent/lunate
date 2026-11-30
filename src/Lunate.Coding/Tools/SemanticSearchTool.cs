@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Lunate.Agent;
+using Lunate.Ai;
 using Microsoft.Extensions.AI;
 
 namespace Lunate.Coding;
@@ -58,7 +59,8 @@ internal sealed class SemanticSearchTool : ITool
             ?? new SemanticIndex(
                 workspace.WorktreeRoot,
                 SemanticIndex.CacheFile(workspace.WorktreeRoot, binding.ModelId),
-                binding.ModelId
+                binding.ModelId,
+                binding.InputTokenLimit
             );
     }
 
@@ -133,12 +135,12 @@ internal sealed class SemanticSearchTool : ITool
             return Error(
                 $"semantic_search could not embed '{(query.Length <= 200 ? query.Trim() : Truncate(query.Trim(), 200) + "…")}' "
                     + $"with the embeddings profile '{_binding.ProfileName}' (model "
-                    + $"'{_binding.ModelId}'): {exception.Message}. Check 'usages.embeddings' and the "
+                    + $"'{_binding.ModelId}'): {ProviderErrorDetails.Describe(exception)}. Check 'usages.embeddings' and the "
                     + "provider credential, then retry; 'grep' still works for an exact string."
             );
         }
 
-        if (result.Hits.Count == 0)
+        if (result.Hits.Count == 0 && result.Skipped.Count == 0)
         {
             return new ToolResult(
                 WebText.Cap(
@@ -197,6 +199,18 @@ internal sealed class SemanticSearchTool : ITool
                     string.Create(
                         CultureInfo.InvariantCulture,
                         $"[index capped at {SemanticIndex.MaxChunks} chunks]"
+                    )
+                )
+                .Append('\n');
+        }
+
+        foreach (SemanticSkip skip in result.Skipped)
+        {
+            output
+                .Append(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"skipped: {skip.Path}:{skip.StartLine}-{skip.EndLine}  {skip.Reason.Replace('\n', ' ')}"
                     )
                 )
                 .Append('\n');

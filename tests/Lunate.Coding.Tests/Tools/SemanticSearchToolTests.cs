@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Lunate.Agent;
@@ -125,7 +126,8 @@ public sealed class SemanticSearchToolTests
                     )),
             ],
             Truncated: false,
-            IndexCapped: false
+            IndexCapped: false,
+            Skipped: []
         );
 
         string output = SemanticSearchTool.Render("alpha", result);
@@ -184,6 +186,37 @@ public sealed class SemanticSearchToolTests
         Assert.Contains("embedding-profile", result.Output, StringComparison.Ordinal);
         Assert.Contains("fake/embed", result.Output, StringComparison.Ordinal);
         Assert.Contains("grep", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_chunk_that_still_fails_is_reported_as_a_skip_with_its_path()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("poison.txt"), "alpha poison\n");
+        File.WriteAllText(fixture.Workspace.File("good.txt"), "alpha good\n");
+        SemanticSearchTool tool = fixture.Tool(new PoisonEmbeddingsClient(Vocabulary));
+
+        ToolResult result = await RunAsync(tool, """{"query":"alpha"}""");
+
+        Assert.False(result.IsError);
+        Assert.Contains("good.txt", result.Output, StringComparison.Ordinal);
+        Assert.Contains("skipped:", result.Output, StringComparison.Ordinal);
+        Assert.Contains("poison.txt", result.Output, StringComparison.Ordinal);
+        Assert.Contains("maximum input length", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_provider_message_is_surfaced_instead_of_the_status_only_text()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("a.txt"), "alpha\n");
+        SemanticSearchTool tool = fixture.Tool(new ProviderFailureEmbeddingsClient());
+
+        ToolResult result = await RunAsync(tool, """{"query":"alpha"}""");
+
+        Assert.True(result.IsError);
+        Assert.Contains("maximum input length", result.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("HTTP 400 (: )", result.Output, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -272,7 +305,10 @@ public sealed class SemanticSearchToolTests
 
         internal TempDirectory Cache { get; } = new();
 
-        internal SemanticSearchTool Tool(IEmbeddingsClient client) =>
+        internal SemanticSearchTool Tool(
+            IEmbeddingsClient client,
+            int inputTokenLimit = SemanticIndex.DefaultInputTokenLimit
+        ) =>
             new(
                 new Workspace(Workspace.Root),
                 new EmbeddingsBinding(
@@ -280,12 +316,14 @@ public sealed class SemanticSearchToolTests
                     "embedding-profile",
                     "fake-provider",
                     "openai",
-                    client.ModelId
+                    client.ModelId,
+                    inputTokenLimit
                 ),
                 new SemanticIndex(
                     Workspace.Root,
                     Path.Combine(Cache.Root, "index.json"),
-                    client.ModelId
+                    client.ModelId,
+                    inputTokenLimit
                 )
             );
 
@@ -348,5 +386,67 @@ public sealed class SemanticSearchToolTests
             IReadOnlyList<string> inputs,
             CancellationToken cancellationToken
         ) => throw new HttpRequestException("connection refused");
+    }
+
+    /// <summary>A fake that answers 400 input-length for every input naming a poison chunk.</summary>
+    private sealed class PoisonEmbeddingsClient(string[] vocabulary) : IEmbeddingsClient
+    {
+        public string ModelId => "fake/embed";
+
+        public Task<EmbeddingsResponse> EmbedAsync(
+            IReadOnlyList<string> inputs,
+            CancellationToken cancellationToken
+        )
+        {
+            if (inputs.Any(text => text.Contains("poison", StringComparison.Ordinal)))
+            {
+                throw new HttpRequestException(
+                    "Invalid 'input[0]': maximum input length is 8192 tokens.",
+                    null,
+                    HttpStatusCode.BadRequest
+                );
+            }
+
+            return Task.FromResult(
+                new EmbeddingsResponse(
+                    [
+                        .. inputs.Select(text =>
+                            vocabulary
+                                .Select(word =>
+                                    (float)
+                                        text.Split(
+                                                [' ', '\n'],
+                                                StringSplitOptions.RemoveEmptyEntries
+                                            )
+                                            .Count(token =>
+                                                token.Contains(
+                                                    word,
+                                                    StringComparison.OrdinalIgnoreCase
+                                                )
+                                            )
+                                )
+                                .ToArray()
+                        ),
+                    ],
+                    Usage: null
+                )
+            );
+        }
+    }
+
+    /// <summary>A fake that fails every embeddings call with the provider's input-length message.</summary>
+    private sealed class ProviderFailureEmbeddingsClient : IEmbeddingsClient
+    {
+        public string ModelId => "fake/embed";
+
+        public Task<EmbeddingsResponse> EmbedAsync(
+            IReadOnlyList<string> inputs,
+            CancellationToken cancellationToken
+        ) =>
+            throw new HttpRequestException(
+                "Invalid 'input[55]': maximum input length is 8192 tokens.",
+                null,
+                HttpStatusCode.BadRequest
+            );
     }
 }

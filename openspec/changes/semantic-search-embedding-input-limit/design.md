@@ -85,7 +85,7 @@ silently (the card requires naming it).
 
 `SemanticSearchResult` carries the skip list beside the hits. `SemanticSearchTool.Render` appends
 one `skipped: <path>:<start>-<end>  <reason>` line per skip, after the hits; an all-skip search still
-renders those lines. `EmbeddingFailures` walks the inner-exception chain for
+renders those lines. `ProviderErrorDetails` walks the inner-exception chain for
 `ClientResultException`, reads the raw response body and parses `error.message`, `message` or
 `detail`, falling back to the trimmed body. The tool's failure text uses that message, so the model
 reads `Invalid 'input[55]': maximum input length is 8192 tokens` instead of `HTTP 400 (: )`.

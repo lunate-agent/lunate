@@ -14,7 +14,8 @@ internal sealed record EmbeddingsBinding(
     string ProfileName,
     string ProviderName,
     string ProviderKind,
-    string ModelId
+    string ModelId,
+    int InputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit
 );
 
 /// <summary>
@@ -75,7 +76,8 @@ internal static class EmbeddingsUsage
                 profile.Profile.Name,
                 profile.Provider.Name,
                 profile.Provider.Kind,
-                profile.Model.Id
+                profile.Model.Id,
+                EmbeddingLimits.FromContextWindow(profile.ContextWindow)
             );
         }
         catch (Exception exception)

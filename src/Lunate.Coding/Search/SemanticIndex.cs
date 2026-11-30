@@ -16,11 +16,15 @@ internal sealed record SemanticHit(
     double Score
 );
 
-/// <summary>The ranked hits of one search, the display cap and whether the index cap was reached.</summary>
+/// <summary>One chunk the provider could not embed, and why, as the search tool reports it.</summary>
+internal sealed record SemanticSkip(string Path, int StartLine, int EndLine, string Reason);
+
+/// <summary>The ranked hits of one search, the display cap, the index cap and the skipped chunks.</summary>
 internal sealed record SemanticSearchResult(
     IReadOnlyList<SemanticHit> Hits,
     bool Truncated,
-    bool IndexCapped
+    bool IndexCapped,
+    IReadOnlyList<SemanticSkip> Skipped
 );
 
 /// <summary>
@@ -31,21 +35,28 @@ internal sealed record SemanticSearchResult(
 /// tools' walk: the <c>.gitignore</c> chain, no <c>.git</c>, no directory symlink, binary files and
 /// files above 256 KiB skipped.
 /// </summary>
-internal sealed class SemanticIndex(string root, string cacheFile, string modelId)
+internal sealed class SemanticIndex(
+    string root,
+    string cacheFile,
+    string modelId,
+    int inputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit
+)
 {
-    internal const int ChunkLines = 40;
+    internal const int ChunkLines = SemanticChunks.ChunkLines;
     internal const int MaxChunks = 2_000;
     internal const int MaxMarkdownChunks = 20_000;
     internal const int MaxFileBytes = 256 * 1024;
     internal const int BatchSize = 64;
+    internal const int DefaultInputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit;
     private const int ProbeBytes = 8192;
-    private const int CacheVersion = 1;
+    private const int CacheVersion = 2;
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
     private readonly string _root = Path.GetFullPath(root);
     private readonly string _cacheFile = cacheFile;
     private readonly string _modelId = modelId;
+    private readonly int _inputTokenLimit = EmbeddingLimits.FromContextWindow(inputTokenLimit);
 
     /// <summary>The cache file for a workspace and resolved embeddings model.</summary>
     internal static string CacheFile(string workspaceRoot, string modelId) =>
@@ -68,7 +79,7 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
     )
     {
         ArgumentNullException.ThrowIfNull(client);
-        (List<IndexChunk> chunks, bool indexCapped) = await EnsureAsync(
+        (List<IndexChunk> chunks, bool indexCapped, List<SemanticSkip> skipped) = await EnsureAsync(
                 client,
                 onUsage,
                 cancellationToken
@@ -76,7 +87,7 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             .ConfigureAwait(false);
         if (chunks.Count == 0)
         {
-            return new SemanticSearchResult([], Truncated: false, indexCapped);
+            return new SemanticSearchResult([], Truncated: false, indexCapped, skipped);
         }
 
         EmbeddingsResponse response = await client
@@ -133,10 +144,14 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             hits.RemoveRange(maxResults, hits.Count - maxResults);
         }
 
-        return new SemanticSearchResult(hits, truncated, indexCapped);
+        return new SemanticSearchResult(hits, truncated, indexCapped, skipped);
     }
 
-    private async Task<(List<IndexChunk> Chunks, bool Capped)> EnsureAsync(
+    private async Task<(
+        List<IndexChunk> Chunks,
+        bool Capped,
+        List<SemanticSkip> Skipped
+    )> EnsureAsync(
         IEmbeddingsClient client,
         Action<UsageDetails>? onUsage,
         CancellationToken cancellationToken
@@ -160,12 +175,41 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             pending.Add(chunk);
         }
 
+        var skippedChunks = new List<SemanticSkip>();
         for (var offset = 0; offset < pending.Count; offset += BatchSize)
         {
             List<IndexChunk> batch = pending.GetRange(
                 offset,
                 Math.Min(BatchSize, pending.Count - offset)
             );
+            await EmbedBatchAsync(client, batch, skippedChunks, onUsage, cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        if (pending.Count > 0 || !File.Exists(_cacheFile))
+        {
+            SaveCache(chunks);
+        }
+
+        return (chunks, capped, skippedChunks);
+    }
+
+    /// <summary>
+    /// Embeds one batch. A 400 that names the input length is retried in halves, so one oversized
+    /// chunk costs its own vector and not the batch; a single chunk that still fails is recorded as
+    /// a skip and the run continues. Every other failure keeps its old meaning: the search fails,
+    /// so an authentication or transport problem is never turned into a workspace of skips.
+    /// </summary>
+    private async Task EmbedBatchAsync(
+        IEmbeddingsClient client,
+        List<IndexChunk> batch,
+        List<SemanticSkip> skipped,
+        Action<UsageDetails>? onUsage,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
             EmbeddingsResponse response = await client
                 .EmbedAsync([.. batch.Select(chunk => chunk.Text)], cancellationToken)
                 .ConfigureAwait(false);
@@ -187,13 +231,44 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 batch[index].Vector = response.Vectors[index];
             }
         }
-
-        if (pending.Count > 0 || !File.Exists(_cacheFile))
+        catch (OperationCanceledException)
         {
-            SaveCache(chunks);
+            throw;
         }
-
-        return (chunks, capped);
+        catch (Exception exception)
+            when (batch.Count > 1 && ProviderErrorDetails.IsInputLength(exception))
+        {
+            int half = batch.Count / 2;
+            await EmbedBatchAsync(
+                    client,
+                    batch.GetRange(0, half),
+                    skipped,
+                    onUsage,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            await EmbedBatchAsync(
+                    client,
+                    batch.GetRange(half, batch.Count - half),
+                    skipped,
+                    onUsage,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception exception)
+            when (batch.Count == 1 && ProviderErrorDetails.IsInputLength(exception))
+        {
+            IndexChunk chunk = batch[0];
+            skipped.Add(
+                new SemanticSkip(
+                    chunk.Path,
+                    chunk.StartLine,
+                    chunk.EndLine,
+                    ProviderErrorDetails.Describe(exception)
+                )
+            );
+        }
     }
 
     /// <summary>
@@ -226,7 +301,7 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 continue;
             }
 
-            bool markdown = IsMarkdown(entry.Path);
+            bool markdown = SemanticChunks.IsMarkdown(entry.Path);
             int taken = markdown ? markdownChunks : otherChunks;
             int limit = markdown ? MaxMarkdownChunks : MaxChunks;
             if (taken >= limit)
@@ -245,7 +320,10 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 continue;
             }
 
-            List<ChunkSource> chunks = [.. ChunksOf(entry.Path, text, limit - taken)];
+            List<ChunkSource> chunks =
+            [
+                .. SemanticChunks.Of(entry.Path, text, limit - taken, _inputTokenLimit),
+            ];
             sources.AddRange(chunks);
             if (markdown)
             {
@@ -262,54 +340,13 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
         return (sources, capped);
     }
 
-    private static bool IsMarkdown(string path) =>
-        path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
-
-    private static IEnumerable<ChunkSource> ChunksOf(string path, string text, int room)
-    {
-        string[] lines = TextFile.SplitLines(text);
-        return IsMarkdown(path)
-            ? MarkdownChunksOf(path, lines, room)
-            : LineChunksOf(path, lines, room);
-    }
-
-    private static IEnumerable<ChunkSource> LineChunksOf(string path, string[] lines, int room)
-    {
-        var taken = 0;
-        for (var start = 0; start < lines.Length && taken < room; start += ChunkLines)
-        {
-            int end = Math.Min(start + ChunkLines, lines.Length);
-            string chunkText = string.Join('\n', lines[start..end]);
-            if (string.IsNullOrWhiteSpace(chunkText))
-            {
-                continue;
-            }
-
-            taken++;
-            yield return new ChunkSource(path, start + 1, end, chunkText, Digest(chunkText));
-        }
-    }
-
-    private static IEnumerable<ChunkSource> MarkdownChunksOf(string path, string[] lines, int room)
-    {
-        var taken = 0;
-        foreach ((int start, int end, string text) in MarkdownSections.Of(lines))
-        {
-            if (taken >= room)
-            {
-                yield break;
-            }
-
-            taken++;
-            yield return new ChunkSource(path, start, end, text, Digest(text));
-        }
-    }
-
-    /// <summary>
     /// The chunk line that best names the query: the line matching the most query words, ties going
     /// to the earlier line, falling back to the first non-blank line. The model reads this as the
     /// hit's excerpt, so it should be the line the query is about rather than the chunk's first.
     /// </summary>
+    /// <summary>The conservative token estimate the chunk caps use: UTF-8 bytes at 3 bytes/token.</summary>
+    internal static int EstimatedTokens(string text) => SemanticChunks.EstimatedTokens(text);
+
     internal static string BestSnippet(string chunkText, string query)
     {
         string[] terms =
@@ -394,6 +431,7 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             if (
                 document is not { Version: CacheVersion }
                 || !string.Equals(document.Model, _modelId, StringComparison.Ordinal)
+                || document.InputTokenLimit != _inputTokenLimit
                 || document.Chunks is null
             )
             {
@@ -440,7 +478,12 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             var document = new CacheDocument(
                 CacheVersion,
                 _modelId,
-                [.. chunks.Select(chunk => new CacheChunk(chunk.Path, chunk.Digest, chunk.Vector))]
+                _inputTokenLimit,
+                [
+                    .. chunks
+                        .Where(chunk => chunk.Vector.Length > 0)
+                        .Select(chunk => new CacheChunk(chunk.Path, chunk.Digest, chunk.Vector)),
+                ]
             );
             string temporary = _cacheFile + ".tmp";
             File.WriteAllText(temporary, JsonSerializer.Serialize(document), Utf8);
@@ -476,7 +519,7 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
             : dot / (Math.Sqrt(leftNorm) * Math.Sqrt(rightNorm));
     }
 
-    private static string Digest(string text) =>
+    internal static string Digest(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes(text)));
 
     private static string Hash8(string value) =>
@@ -501,7 +544,12 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
         internal float[] Vector { get; set; } = vector;
     }
 
-    private sealed record CacheDocument(int Version, string Model, List<CacheChunk>? Chunks);
+    private sealed record CacheDocument(
+        int Version,
+        string Model,
+        int InputTokenLimit,
+        List<CacheChunk>? Chunks
+    );
 
     private sealed record CacheChunk(string Path, string Digest, float[]? Vector);
 }
