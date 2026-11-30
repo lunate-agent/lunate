@@ -35,6 +35,7 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
 {
     internal const int ChunkLines = 40;
     internal const int MaxChunks = 2_000;
+    internal const int MaxMarkdownChunks = 20_000;
     internal const int MaxFileBytes = 256 * 1024;
     internal const int BatchSize = 64;
     private const int ProbeBytes = 8192;
@@ -197,13 +198,16 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
 
     /// <summary>
     /// The workspace's chunks in deterministic path order: the search tools' walk, a binary probe,
-    /// the size cap and the chunk cap. Reading stops at the cap, so a huge workspace pays for the
-    /// capped prefix only.
+    /// the size cap and the two chunk caps. Markdown has its own budget, because the docs are what
+    /// the prose questions are asked against; a file whose own budget is spent is skipped without
+    /// stopping the walk, so one kind never hides the other.
     /// </summary>
     internal (List<ChunkSource> Sources, bool Capped) CollectSources(CancellationToken ct)
     {
         List<ChunkSource> sources = [];
         var capped = false;
+        var otherChunks = 0;
+        var markdownChunks = 0;
         IReadOnlyList<WorkspaceEntry> entries;
         try
         {
@@ -222,10 +226,13 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 continue;
             }
 
-            if (sources.Count >= MaxChunks)
+            bool markdown = IsMarkdown(entry.Path);
+            int taken = markdown ? markdownChunks : otherChunks;
+            int limit = markdown ? MaxMarkdownChunks : MaxChunks;
+            if (taken >= limit)
             {
                 capped = true;
-                break;
+                continue;
             }
 
             string absolute = Path.Combine(
@@ -238,15 +245,36 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
                 continue;
             }
 
-            sources.AddRange(ChunksOf(entry.Path, text, MaxChunks - sources.Count));
+            List<ChunkSource> chunks = [.. ChunksOf(entry.Path, text, limit - taken)];
+            sources.AddRange(chunks);
+            if (markdown)
+            {
+                markdownChunks += chunks.Count;
+                capped |= markdownChunks >= MaxMarkdownChunks;
+            }
+            else
+            {
+                otherChunks += chunks.Count;
+                capped |= otherChunks >= MaxChunks;
+            }
         }
 
-        return (sources, capped || sources.Count >= MaxChunks);
+        return (sources, capped);
     }
+
+    private static bool IsMarkdown(string path) =>
+        path.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
 
     private static IEnumerable<ChunkSource> ChunksOf(string path, string text, int room)
     {
         string[] lines = TextFile.SplitLines(text);
+        return IsMarkdown(path)
+            ? MarkdownChunksOf(path, lines, room)
+            : LineChunksOf(path, lines, room);
+    }
+
+    private static IEnumerable<ChunkSource> LineChunksOf(string path, string[] lines, int room)
+    {
         var taken = 0;
         for (var start = 0; start < lines.Length && taken < room; start += ChunkLines)
         {
@@ -259,6 +287,21 @@ internal sealed class SemanticIndex(string root, string cacheFile, string modelI
 
             taken++;
             yield return new ChunkSource(path, start + 1, end, chunkText, Digest(chunkText));
+        }
+    }
+
+    private static IEnumerable<ChunkSource> MarkdownChunksOf(string path, string[] lines, int room)
+    {
+        var taken = 0;
+        foreach ((int start, int end, string text) in MarkdownSections.Of(lines))
+        {
+            if (taken >= room)
+            {
+                yield break;
+            }
+
+            taken++;
+            yield return new ChunkSource(path, start, end, text, Digest(text));
         }
     }
 

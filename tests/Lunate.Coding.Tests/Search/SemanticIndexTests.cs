@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using Microsoft.Extensions.AI;
 
 namespace Lunate.Coding.Tests;
@@ -97,6 +99,422 @@ public sealed class SemanticIndexTests
         SemanticSearchResult result = await SearchAsync(index, client, "alpha");
 
         Assert.Equal("keep.txt", Assert.Single(result.Hits).Path);
+    }
+
+    [Fact]
+    public void A_markdown_section_is_one_chunk_and_keeps_its_scenarios()
+    {
+        using var fixture = new Fixture();
+        var lines = new List<string>
+        {
+            "# Index notes",
+            "",
+            "Intro paragraph.",
+            "",
+            "## Requirements",
+            "",
+            "### Requirement: Alpha",
+            "",
+        };
+        for (var index = 0; index < 50; index++)
+        {
+            lines.Add($"Alpha body line {index.ToString(CultureInfo.InvariantCulture)}.");
+        }
+
+        lines.AddRange([
+            "",
+            "#### Scenario: First",
+            "",
+            "- **GIVEN** alpha one",
+            "",
+            "#### Scenario: Second",
+            "",
+            "- **GIVEN** alpha two",
+            "",
+            "## Other",
+            "",
+            "Tail.",
+        ]);
+        File.WriteAllLines(fixture.Workspace.File("notes.md"), lines);
+
+        (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        Assert.False(capped);
+        SemanticIndex.ChunkSource requirement = Assert.Single(sources, source =>
+            source.Text.StartsWith("### Requirement: Alpha", StringComparison.Ordinal)
+        );
+
+        // The requirement's 50 body lines and both level-4 scenarios are one chunk, never split.
+        Assert.Contains("GIVEN** alpha one", requirement.Text, StringComparison.Ordinal);
+        Assert.Contains("GIVEN** alpha two", requirement.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("#### Scenario", StringComparison.Ordinal)
+        );
+        Assert.True(requirement.EndLine - requirement.StartLine > SemanticIndex.ChunkLines);
+
+        // The sections cover the document whole: every non-blank line is inside a chunk.
+        foreach (string line in lines.Where(line => !string.IsNullOrWhiteSpace(line)))
+        {
+            Assert.Contains(sources, source =>
+                source.Text.Contains(line, StringComparison.Ordinal)
+            );
+        }
+    }
+
+    [Fact]
+    public void A_heading_indented_by_up_to_three_spaces_starts_its_own_section()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "Body.",
+                "",
+                " # One space",
+                "",
+                "Body.",
+                "",
+                "  ## Two spaces",
+                "",
+                "Body.",
+                "",
+                "   ### Three spaces",
+                "",
+                "Body.",
+                "",
+                "    # indented code, not a heading",
+                "",
+                "    still code.",
+                "",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        // Each of the three indents Markdown allows starts a section of its own.
+        Assert.Collection(
+            sources,
+            source => Assert.StartsWith("## Shell", source.Text, StringComparison.Ordinal),
+            source => Assert.StartsWith(" # One space", source.Text, StringComparison.Ordinal),
+            source => Assert.StartsWith("  ## Two spaces", source.Text, StringComparison.Ordinal),
+            source =>
+            {
+                Assert.StartsWith("   ### Three spaces", source.Text, StringComparison.Ordinal);
+
+                // Four spaces is an indented code block, whose `#` line stays content.
+                Assert.Contains(
+                    "    # indented code, not a heading",
+                    source.Text,
+                    StringComparison.Ordinal
+                );
+                Assert.Contains("    still code.", source.Text, StringComparison.Ordinal);
+            }
+        );
+    }
+
+    [Fact]
+    public void A_heading_inside_a_fenced_block_starts_no_section()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "```bash",
+                "# not a heading, a comment",
+                "```",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource shell = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("# not a heading, a comment", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("```", shell.Text, StringComparison.Ordinal);
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void An_indented_fence_like_line_opens_no_fence_and_the_heading_after_it_starts_a_section()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "Body.",
+                "",
+                "   ```bash",
+                "   # still a comment, not a heading",
+                "   ```",
+                "",
+                "Indented code, which shows a fence-like line:",
+                "",
+                "    ```",
+                "    # indented code, not a heading either",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource shell = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        );
+
+        // Three spaces is a fence: its `#` line is a comment and stays in the section's text.
+        Assert.Contains("# still a comment, not a heading", shell.Text, StringComparison.Ordinal);
+
+        // Four spaces is indented code: the fence-like line opens nothing, so the unpaired opener
+        // cannot leave a fence open and the next real heading still starts a section of its own.
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        SemanticIndex.ChunkSource next = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Next", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+        Assert.Contains("Body.", next.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_fence_indented_past_its_list_items_margin_is_code_and_swallows_no_heading()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Install",
+                "",
+                "1. Run the installer:",
+                "",
+                "       ```",
+                "       # indented code past the item's margin, not a heading",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        Assert.Equal(2, sources.Count);
+        Assert.StartsWith("## Next", sources[1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_fence_like_content_line_closes_nothing_and_the_heading_after_it_stays_content()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "```bash",
+                "echo one",
+                "```not-a-closer",
+                "# still a comment, not a heading",
+                "~~~",
+                "```x```",
+                "echo two",
+                "```",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource shell = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("```not-a-closer", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("# still a comment, not a heading", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("~~~", shell.Text, StringComparison.Ordinal);
+        Assert.Contains("```x```", shell.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void A_closing_fence_is_at_least_as_long_as_the_one_that_opened_it()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Nested",
+                "",
+                "````markdown",
+                "```bash",
+                "# still a comment, not a heading",
+                "```",
+                "````",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource nested = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Nested", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("# still a comment, not a heading", nested.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void A_fence_in_a_list_item_closes_on_its_own_marker_at_its_own_indent()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Install",
+                "",
+                "1. Run the installer:",
+                "",
+                "   ```bash",
+                "# still a comment, not a heading",
+                "   ```",
+                "",
+                "2. Done.",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource install = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Install", StringComparison.Ordinal)
+        );
+
+        Assert.Contains("# still a comment, not a heading", install.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+    }
+
+    [Fact]
+    public void Markdown_has_its_own_chunk_budget_beside_the_two_thousand_for_other_files()
+    {
+        using var fixture = new Fixture();
+        var markdown = new StringBuilder();
+        for (var index = 0; index <= SemanticIndex.MaxChunks; index++)
+        {
+            markdown
+                .Append("## Section ")
+                .Append(index.ToString(CultureInfo.InvariantCulture))
+                .Append('\n')
+                .Append('\n')
+                .Append("Alpha body.\n")
+                .Append('\n');
+        }
+
+        File.WriteAllText(fixture.Workspace.File("a.md"), markdown.ToString());
+        var code = new StringBuilder();
+        for (
+            var line = 0;
+            line < ((SemanticIndex.MaxChunks + 1) * SemanticIndex.ChunkLines);
+            line++
+        )
+        {
+            code.Append('a').Append('\n');
+        }
+
+        File.WriteAllText(fixture.Workspace.File("z.txt"), code.ToString());
+
+        (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        Assert.True(capped);
+        Assert.Equal(SemanticIndex.MaxChunks + 1, sources.Count(source => source.Path == "a.md"));
+        Assert.Equal(SemanticIndex.MaxChunks, sources.Count(source => source.Path == "z.txt"));
+    }
+
+    [Fact]
+    public void The_repositorys_markdown_fits_its_own_budget_and_is_indexed_whole()
+    {
+        string root = TestPaths.RepositoryRoot;
+        SemanticIndex index = new(
+            root,
+            Path.Combine(Path.GetTempPath(), "lunate-doc-search-index.json"),
+            "fake/embed"
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = index.CollectSources(CancellationToken.None);
+
+        HashSet<string> markdown = new(
+            FileIndex
+                .VisibleEntries(new SystemWorkspaceFiles(root))
+                .Where(entry =>
+                    !entry.IsDirectory
+                    && entry.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+                )
+                .Select(entry => entry.Path),
+            StringComparer.Ordinal
+        );
+        HashSet<string> indexed = new(
+            sources
+                .Where(source => source.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                .Select(source => source.Path),
+            StringComparer.Ordinal
+        );
+
+        Assert.Equal(markdown, indexed);
+        Assert.True(
+            sources.Count(source => source.Path.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                > SemanticIndex.MaxChunks
+        );
     }
 
     private static async Task<SemanticSearchResult> SearchAsync(

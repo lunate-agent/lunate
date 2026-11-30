@@ -441,6 +441,11 @@ docs_profile() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_run.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_arms.py"
 
+  # The prose doc-search eval's question set and three-arm harness are pure Python and drive a fake
+  # Lunate binary, so the docs profile can run them beside the SWE-bench adapter's (#1063).
+  step "doc-search eval"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_doc_search.py"
+
   # A run whose red jobs never acquired a runner is retried once instead of being filed as a code
   # failure: the workflow wiring and the reporter's deferral decision (#923).
   step "the runner-capacity retry"
@@ -584,6 +589,9 @@ platform_checks() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_adapter_preflight.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_run.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_arms.py"
+
+  step "doc-search eval"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_doc_search.py"
 
   # The template roundtrip restores into a packages folder of its own, and this pins that plus the
   # restore behaviour it exists for (#932). It runs here rather than in the docs profile because it
