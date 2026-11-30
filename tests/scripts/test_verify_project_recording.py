@@ -176,7 +176,9 @@ class VerifyProjectRecordingTests(unittest.TestCase):
             extra_function_text="\n\n".join(
                 function_body(TEST_PARALLEL.read_text(encoding="utf-8"), name)
                 for name in (
+                    "verify_shard_rid",
                     "verify_shard_table",
+                    "verify_shard_row",
                     "verify_shard_weight",
                     "verify_shard_primary_weight",
                     "verify_shard_units",
@@ -188,6 +190,7 @@ class VerifyProjectRecordingTests(unittest.TestCase):
                 f"""\
                 GITHUB_STEP_SUMMARY={str(summary)!r}
                 VERIFY_SHARD_WEIGHTS_FILE={str(table)!r}
+                VERIFY_SHARD_RID=""
                 VERIFY_SHARD_DEFAULT_WEIGHT=60
                 VERIFY_SHARD_TAB=$'\\t'
                 VERIFY_SHARD_PASSES="default de-at"

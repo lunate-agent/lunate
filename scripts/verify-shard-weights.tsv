@@ -6,12 +6,19 @@
 # first into the least-loaded shard. The process-bound half of the Coding suite is its own project,
 # Lunate.Coding.Process.Tests, so a shard never carries the whole slow suite (#789).
 #
+# A row may name the lane it was recorded on: `<project>@<rid>` or `#primary@<rid>`. A lane partitions
+# from its own rows where the table has them and from the lane-agnostic rows otherwise, so one lane's
+# measurement never plans another lane (#1064). The rows without `@<rid>` below are the reference run's
+# numbers - one machine, osx-arm64 - and they are what the Ubuntu and macOS lanes still partition from;
+# `#primary@win-x64` is the Windows lane's own recorded non-test pre-load.
+#
 # A project with no row here is partitioned at the default weight (VERIFY_SHARD_DEFAULT_WEIGHT), so
 # adding a test project does not fail the gate; a row naming a project lunate.slnx no longer has fails
 # scripts/gate-tests.sh, so a rename or a deletion is what asks for a refresh.
 #
 # Refresh from a real run's artifacts - the per-project records a gate run writes beside its shard
-# record - rather than by estimating:
+# record - rather than by estimating. The fold writes the rows of the lane its records name, so it
+# moves that lane and no other:
 #   scripts/shard-weights.sh weights --from <dir holding verify-timing artifacts> \
 #     --out scripts/verify-shard-weights.tsv
 #
@@ -30,8 +37,19 @@
 # `Lunate.Coding.Process.Tests`, whose 116 s and `Lunate.Coding.Tests`' 300 s are the split above.
 # The Windows lane's own record for one pass of the old suite is about 390 s. `#primary` is the
 # reference run's 110 s: a full local gate run is not measurable on this machine (the sandbox kills
-# it), and the same fold refreshes it from a run's `verify-<rid>-<shard>-of-<n>.json`.
+# it), and the same fold refreshes a lane's row from that lane's `verify-<rid>-<shard>-of-<n>.json`.
+#
+# The Windows lane's non-test pre-load, recorded from the push run that carried #1043
+# (`46242361928`, commit 903acb9d, all four Windows shards green): its
+# `verify-timing-win-x64-1-of-4` artifact records 796 s of wall time for shard 1 and 221 s of tests,
+# so the leg spends 575 s on tools, build, publish, the budgets and the roundtrips - 5x the reference
+# run's 110 s. Shard 1's pre-load cannot be spread over the other shards, so the Windows lane has to
+# plan it instead of inheriting the macOS number, which is what put its pole 33 s over a third.
+# Its per-project rows are still the reference run's: the Windows run does record them
+# (`verify-timing-win-x64-<shard>-of-4-<pass>-projects.jsonl`), and folding that directory replaces
+# these rows with `@win-x64` ones and moves no other lane.
 #primary	110
+#primary@win-x64	575
 extensions/lsp-diagnostics/LspDiagnosticsExtension.Tests/LspDiagnosticsExtension.Tests.csproj	16
 extensions/permission-gate/PermissionGateExtension.Tests/PermissionGateExtension.Tests.csproj	4
 extensions/subagents/SubagentsExtension.Tests/SubagentsExtension.Tests.csproj	6

@@ -38,9 +38,10 @@ fail() {
 TAB="$(printf '\t')"
 
 # The weight table's own text, so a refresh regenerates the file a reviewer reads rather than a bare
-# list of numbers.
+# list of numbers. The scope line names the lane a fold wrote for, because a table holding several
+# lanes' rows is read row by row and a reviewer has to know which numbers are whose.
 table_preamble() {
-  local source="$1" recorded="$2"
+  local source="$1" recorded="$2" lane="${3:-}"
   cat <<EOF
 # Lunate verify shard weights - the recorded wall time of ONE culture pass of each \`lunate.slnx\`
 # test project, in seconds, plus the \`#primary\` row: the wall time shard 1 spends on its non-test
@@ -50,16 +51,22 @@ table_preamble() {
 # first into the least-loaded shard. The process-bound half of the Coding suite is its own project,
 # Lunate.Coding.Process.Tests, so a shard never carries the whole slow suite (#789).
 #
+# A row may name the lane it was recorded on: \`<project>@<rid>\` or \`#primary@<rid>\`. A lane
+# partitions from its own rows where the table has them and from the lane-agnostic rows otherwise, so
+# one lane's measurement never plans another lane (#1064).
+#
 # A project with no row here is partitioned at the default weight (VERIFY_SHARD_DEFAULT_WEIGHT), so
 # adding a test project does not fail the gate; a row naming a project lunate.slnx no longer has fails
 # scripts/gate-tests.sh, so a rename or a deletion is what asks for a refresh.
 #
 # Refresh from a real run's artifacts - the per-project records a gate run writes beside its shard
-# record - rather than by estimating:
+# record - rather than by estimating. The fold writes the rows of the lane its records name, so it
+# moves that lane and no other:
 #   scripts/shard-weights.sh weights --from <dir holding verify-timing artifacts> \\
 #     --out scripts/verify-shard-weights.tsv
 #
 # Recorded from $source on $recorded.
+# Scope of this refresh: ${lane:-every lane, lane-agnostic rows}.
 EOF
 }
 
@@ -243,13 +250,32 @@ weights() {
   esac
 
   # Recorded project weights: the slower of the two culture passes wins, because the partition has to
-  # compensate for the pass that hurts.
-  local recorded=""
+  # compensate for the pass that hurts. Every record names the lane its run measured, and a fold
+  # writes that lane's rows: a directory whose records name two lanes is refused rather than merged,
+  # because one row scope holding two lanes' numbers is exactly the bug this fold removes (#1064).
+  local recorded="" recorded_lanes="" lane="" lane_count=0 lane_name
   if compgen -G "${from}/*-projects.jsonl" >/dev/null; then
     recorded="$(cat "${from}"/*-projects.jsonl | sed -n 's/.*"project":"\([^"]*\)","seconds":\([0-9][0-9]*\).*/\1\t\2/p')"
+    recorded_lanes="$(cat "${from}"/*-projects.jsonl |
+      sed -n 's/.*"rid":"\([^"]*\)".*/\1/p' | LC_ALL=C sort -u)"
   fi
   if [ -z "$recorded" ]; then
     fail "no per-project records under $from — was the run sharded by scripts/verify.sh with scripts/test-parallel.sh?"
+  fi
+  while IFS= read -r lane_name; do
+    [ -n "$lane_name" ] || continue
+    lane="$lane_name"
+    lane_count=$((lane_count + 1))
+  done <<EOF
+${recorded_lanes}
+EOF
+  if [ "$lane_count" -gt 1 ]; then
+    fail "the records under $from name more than one lane ($(printf '%s' "$recorded_lanes" | tr '\n' ' ')); fold one lane's artifacts at a time so a lane's rows never mix another lane's numbers"
+  fi
+  local suffix=""
+  if [ -n "$lane" ]; then
+    suffix="@${lane}"
+    recorded="$(printf '%s\n' "$recorded" | awk -F"$TAB" -v suffix="$suffix" '{ print $1 suffix "\t" $2 }')"
   fi
 
   # The recorded non-test time of shard 1, from the shard records that passed. Only a green shard's
@@ -262,17 +288,23 @@ weights() {
   if [ -z "$primary" ]; then
     primary="${recorded_primary:-}"
   fi
+  if [ -z "$primary" ] && [ -n "$suffix" ]; then
+    primary="$(sed -n "s/^#primary${suffix}${TAB}\([0-9][0-9]*\)\$/\1/p" "$table" 2>/dev/null | head -n 1 || true)"
+  fi
   if [ -z "$primary" ]; then
-    primary="$(sed -n 's/^#primary\t\([0-9][0-9]*\)$/\1/p' "$table" 2>/dev/null | head -n 1 || true)"
+    primary="$(sed -n "s/^#primary${TAB}\([0-9][0-9]*\)\$/\1/p" "$table" 2>/dev/null | head -n 1 || true)"
   fi
   if [ -z "$primary" ]; then
     fail "no recorded non-test time: pass --primary <seconds> or keep a #primary row in $table"
   fi
 
-  # Merge: recorded values win, rows the run did not cover keep the table's value.
+  # Merge: recorded values win, rows the run did not cover keep the table's value in the scope they
+  # were in, and the lane's own `#primary` row is re-rendered from the fold's value. Every other
+  # lane's rows - including its `#primary@<rid>` row - are carried over untouched, which is what makes
+  # a fold move one lane and no other.
   local old_rows=""
   if [ -f "$table" ]; then
-    old_rows="$(grep -v '^[[:space:]]*$' "$table" | grep -v '^#' || true)"
+    old_rows="$(grep -E "^[^[:space:]]+${TAB}[0-9]+\$" "$table" | grep -v -F "#primary${suffix}${TAB}" || true)"
   fi
   local merged
   merged="$(
@@ -285,15 +317,16 @@ weights() {
 
   local rendered
   rendered="$(
-    table_preamble "the verify-timing records under $from" "$(date +%Y-%m-%d)"
-    printf '#primary%s%s\n' "$TAB" "$primary"
+    table_preamble "the verify-timing records under $from" "$(date +%Y-%m-%d)" "$lane"
+    printf '#primary%s%s%s\n' "$suffix" "$TAB" "$primary"
     printf '%s\n' "$merged"
   )"
 
   if [ -n "$out" ]; then
     printf '%s\n' "$rendered" >"$out"
-    printf 'shard-weights: wrote %s (%s project rows, #primary %ss)\n' \
-      "$out" "$(printf '%s\n' "$merged" | grep -c . || true)" "$primary"
+    printf 'shard-weights: wrote %s (%s project rows for %s, #primary%s %ss)\n' \
+      "$out" "$(printf '%s\n' "$merged" | grep -c . || true)" \
+      "${lane:-every lane}" "$suffix" "$primary"
   else
     printf '%s\n' "$rendered"
   fi
@@ -449,21 +482,26 @@ LOG
   printf '{"rid":"linux-x64","shard":2,"shard_count":4,"profile":"full","seconds":500,"exit_status":1,"primary":999}\n' \
     >"${dir}/out/verify-linux-x64-2-of-4.json"
   printf 'tests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj\t42\n' >"${dir}/old-table.tsv"
+  # A table that already records another lane's pre-load and a shared row for a project this run measured:
+  # the fold must write the linux-x64 lane's rows, keep the win-x64 lane's row untouched, and leave the
+  # shared row where it is. One lane's refresh may not move another lane (#1064).
+  printf '#primary\t110\n#primary@win-x64\t575\ntests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj\t9\n' \
+    >>"${dir}/old-table.tsv"
 
   out="${dir}/weights.tsv"
   if ! bash "$SELF" weights --from "${dir}/out" --table "${dir}/old-table.tsv" --out "$out" >/dev/null; then
     printf 'self-test: FAIL: weights refused a readable artifact directory\n' >&2
     return 1
   fi
-  if ! grep -Fq "#primary${TAB}120" "$out"; then
-    printf 'self-test: FAIL: the recorded non-test time of the green shard was not written: %s\n' "$(head -20 "$out")" >&2
+  if ! grep -Fq "#primary@linux-x64${TAB}120" "$out"; then
+    printf 'self-test: FAIL: the recorded non-test time of the green shard was not written into its lane: %s\n' "$(head -20 "$out")" >&2
     failures=$((failures + 1))
   fi
-  if ! grep -q "^tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj${TAB}423$" "$out"; then
-    printf 'self-test: FAIL: the slower culture pass did not win\n' >&2
+  if ! grep -q "^tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj@linux-x64${TAB}423$" "$out"; then
+    printf 'self-test: FAIL: the slower culture pass did not win, or the row was not written into its lane\n' >&2
     failures=$((failures + 1))
   fi
-  if ! grep -Fq "Lunate.Ai.Tests.csproj${TAB}4" "$out"; then
+  if ! grep -Fq "Lunate.Ai.Tests.csproj@linux-x64${TAB}4" "$out"; then
     printf 'self-test: FAIL: a project only the default pass ran is missing\n' >&2
     failures=$((failures + 1))
   fi
@@ -471,6 +509,36 @@ LOG
     printf 'self-test: FAIL: a row the run did not cover was dropped\n' >&2
     failures=$((failures + 1))
   fi
+  if ! grep -Fq "#primary@win-x64${TAB}575" "$out"; then
+    printf 'self-test: FAIL: another lane\x27s recorded pre-load was dropped by this lane\x27s fold\n' >&2
+    failures=$((failures + 1))
+  fi
+  if ! grep -Fq "#primary${TAB}110" "$out"; then
+    printf 'self-test: FAIL: the lane-agnostic pre-load was dropped by a lane-scoped fold\n' >&2
+    failures=$((failures + 1))
+  fi
+  if ! grep -Fq "Lunate.Ai.Tests.csproj${TAB}9" "$out"; then
+    printf 'self-test: FAIL: the lane-agnostic row of a project this lane measured was replaced by the lane\x27s value\n' >&2
+    failures=$((failures + 1))
+  fi
+  if ! grep -Fq "Scope of this refresh: linux-x64." "$out"; then
+    printf 'self-test: FAIL: the fold did not name the lane it wrote for: %s\n' "$(grep 'Scope of this refresh' "$out" || true)" >&2
+    failures=$((failures + 1))
+  fi
+  if grep -q "^#primary@linux-x64${TAB}120$" "$out" &&
+    [ "$(grep -c "^#primary${TAB}" "$out")" -ne 1 ]; then
+    printf 'self-test: FAIL: the fold wrote more than one lane-agnostic #primary row\n' >&2
+    failures=$((failures + 1))
+  fi
+
+  # Two lanes in one directory is refused: merging them into one row scope is the bug this fold exists
+  # to remove, and a table cannot say which lane a merged number belonged to.
+  mkdir -p "${dir}/mixed"
+  cp "${dir}/out/"*-projects.jsonl "${dir}/mixed/"
+  sed 's/"rid":"linux-x64"/"rid":"win-x64"/' "${dir}/out/verify-linux-x64-2-of-4-de-at-projects.jsonl" \
+    >"${dir}/mixed/verify-win-x64-2-of-4-de-at-projects.jsonl"
+  _self_case "a directory recording two lanes is refused" 2 \
+    bash "$SELF" weights --from "${dir}/mixed" --table "${dir}/old-table.tsv" || failures=$((failures + 1))
 
   mkdir -p "${dir}/empty"
   _self_case "an empty artifact directory is refused" 2 \
