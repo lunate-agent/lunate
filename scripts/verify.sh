@@ -447,9 +447,11 @@ docs_profile() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_doc_search.py"
 
   # A run whose red jobs never acquired a runner is retried once instead of being filed as a code
-  # failure: the workflow wiring and the reporter's deferral decision (#923).
+  # failure: the workflow wiring and the reporter's deferral decision (#923). A red that ran is rerun
+  # once before it is filed, by a workflow whose decision is the capacity decision's complement (#1072).
   step "the runner-capacity retry"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_capacity_retry.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_flake_retry.py"
   bash "${SCRIPT_DIR}/nightly-issue.sh" --self-test
 
   step "docs are not build inputs"
@@ -582,6 +584,10 @@ platform_checks() {
   # legs never acquired a runner is retried once instead of being filed as a code failure (#923).
   step "the runner-capacity retry"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_capacity_retry.py"
+  # And the flake half (#1072): a red run that ran is rerun once before it is filed, by a workflow whose
+  # decision is the capacity decision's complement, so the two can never double-retry a run.
+  step "the flake rerun before filing"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_flake_retry.py"
   bash "${SCRIPT_DIR}/nightly-issue.sh" --self-test
 
   step "swebench adapter"

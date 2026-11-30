@@ -824,6 +824,12 @@ jobs:
   # (the lowest open version milestone and the area label among it); its self-test runs in `plan`
   # with a stubbed gh.
   #
+  # Nothing is filed at the run's first attempt (#1072): the reporter names the red jobs in the summary
+  # and fails, `.github/workflows/ci-flake-retry.yml` reruns the run's failed jobs once when it completes,
+  # and the card is filed at the rerun -- for a leg still red -- with both attempts named. A leg the
+  # rerun cleared files no card and leaves what happened on the open card for it. The jobs document is
+  # read with `filter=all` so both attempts are in it; `--attempt` tells the decisions which one is now.
+  #
   # A red the repository cannot act on is named in the run, never filed (#922, #923): a job GitHub never
   # acquired a hosted runner for concluded `cancelled` with an empty step list, the remedy is a rerun, and
   # no card or comment is produced for it. When every red job is such a leg -- or the derived `ci-ok` and
@@ -831,7 +837,8 @@ jobs:
   # `.github/workflows/ci-capacity-retry.yml` reruns this run's failed jobs once when it completes. This
   # job has to be one of those failures -- `rerun-failed-jobs` reruns only failures -- so that attempt two
   # either goes green or says the retry is spent and a rerun is the remedy. `ci-ok` does not need this
-  # job, so the gate's verdict is unchanged.
+  # job, so the gate's verdict is unchanged. A capacity red and a flake red are disjoint decisions, so a
+  # run is rerun by exactly one of the two workflows and never twice.
   red-main-issue:
     name: red-main-issue
     needs: [plan, changes, verify, verify-powershell, platform, verify-docs, perf, changelog]
@@ -853,11 +860,13 @@ jobs:
           RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
+          # `filter=all`: the first attempt's reds and the rerun's are both in the document the
+          # reporter decides from, so a card can name both attempts and a cleared leg is visible.
           gh api --paginate --slurp \
-            "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100&filter=all" \
             >"${RUNNER_TEMP}/jobs.json"
 
-      - name: File one card per failing job, or defer a runner-capacity red
+      - name: File the rerun cards, or defer to the retry
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
