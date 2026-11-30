@@ -12,22 +12,36 @@ release that does not exist or the manifest guard demand one.
 
 An unreachable release host is not an unpublished release: only a 404/410 steps past a tag. Any
 other failure is raised, because reading an outage as "the older release is still current" would
-silently pass with a stale README or stale manifests.
+silently pass with a stale README or stale manifests. "Unreachable" is decided after a bounded
+retry, not on one answer: a shared runner's egress drops a connection or meets a rate limit often
+enough that a single lost answer used to red the platform job's channel-manifest step (#1085).
 """
 
 from __future__ import annotations
 
+import http.client
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import Any
 
 STABLE_TAG = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 SHA256 = re.compile(r"^[0-9a-fA-F]{64}$")
 SUMS_URL = "https://github.com/lunate-agent/lunate/releases/download/{tag}/SHA256SUMS"
+
+# The read's failure policy (#1085). Four attempts with growing waits cost about fourteen seconds of
+# waiting, and at most ~134 s with the per-attempt timeout below -- against a job whose step normally
+# takes under a second and whose timeout is twelve minutes. Only answers that say nothing about the
+# release are retried: a transport failure, or a status that asks the client to come back.
+SUMS_TIMEOUT_SECONDS = 30
+RETRY_ATTEMPTS = 4
+RETRY_WAITS = (2.0, 4.0, 8.0)
+TRANSIENT_STATUS = frozenset({408, 425, 429})
 
 
 class ReleaseError(ValueError):
@@ -103,21 +117,58 @@ def parse_sums(text: str) -> dict[str, str]:
     return sums
 
 
-def fetch_sums(tag: str) -> dict[str, str]:
-    """Download and parse the tag's SHA256SUMS; a missing asset is a missing release."""
+def fetch_sums(
+    tag: str,
+    *,
+    attempts: int = RETRY_ATTEMPTS,
+    waits: tuple[float, ...] = RETRY_WAITS,
+    sleep: Callable[[float], None] | None = None,
+    open_url: Callable[..., Any] | None = None,
+) -> dict[str, str]:
+    """Download and parse the tag's SHA256SUMS; a missing asset is a missing release.
+
+    A transport failure and a status that asks the client to come back (408, 425, 429, 5xx) are
+    retried within the bounded budget and reported on stderr once per attempt; 404/410 keeps
+    meaning "this tag has no release", a malformed file keeps meaning "this release is broken", and
+    any other 4xx keeps meaning "this request is wrong", so none of those is retried. A spent budget
+    raises `ReleaseUnavailable` naming the URL, the attempts and the last error.
+    """
     url = SUMS_URL.format(tag=tag)
-    try:
-        with urllib.request.urlopen(url, timeout=30) as response:
-            body = response.read().decode("utf-8")
-    except urllib.error.HTTPError as error:
-        if error.code in (404, 410):
-            raise ReleaseMissing(
-                f"{tag} has no SHA256SUMS asset at {url} (HTTP {error.code})"
-            ) from error
-        raise ReleaseUnavailable(f"cannot fetch {url}: HTTP {error.code}") from error
-    except (OSError, urllib.error.URLError) as error:
-        raise ReleaseUnavailable(f"cannot fetch {url}: {error}") from error
-    return parse_sums(body)
+    if attempts < 1:
+        raise ValueError(f"attempts must be at least 1, got {attempts}")
+    sleep = sleep or time.sleep
+    open_url = open_url or urllib.request.urlopen
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            with open_url(url, timeout=SUMS_TIMEOUT_SECONDS) as response:
+                body = response.read().decode("utf-8")
+            return parse_sums(body)
+        except urllib.error.HTTPError as error:
+            if error.code in (404, 410):
+                raise ReleaseMissing(
+                    f"{tag} has no SHA256SUMS asset at {url} (HTTP {error.code})"
+                ) from error
+            if error.code not in TRANSIENT_STATUS and not 500 <= error.code <= 599:
+                raise ReleaseUnavailable(
+                    f"cannot fetch {url}: HTTP {error.code}"
+                ) from error
+            failure, cause = f"HTTP {error.code}", error
+        # `HTTPError` and `URLError` are `OSError` subclasses; a truncated body is an HTTPException.
+        except (OSError, http.client.HTTPException) as error:
+            failure, cause = str(error), error
+        if attempt >= attempts:
+            raise ReleaseUnavailable(
+                f"cannot fetch {url}: {failure} (after {attempt} attempts)"
+            ) from cause
+        wait = waits[min(attempt - 1, len(waits) - 1)]
+        print(
+            f"published release: cannot fetch {url}: {failure}; "
+            f"retrying in {wait:g}s (attempt {attempt + 1} of {attempts})",
+            file=sys.stderr,
+        )
+        sleep(wait)
 
 
 def newest_published_tag(
