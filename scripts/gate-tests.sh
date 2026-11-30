@@ -765,15 +765,18 @@ for shard_lane in $SHARD_CHECK_LANES; do
 done
 
 # A lane-scoped row is only meaningful for a lane the matrix runs: a renamed RID's rows would otherwise
-# sit in the table unread while the lane they belonged to partitions from the fallback.
-gate_check "every lane the table records rows for must be a lane the workflow runs"
+# sit in the table unread while the lane they belonged to partitions from the fallback. The check reads
+# the table's scoped rows, not the lanes `verify_shard_lanes` reports, because that reader keeps only
+# rid-shaped suffixes: a row written `@win/x64` names no lane, no partition consumes it, and it has to
+# fail here rather than be skipped as prose (#1064).
+gate_check "every lane-scoped row must name a lane the workflow runs"
 workflow_rids="$(grep -E '^ +leg [a-z-]+-latest ' "$WORKFLOW" | awk '{ print $3 }' | LC_ALL=C sort -u)"
-for shard_lane in $SHARD_CHECK_LANES; do
-  [ "$shard_lane" = "-" ] && continue
-  if ! printf '%s\n' "$workflow_rids" | grep -Fqx -- "$shard_lane"; then
-    gate_fail "scripts/verify-shard-weights.tsv records weights for the '${shard_lane}' lane, which no verify leg of .github/workflows/ci.yml runs (the legs run: $(printf '%s' "$workflow_rids" | tr '\n' ' '))"
-  fi
-done
+while IFS="$VERIFY_SHARD_TAB" read -r shard_row_key shard_row_lane; do
+  [ -n "$shard_row_key" ] || continue
+  gate_fail "scripts/verify-shard-weights.tsv records the row '${shard_row_key}', whose lane '${shard_row_lane}' is not a lane a verify leg of .github/workflows/ci.yml runs (the legs run: $(printf '%s' "$workflow_rids" | tr '\n' ' ')); a lane-scoped row is <project>@<rid> or #primary@<rid>, and no partition reads this row"
+done <<EOF
+$(verify_shard_lane_problems "$workflow_rids")
+EOF
 
 # The lane-agnostic rows are the recorded reference measurement the macOS comparison is made against, so
 # that section reads them whatever lane this leg partitions for.
@@ -894,6 +897,28 @@ for stale_lane in "" win-x64; do
 done
 if ! VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" verify_shard_stale_rows | grep -Fq 'Lunate.Gone.Tests.csproj@win-x64'; then
   gate_fail "a lane-scoped stale row was not reported as written, so the reader cannot see which lane's row to drop"
+fi
+
+# A scoped row whose lane is malformed names no lane a partition reads, and a row for a rid-shaped lane no
+# leg runs is just as unread. Both pass the project check above - the project exists - so the lane check has
+# to report them from the row, not from the lanes `verify_shard_lanes` is willing to name (#1064).
+gate_check "a lane-scoped row naming no workflow lane must be reported, not skipped"
+printf '#primary\t0\ntests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj@win/x64\t7\n' \
+  >"${SHARD_DIR}/malformed-lane.tsv"
+if [ -n "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/malformed-lane.tsv" verify_shard_stale_rows)" ]; then
+  gate_fail "the malformed-lane fixture was reported stale, so it does not prove the lane check reads a known project"
+fi
+malformed_lane_rows="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/malformed-lane.tsv" verify_shard_lane_problems "$workflow_rids")"
+if ! printf '%s\n' "$malformed_lane_rows" | grep -Fq 'Lunate.Ai.Tests.csproj@win/x64'; then
+  gate_fail "a lane-scoped row written 'tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj@win/x64' was not reported, so a row naming no workflow lane could pass the gate unread"
+fi
+printf '#primary\t0\n#primary@win-arm64\t575\n' >"${SHARD_DIR}/unrun-lane.tsv"
+if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/unrun-lane.tsv" verify_shard_lane_problems "$workflow_rids")" ]; then
+  gate_fail "a lane-scoped row for 'win-arm64' was not reported although no verify leg runs that lane"
+fi
+printf '#primary\t0\n#primary@win-x64\t575\n' >"${SHARD_DIR}/run-lane.tsv"
+if [ -n "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/run-lane.tsv" verify_shard_lane_problems "$workflow_rids")" ]; then
+  gate_fail "a lane-scoped row for 'win-x64' was reported although a verify leg runs that lane"
 fi
 
 # A lane with no rows of its own has to partition exactly as the lane-agnostic scope does: that is what

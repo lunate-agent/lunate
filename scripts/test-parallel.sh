@@ -154,7 +154,9 @@ verify_shard_primary_weight() {
 
 # The lanes the table records rows for, one per line, unsorted: the `<rid>` half of every `@<rid>` row.
 # Comment lines mention the scope in prose (`<project>@<rid>`), so a lane is only read from a row whose
-# key ends in a rid-shaped suffix and whose value is a number.
+# key ends in a rid-shaped suffix and whose value is a number. A suffix that is not rid-shaped names no
+# lane a partition can read, so this reader keeps it out and `verify_shard_lane_problems` reports it to
+# the gate instead of letting it sit in the table unread.
 verify_shard_lanes() {
   local key lane
   while IFS="$VERIFY_SHARD_TAB" read -r key _; do
@@ -167,6 +169,32 @@ verify_shard_lanes() {
       '' | *[!A-Za-z0-9._-]*) continue ;;
     esac
     printf '%s\n' "$lane"
+  done <<EOF
+$(verify_shard_rows_by_value)
+EOF
+}
+
+# Lane-scoped rows whose lane is not one of the given lanes, as `<key><TAB><lane>`, one per line:
+# both a malformed suffix (`@win/x64`) and a rid-shaped lane no leg runs are reported, because no
+# partition can ever read either row. Empty when every scoped row names one of those lanes.
+# gate-tests.sh fails on a non-empty answer, so a scoped row no workflow lane reads cannot pass.
+verify_shard_lane_problems() {
+  local lanes="$1" key lane
+  while IFS="$VERIFY_SHARD_TAB" read -r key _; do
+    case "$key" in
+      *@*) ;;
+      *) continue ;;
+    esac
+    lane="${key##*@}"
+    case "$lane" in
+      '' | *[!A-Za-z0-9._-]*) ;;
+      *)
+        if printf '%s\n' "$lanes" | grep -Fqx -- "$lane"; then
+          continue
+        fi
+        ;;
+    esac
+    printf '%s\t%s\n' "$key" "$lane"
   done <<EOF
 $(verify_shard_rows_by_value)
 EOF
