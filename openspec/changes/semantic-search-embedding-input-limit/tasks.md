@@ -20,5 +20,5 @@
 ## 4. Documentation and verification
 
 - [x] 4.1 `docs/models-and-providers.md` states the input-limit cap, the split behaviour, the skip report and the provider message.
-- [ ] 4.2 Run the `SemanticIndexTests`, `SemanticSearchToolTests` and `ProviderErrorDetailsTests` filters, `dotnet csharpier format .` then `dotnet csharpier check .`, and `openspec validate semantic-search-embedding-input-limit --type change --strict`.
-- [ ] 4.3 Write the `changes/<pull-request>.md` fragment and archive the change as the last commit.
+- [x] 4.2 Run the `SemanticIndexTests`, `SemanticSearchToolTests` and `ProviderErrorDetailsTests` filters, `dotnet csharpier format .` then `dotnet csharpier check .`, and `openspec validate semantic-search-embedding-input-limit --type change --strict`.
+- [x] 4.3 Write the `changes/<pull-request>.md` fragment and archive the change as the last commit.
