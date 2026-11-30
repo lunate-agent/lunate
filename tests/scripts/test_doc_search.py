@@ -40,6 +40,62 @@ import sys
 from pathlib import Path
 
 prompt = sys.argv[-1]
+probe = "--no-session" in sys.argv
+tool_list_probe = probe and "__semantic_search_preflight_probe__" in sys.argv
+search_probe = probe and "--json" in sys.argv
+if os.environ.get("FAKE_DOC_LOG"):
+    with (Path(os.environ["FAKE_DOC_LOG"]) / "calls.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(dict(home=os.environ.get("LUNATE_HOME", ""), prompt=prompt,
+                                  argv=sys.argv[1:])) + "\\n")
+
+warning = (
+    "lunate: semantic_search is enabled but the embeddings profile 'embeddings' is "
+    "unavailable, so the tool is not offered: Profile 'embeddings' has invalid 'apiFamily'"
+)
+if os.environ.get("FAKE_DOC_PREFLIGHT_WARNING") and probe:
+    print(warning, file=sys.stderr)
+
+if probe and not tool_list_probe and not search_probe:
+    sys.exit(int(os.environ.get("FAKE_DOC_BINDING_EXIT", "0")))
+if tool_list_probe:
+    tools = os.environ.get("FAKE_DOC_TOOLS", "read, write, semantic_search")
+    print(
+        "lunate: --tools names unknown tools: '__semantic_search_preflight_probe__'; "
+        f"available: {{tools}}",
+        file=sys.stderr,
+    )
+    sys.exit(2)
+if search_probe:
+    events = [
+        dict(type="tool_call_start", callId="p1", toolName="semantic_search"),
+        dict(type="tool_call_args", callId="p1", args='{{"query":"semantic search preflight"}}'),
+        dict(type="tool_call_end", callId="p1"),
+    ]
+    if os.environ.get("FAKE_DOC_SEARCH_ERROR"):
+        output = os.environ["FAKE_DOC_SEARCH_ERROR"]
+        is_error = True
+    elif os.environ.get("FAKE_DOC_SEARCH_EMPTY"):
+        output = "No indexed files match 'semantic search preflight'"
+        is_error = False
+    else:
+        output = "query: semantic search preflight\\n1. README.md:1-3  a hit"
+        is_error = False
+    if os.environ.get("FAKE_DOC_SEARCH_NO_CALL"):
+        events = []
+    else:
+        events.append(
+            dict(type="tool_call_result", callId="p1", output=output, isError=is_error)
+        )
+    events += [
+        dict(type="text_message_start", messageId="p1"),
+        dict(type="text_message_content", messageId="p1", text="DONE"),
+        dict(type="text_message_end", messageId="p1"),
+        dict(type="run_finished", stopReason="stop"),
+    ]
+    for event in events:
+        print(json.dumps(event))
+    sys.exit(0)
+
 questions = json.loads(Path(os.environ["FAKE_DOC_QUESTIONS"]).read_text())["questions"]
 entry = next((question for question in questions if question["question"] in prompt), None)
 mode = os.environ.get("FAKE_DOC_MODE", "right")
@@ -49,26 +105,16 @@ if entry is not None:
         answer = entry["file"] + "\\n" + entry["section"]
     elif mode == "partial":
         answer = entry["file"]
-if os.environ.get("FAKE_DOC_LOG"):
-    with (Path(os.environ["FAKE_DOC_LOG"]) / "calls.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps({{"home": os.environ.get("LUNATE_HOME", ""), "prompt": prompt,
-                              "argv": sys.argv[1:]}}) + "\\n")
 
 cost = float(os.environ.get("FAKE_DOC_COST", "0.01"))
-if os.environ.get("FAKE_DOC_PREFLIGHT_WARNING") and "--json" not in sys.argv:
-    print(
-        "lunate: semantic_search is enabled but the embeddings profile 'embeddings' is "
-        "unavailable, so the tool is not offered: Profile 'embeddings' has invalid 'apiFamily'",
-        file=sys.stderr,
-    )
-print(json.dumps({{"type": "usage_updated", "modelId": "fake/chat", "costUsd": cost,
-                  "usage": {{"inputTokenCount": 100, "outputTokenCount": 10}}}}))
+print(json.dumps(dict(type="usage_updated", modelId="fake/chat", costUsd=cost,
+                      usage=dict(inputTokenCount=100, outputTokenCount=10))))
 if os.environ.get("LUNATE_HOME"):
-    print(json.dumps({{"type": "tool_call_start", "toolName": "semantic_search"}}))
-print(json.dumps({{"type": "text_message_start", "messageId": "m1"}}))
-print(json.dumps({{"type": "text_message_content", "messageId": "m1", "text": answer}}))
-print(json.dumps({{"type": "text_message_end", "messageId": "m1"}}))
-print(json.dumps({{"type": "run_finished", "stopReason": "stop"}}))
+    print(json.dumps(dict(type="tool_call_start", toolName="semantic_search")))
+print(json.dumps(dict(type="text_message_start", messageId="m1")))
+print(json.dumps(dict(type="text_message_content", messageId="m1", text=answer)))
+print(json.dumps(dict(type="text_message_end", messageId="m1")))
+print(json.dumps(dict(type="run_finished", stopReason="stop")))
 '''
 
 
@@ -330,14 +376,14 @@ class DocSearchHarnessTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         calls = self.calls()
-        self.assertEqual(len(calls), 8)
-        questions = [call for call in calls if "--json" in call["argv"]]
-        preflights = [call for call in calls if "--json" not in call["argv"]]
+        self.assertEqual(len(calls), 12)
+        questions = [call for call in calls if "--no-session" not in call["argv"]]
+        preflights = [call for call in calls if "--no-session" in call["argv"]]
         self.assertEqual(len(questions), 6)
-        self.assertEqual(len(preflights), 2)
+        self.assertEqual(len(preflights), 6)
         self.assertTrue(all("--no-session" in call["argv"] for call in preflights))
         with_home = [call for call in calls if call["home"]]
-        self.assertEqual(len(with_home), 6)
+        self.assertEqual(len(with_home), 10)
         self.assertEqual(len([call for call in calls if not call["home"]]), 2)
         hinted = [call for call in calls if HINT in call["prompt"]]
         self.assertEqual(len(hinted), 2)
@@ -377,7 +423,7 @@ class DocSearchHarnessTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         calls = self.calls()
-        self.assertEqual(len(calls), 8)
+        self.assertEqual(len(calls), 12)
         for call in calls:
             self.assertIn("--model", call["argv"])
             self.assertEqual(call["argv"][call["argv"].index("--model") + 1], other)
@@ -413,6 +459,50 @@ class DocSearchHarnessTests(unittest.TestCase):
         calls = self.calls()
         self.assertTrue(calls)
         self.assertTrue(all("--json" not in call["argv"] for call in calls))
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
+
+    def test_a_tool_list_without_semantic_search_fails_before_the_first_question(self):
+        code, run_dir = self.execute(FAKE_DOC_TOOLS="read, write")
+
+        self.assertEqual(code, 1)
+        self.assertTrue(
+            all("--json" not in call["argv"] for call in self.calls())
+        )
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
+
+    def test_a_search_error_stops_the_run_with_its_own_message(self):
+        message = (
+            "semantic_search could not embed 'semantic search preflight' with the embeddings "
+            "profile 'embeddings': HTTP 400 bad request"
+        )
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code, run_dir = self.execute(FAKE_DOC_SEARCH_ERROR=message)
+
+        self.assertEqual(code, 1)
+        self.assertIn("HTTP 400", stderr.getvalue())
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
+
+    def test_an_empty_search_result_fails_before_the_first_question(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code, run_dir = self.execute(FAKE_DOC_SEARCH_EMPTY="1")
+
+        self.assertEqual(code, 1)
+        self.assertIn("No indexed files match", stderr.getvalue())
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
+
+    def test_a_probe_that_never_calls_the_tool_fails_before_the_first_question(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code, run_dir = self.execute(FAKE_DOC_SEARCH_NO_CALL="1")
+
+        self.assertEqual(code, 1)
+        self.assertIn("did not call semantic_search", stderr.getvalue())
         self.assertFalse((run_dir / "summary.json").exists())
         self.assertFalse((run_dir / "questions").exists())
 

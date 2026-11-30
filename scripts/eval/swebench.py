@@ -50,6 +50,8 @@ from swebench_support import (
     instance_image,
     load_dataset,
     select_instances,
+    semantic_search_probe_failure,
+    semantic_search_tool_list_failure,
     semantic_search_warning,
     utc_now,
 )
@@ -167,6 +169,48 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def read_probe_text(preflight_dir: Path, name: str) -> str:
+    """One preflight artifact's text, empty when Docker never produced it."""
+    try:
+        return (preflight_dir / name).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
+    """Why the three probes did not prove the tool, or None when all three passed.
+
+    The binding probe must be warning-free; the tool-list probe must name ``semantic_search``;
+    the search probe must produce one call that returns a hit. The search's own error or empty
+    result is passed through so an HTTP 400 or #1081's chunk failure is visible before spend.
+    """
+    probes = result.get("probes") or {}
+    binding = probes.get("binding") or {}
+    binding_log = read_probe_text(preflight_dir, str(binding.get("logPath", "")))
+    warning = semantic_search_warning(binding_log)
+    if warning:
+        return warning
+    if binding.get("exitCode") not in (0, 3, 4):
+        return (
+            f"the binding probe exited {binding.get('exitCode')} without composing the tool set"
+        )
+    tools = probes.get("tools") or {}
+    tools_log = read_probe_text(preflight_dir, str(tools.get("logPath", "")))
+    failure = semantic_search_tool_list_failure(tools_log)
+    if failure:
+        return failure
+    search = probes.get("search") or {}
+    search_log = read_probe_text(preflight_dir, str(search.get("logPath", "")))
+    warning = semantic_search_warning(search_log)
+    if warning:
+        return warning
+    search_output = read_probe_text(preflight_dir, str(search.get("outputPath", "")))
+    failure = semantic_search_probe_failure(search_output)
+    if failure:
+        return failure
+    return None
+
+
 def execute(args: argparse.Namespace) -> int:
     check_usage(args)
     evaluate_mode = (
@@ -201,28 +245,15 @@ def execute(args: argparse.Namespace) -> int:
             copy_lunate_home(home, preflight_dir)
         print(f"semantic-search preflight: {instance_id} in {instance_image(instance)}", file=sys.stderr)
         result = run_preflight(args, instance, preflight_dir, forwarded)
-        log_path = preflight_dir / result["logPath"]
-        try:
-            log_text = log_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            log_text = ""
-        warning = semantic_search_warning(log_text)
-        if warning:
+        failure = preflight_failure(result, preflight_dir)
+        if failure:
             print(
-                f"swebench: semantic_search preflight failed for {instance_id}: {warning}",
-                file=sys.stderr,
-            )
-            return 1
-        if result["exitCode"] not in (0, 3, 4):
-            print(
-                "swebench: semantic_search preflight failed for "
-                f"{instance_id}: the probe exited {result['exitCode']} without composing the "
-                f"tool set; see {log_path}",
+                f"swebench: semantic_search preflight failed for {instance_id}: {failure}",
                 file=sys.stderr,
             )
             return 1
         print(
-            f"semantic-search preflight passed for {instance_id}: {log_path}",
+            f"semantic-search preflight passed for {instance_id}: {preflight_dir}",
             file=sys.stderr,
         )
         return 0

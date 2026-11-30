@@ -47,11 +47,16 @@ arm's declared chat model as `--model`, refuses a definition with a missing arm,
 an on arm without an embeddings model, an off arm with one, or no positive cap, and refuses to
 start when a credential variable its arms name is not set.
 
-Before any question runs, each on arm gets one plain-print probe with its prepared home. The probe
-uses a short wall-clock limit and does not use `--json`, because the JSON projection drops the
-product's "not offered" warning (#1080). If the warning appears, the harness exits nonzero naming the
-arm and the reason and writes no question artifacts; a warning-free probe that ended by its limit
-passes, and the off arm runs no probe. The preflight is not a question row.
+Before any question runs, each on arm gets three probes with its prepared home. The binding probe
+uses a short wall-clock limit and plain print, because the JSON projection drops the product's "not
+offered" warning (#1080). If the warning appears, the harness exits nonzero naming the arm and the
+reason and writes no question artifacts. The tool-list probe composes the same session and reads the
+product's available tool names before any model call; `semantic_search` must be in that list. The
+search probe runs through the JSON path and must make one real `semantic_search` call in this
+repository that returns at least one hit. A missing tool, a call that never happens, the tool's own
+error or an empty result stops the harness before the first question with that message. A
+warning-free binding probe that ended by its limit still advances to the other two probes, and the
+off arm runs no probe. The preflight is not a question row.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release

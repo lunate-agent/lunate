@@ -94,7 +94,7 @@ the selected official records, so the evaluation sees exactly the instances that
 | `--max-cost <usd>` | Pass `--max-cost` to Lunate inside the container so one instance cannot spend past this amount. |
 | `--max-time <seconds>` | Pass `--max-time` to Lunate inside the container so one instance cannot run past this wall clock. |
 | `--lunate-home <dir>` | Copy `<dir>/settings.json` and `<dir>/providers.json`, plus an optional `<dir>/models.json` user catalog, into the run's `LUNATE_HOME`, so an arm can enable optional tools and bind usages. Credentials stay environment-only. |
-| `--preflight` | Run one semantic-search probe session in the one `--instance` image with the prepared home, write its log and exit nonzero on the product's "not offered" warning. The sample prompt, patch and prediction are not produced. |
+| `--preflight` | Run the three semantic-search probes in the one `--instance` image with the prepared home: the binding warning probe, the composed tool-list probe, and one real search. Write each log and exit nonzero on the first failure, including the search's own error or empty result. The sample prompt, patch and prediction are not produced. |
 | `--max-workers <n>` | Official-evaluation workers (default `1`). |
 | `--eval-python <path>` | Interpreter that can import the official `swebench` package (default: this Python). |
 | `--docker <path>` | Docker client (default `docker`). |
@@ -115,7 +115,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/exit-code` | Lunate's semantic exit code. |
 | `<instance-id>/official-report.json` | The official per-instance report, when produced. |
 | `lunate-home/` | `settings.json` and `providers.json`, plus an optional `models.json`, copied from `--lunate-home` when that flag is passed. |
-| `preflight/<instance-id>/` | The `--preflight` probe script, log, Lunate exit code and Docker log; no trajectory or patch. |
+| `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -173,11 +173,16 @@ through the product's normal user-catalog path. The index the tool builds is cac
 committed run.
 
 Before the first sample instance of an `on` arm, the orchestrator asks the adapter for a
-`--preflight`: one plain-print probe in the first instance image with that home. The probe uses a
-short wall-clock limit, because tool composition happens before the run loop. If its log contains the
-product's `semantic_search is enabled but` warning, the orchestrator exits nonzero naming the arm and
-the warning and starts no instance. A warning-free probe that ended by its limit passes; the probe is
-not an instance row.
+`--preflight`: three probes in the first instance image with that home. The binding probe uses plain
+print and a short wall-clock limit, because tool composition happens before the run loop and only
+the plain path exposes the product's `semantic_search is enabled but` warning. The tool-list probe
+composes the same session and asks the product to print its available tool names; `semantic_search`
+must be in that list. The search probe runs through the JSON path with a bounded prompt that asks for
+one real `semantic_search` call in `/testbed`; it must return at least one hit. A missing tool, a call
+that never happens, the tool's own error (including an embeddings `HTTP 400`) or an empty result
+stops the orchestrator before any instance row, naming the arm and the failure. A warning-free
+binding probe that ended by its limit still advances to the tool-list and search probes; the probes
+are not instance rows.
 
 `--arm all` runs the two Lunate arms and then the baseline arm on the one pinned sample:
 

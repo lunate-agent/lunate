@@ -1,34 +1,103 @@
 """The semantic-search preflight container for the SWE-bench adapter.
 
-The preflight composes one session with the prepared home in the instance's official image, using
-plain print mode so the product's "not offered" warning is visible. A short wall-clock limit stops
-the probe after tool composition; the sample prompt is never run and no patch or prediction is made.
+The preflight composes three sessions with the prepared home in the instance's official image:
+a plain-print binding probe, a plain-print tool-list probe, and one real search through the JSON
+path. The sample prompt is never run and no patch or prediction is made. Each probe keeps its own
+output, log and exit code under the preflight directory.
 """
 
 from __future__ import annotations
 
+import shlex
 import subprocess
 from pathlib import Path
 
 from swebench_execution import container_name, ensure_image
 from swebench_process import utc_now
-from swebench_run_support import PREFLIGHT_MAX_TIME, PREFLIGHT_PROMPT
+from swebench_run_support import (
+    PREFLIGHT_MAX_TIME,
+    PREFLIGHT_PROMPT,
+    SEARCH_PREFLIGHT_MAX_STEPS,
+    SEARCH_PREFLIGHT_MAX_TIME,
+    SEARCH_PREFLIGHT_PROMPT,
+    TOOL_LIST_PROBE,
+)
 from swebench_support import instance_image, run_command
 
-CONTAINER_SCRIPT = f"""\
-set -u
-export LUNATE_HOME=/lunate-run/lunate-home
-/opt/lunate/lunate -p --yolo --no-session --model "$LUNATE_MODEL" \
-    --max-time {PREFLIGHT_MAX_TIME} "{PREFLIGHT_PROMPT}" \\
-    > /lunate-run/preflight.out 2> /lunate-run/preflight.log
-code=$?
-echo "$code" > /lunate-run/preflight-exit-code
-exit 0
-"""
+PROBES = ("binding", "tools", "search")
+
+
+def probe_script(name: str, arguments: list[str], prompt: str) -> str:
+    """One probe line: the product command, its stdout and stderr, and its own exit code."""
+    command = [
+        "/opt/lunate/lunate",
+        "--model",
+        '"$LUNATE_MODEL"',
+        "-p",
+        "--yolo",
+        "--no-session",
+        *arguments,
+        shlex.quote(prompt),
+    ]
+    return (
+        f"{' '.join(command)} > /lunate-run/preflight-{name}.out "
+        f"2> /lunate-run/preflight-{name}.log\n"
+        f'echo "$?" > /lunate-run/preflight-{name}-exit-code\n'
+    )
+
+
+CONTAINER_SCRIPT = (
+    "\n".join(
+        [
+            "set -u",
+            "export LUNATE_HOME=/lunate-run/lunate-home",
+            "",
+            probe_script(
+                "binding", ["--max-time", PREFLIGHT_MAX_TIME], PREFLIGHT_PROMPT
+            ),
+            probe_script(
+                "tools",
+                [
+                    "--max-time",
+                    PREFLIGHT_MAX_TIME,
+                    "--tools",
+                    TOOL_LIST_PROBE,
+                    "--extra-tools",
+                    "semantic_search",
+                ],
+                PREFLIGHT_PROMPT,
+            ),
+            probe_script(
+                "search",
+                [
+                    "--json",
+                    "--max-time",
+                    SEARCH_PREFLIGHT_MAX_TIME,
+                    "--max-steps",
+                    SEARCH_PREFLIGHT_MAX_STEPS,
+                    "--tools",
+                    "read",
+                    "--extra-tools",
+                    "semantic_search",
+                ],
+                SEARCH_PREFLIGHT_PROMPT,
+            ),
+            "exit 0",
+        ]
+    )
+    + "\n"
+)
+
+
+def read_exit_code(run_dir: Path, name: str, fallback: int) -> int:
+    try:
+        return int((run_dir / f"preflight-{name}-exit-code").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return fallback
 
 
 def run_preflight(args, instance: dict, run_dir: Path, forwarded: dict[str, str]) -> dict:
-    """Run one plain-print probe in the instance image and keep its log and exit code."""
+    """Run the three probes in the instance image and keep each log, output and exit code."""
     instance_id = str(instance["instance_id"])
     image = instance_image(instance)
     ensure_image(args, image, run_dir)
@@ -72,17 +141,22 @@ def run_preflight(args, instance: dict, run_dir: Path, forwarded: dict[str, str]
     (run_dir / "preflight-docker.log").write_text(
         docker_stderr, encoding="utf-8", newline="\n"
     )
-    try:
-        lunate_exit = int((run_dir / "preflight-exit-code").read_text(encoding="utf-8").strip())
-    except (OSError, ValueError):
-        lunate_exit = client_code
+    probes = {
+        probe: {
+            "exitCode": read_exit_code(run_dir, probe, client_code),
+            "logPath": f"preflight-{probe}.log",
+            "outputPath": f"preflight-{probe}.out",
+        }
+        for probe in PROBES
+    }
     return {
         "instanceId": instance_id,
         "image": image,
         "startedAt": started,
         "finishedAt": utc_now(),
-        "exitCode": lunate_exit,
-        "logPath": "preflight.log",
+        "exitCode": probes["binding"]["exitCode"],
+        "logPath": probes["binding"]["logPath"],
         "container": name,
         "containerClientExit": client_code,
+        "probes": probes,
     }

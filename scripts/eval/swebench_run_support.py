@@ -28,8 +28,16 @@ PRESET_FIELDS = (
     "credentialPlacement",
 )
 COMMITTED_RUNS = Path("eval") / "swebench" / "runs"
-PREFLIGHT_PROMPT = "Reply with OK. Do not call tools."
+PREFLIGHT_PROMPT = "Reply with OK."
 PREFLIGHT_MAX_TIME = "1"
+TOOL_LIST_PROBE = "__semantic_search_preflight_probe__"
+SEARCH_PREFLIGHT_PROMPT = (
+    "Call the semantic_search tool exactly once now with query "
+    "'semantic search preflight' and max_results 3. Do not call any other tool. "
+    "After the tool returns, reply DONE."
+)
+SEARCH_PREFLIGHT_MAX_TIME = "120"
+SEARCH_PREFLIGHT_MAX_STEPS = "4"
 
 
 def evidence_path(run_dir: Path, work_root: Path) -> str:
@@ -255,7 +263,7 @@ def preset_entry_fields(preset: dict) -> dict:
 
 
 def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[str]:
-    """The plain-print probe command: no ``--json``, so the product's warning is not dropped."""
+    """The plain-print binding probe: no ``--json``, so the product's warning is not dropped."""
     return [
         *lunate,
         "--model",
@@ -266,6 +274,51 @@ def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[st
         "--max-time",
         PREFLIGHT_MAX_TIME,
         PREFLIGHT_PROMPT,
+    ]
+
+
+def semantic_search_tool_list_command(lunate: list[str], model: dict) -> list[str]:
+    """Compose the session and make the product list its tool names before any model call.
+
+    ``--tools`` with a deliberately unknown name makes the product refuse the filter and print the
+    composed names. ``semantic_search`` in that list is what the model would have been offered.
+    """
+    return [
+        *lunate,
+        "--model",
+        arm_chat_model(model),
+        "-p",
+        "--yolo",
+        "--no-session",
+        "--max-time",
+        PREFLIGHT_MAX_TIME,
+        "--tools",
+        TOOL_LIST_PROBE,
+        "--extra-tools",
+        "semantic_search",
+        PREFLIGHT_PROMPT,
+    ]
+
+
+def semantic_search_probe_command(lunate: list[str], model: dict) -> list[str]:
+    """The JSON probe that must make one real semantic_search call with the prepared home."""
+    return [
+        *lunate,
+        "--model",
+        arm_chat_model(model),
+        "-p",
+        "--json",
+        "--yolo",
+        "--no-session",
+        "--max-time",
+        SEARCH_PREFLIGHT_MAX_TIME,
+        "--max-steps",
+        SEARCH_PREFLIGHT_MAX_STEPS,
+        "--tools",
+        "read",
+        "--extra-tools",
+        "semantic_search",
+        SEARCH_PREFLIGHT_PROMPT,
     ]
 
 

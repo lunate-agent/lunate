@@ -18,6 +18,24 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 ADAPTER = REPOSITORY_ROOT / "scripts" / "eval" / "swebench.py"
 SECRET = "sk-test-super-secret-value-123456"
 
+DEFAULT_TOOL_LIST = (
+    "lunate: --tools names unknown tools: '__semantic_search_preflight_probe__'; "
+    "available: read, write, semantic_search\n"
+)
+DEFAULT_SEARCH = (
+    json.dumps(dict(type="tool_call_start", callId="p1", toolName="semantic_search"))
+    + "\n"
+    + json.dumps(
+        dict(
+            type="tool_call_result",
+            callId="p1",
+            output="query: semantic search preflight\n1. README.md:1-3  a hit",
+            isError=False,
+        )
+    )
+    + "\n"
+)
+
 FAKE_DOCKER = '''\
 #!{python}
 import json
@@ -64,12 +82,29 @@ mount.mkdir(parents=True, exist_ok=True)
     encoding="utf-8",
 )
 (mount / "lunate.log").write_text("diagnostic " + secret + "\\n", encoding="utf-8")
-(mount / "preflight.log").write_text(
+(mount / "preflight-binding.log").write_text(
     os.environ.get("FAKE_PREFLIGHT_LOG", "preflight composed the tool set\\n"),
     encoding="utf-8",
 )
-(mount / "preflight-exit-code").write_text(
+(mount / "preflight-binding.out").write_text("", encoding="utf-8")
+(mount / "preflight-binding-exit-code").write_text(
     os.environ.get("FAKE_PREFLIGHT_EXIT", "4"), encoding="utf-8"
+)
+(mount / "preflight-tools.log").write_text(
+    os.environ.get("FAKE_PREFLIGHT_TOOLS_LOG", ""), encoding="utf-8"
+)
+(mount / "preflight-tools.out").write_text("", encoding="utf-8")
+(mount / "preflight-tools-exit-code").write_text(
+    os.environ.get("FAKE_PREFLIGHT_TOOLS_EXIT", "2"), encoding="utf-8"
+)
+(mount / "preflight-search.log").write_text(
+    os.environ.get("FAKE_PREFLIGHT_SEARCH_LOG", ""), encoding="utf-8"
+)
+(mount / "preflight-search.out").write_text(
+    os.environ.get("FAKE_PREFLIGHT_SEARCH", ""), encoding="utf-8"
+)
+(mount / "preflight-search-exit-code").write_text(
+    os.environ.get("FAKE_PREFLIGHT_SEARCH_EXIT", "0"), encoding="utf-8"
 )
 (mount / "exit-code").write_text(os.environ.get("FAKE_EXIT", "0"), encoding="utf-8")
 (mount / "patch.diff").write_text(
@@ -197,6 +232,8 @@ class AdapterTestCase(unittest.TestCase):
         environment["FAKE_DOCKER_ARGS"] = str(self.docker_args)
         environment["FAKE_SECRET"] = SECRET
         environment["FAKE_API_KEY"] = SECRET
+        environment.setdefault("FAKE_PREFLIGHT_TOOLS_LOG", DEFAULT_TOOL_LIST)
+        environment.setdefault("FAKE_PREFLIGHT_SEARCH", DEFAULT_SEARCH)
         python_path = str(self.fake_root) if with_harness else str(self.tmp / "empty-python")
         environment["PYTHONPATH"] = python_path
         environment.update(extra)

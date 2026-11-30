@@ -35,8 +35,14 @@ from swebench_run_support import (  # noqa: E402
     embeddings_model_id,
     semantic_search_home_files,
     semantic_search_preflight_command,
-    semantic_search_warning,
+    semantic_search_probe_command,
+    semantic_search_tool_list_command,
     trajectory_totals,
+)
+from swebench_support import (  # noqa: E402
+    semantic_search_probe_failure,
+    semantic_search_tool_list_failure,
+    semantic_search_warning,
 )
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -44,6 +50,7 @@ DOC_SEARCH_DIR = REPOSITORY / "eval" / "doc-search"
 DEFAULT_LUNATE = REPOSITORY / "src" / "Lunate.Coding" / "bin" / "Release" / "net11.0" / "lunate.dll"
 ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
 PREFLIGHT_TIMEOUT_SECONDS = 120
+SEARCH_PREFLIGHT_TIMEOUT_SECONDS = 180
 
 
 class PreflightError(RuntimeError):
@@ -277,14 +284,10 @@ def relative(path: Path) -> str:
         return str(path)
 
 
-def preflight_arm(model: dict, environ: dict, lunate: list[str]) -> None:
-    """Compose the arm's session once, before any question, in the plain print path.
-
-    The JSON print path drops the product's not-offered warning (#1080), so the probe uses plain
-    ``-p``. A short wall-clock limit stops the probe after composition; the warning is already on
-    stderr when the tool could not be offered.
-    """
-    command = semantic_search_preflight_command(lunate, model)
+def run_preflight_command(
+    command: list[str], environ: dict, timeout: int
+) -> tuple[str, str, int | None]:
+    """Run one preflight process, keeping partial output when its own wall clock stops it."""
     try:
         completed = subprocess.run(
             command,
@@ -292,16 +295,37 @@ def preflight_arm(model: dict, environ: dict, lunate: list[str]) -> None:
             env=environ,
             capture_output=True,
             text=True,
-            timeout=PREFLIGHT_TIMEOUT_SECONDS,
+            timeout=timeout,
             check=False,
         )
-        stderr_text = completed.stderr
-        exit_code = completed.returncode
+        return completed.stdout, completed.stderr, completed.returncode
     except subprocess.TimeoutExpired as expired:
+        stdout = expired.stdout or ""
         stderr_text = expired.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
         if isinstance(stderr_text, bytes):
             stderr_text = stderr_text.decode("utf-8", errors="replace")
-        exit_code = None
+        return stdout, stderr_text, None
+
+
+def preflight_arm(
+    model: dict, environ: dict, lunate: list[str], preflight_dir: Path
+) -> None:
+    """Prove the binding, the composed tool list and one real search before any question.
+
+    The binding probe uses the plain print path because the JSON projection drops the product's
+    not-offered warning (#1080). The tool-list probe composes the same session and makes the
+    product print the composed names before any model call. The search probe uses the JSON path so
+    the harness can see the tool's result and pass its own error or empty result to the operator.
+    """
+    preflight_dir.mkdir(parents=True, exist_ok=True)
+
+    stdout, stderr_text, exit_code = run_preflight_command(
+        semantic_search_preflight_command(lunate, model), environ, PREFLIGHT_TIMEOUT_SECONDS
+    )
+    write_text_lf(preflight_dir / "binding.out", stdout)
+    write_text_lf(preflight_dir / "binding.log", stderr_text)
     warning = semantic_search_warning(stderr_text)
     if warning:
         raise PreflightError(
@@ -316,6 +340,36 @@ def preflight_arm(model: dict, environ: dict, lunate: list[str]) -> None:
             f"tool set: {reason}"
         )
 
+    stdout, stderr_text, _ = run_preflight_command(
+        semantic_search_tool_list_command(lunate, model), environ, PREFLIGHT_TIMEOUT_SECONDS
+    )
+    write_text_lf(preflight_dir / "tool-list.out", stdout)
+    write_text_lf(preflight_dir / "tool-list.log", stderr_text)
+    failure = semantic_search_tool_list_failure(stderr_text)
+    if failure:
+        raise PreflightError(
+            f"arm '{arm_id(model)}' semantic_search preflight failed: {failure}"
+        )
+
+    stdout, stderr_text, exit_code = run_preflight_command(
+        semantic_search_probe_command(lunate, model), environ, SEARCH_PREFLIGHT_TIMEOUT_SECONDS
+    )
+    write_text_lf(preflight_dir / "search.jsonl", stdout)
+    write_text_lf(preflight_dir / "search.log", stderr_text)
+    warning = semantic_search_warning(stderr_text)
+    if warning:
+        raise PreflightError(
+            f"arm '{arm_id(model)}' ran with semantic_search on, but the tool was not offered: "
+            f"{warning}"
+        )
+    failure = semantic_search_probe_failure(stdout)
+    if failure:
+        if exit_code not in (0, 3, 4):
+            failure += f" (probe exit {exit_code})"
+        raise PreflightError(
+            f"arm '{arm_id(model)}' semantic_search preflight failed: {failure}"
+        )
+
 
 def prepare_on_arm(
     model: dict, run_dir: Path, environ: dict, lunate: list[str]
@@ -327,7 +381,7 @@ def prepare_on_arm(
     for name, contents in semantic_search_home_files(model).items():
         write_text_lf(home / name, json.dumps(contents, indent=2) + "\n")
     arm_env["LUNATE_HOME"] = str(home)
-    preflight_arm(model, arm_env, lunate)
+    preflight_arm(model, arm_env, lunate, run_dir / "preflight" / arm_id(model))
 
 
 def run_arm(

@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -53,6 +54,77 @@ def semantic_search_warning(text: str) -> str | None:
         if SEMANTIC_SEARCH_WARNING in line:
             return line.strip()
     return None
+
+
+def semantic_search_available_tools(text: str) -> list[str] | None:
+    """The composed tool names after the product refuses an unknown ``--tools`` name."""
+    marker = "available: "
+    for line in text.splitlines():
+        if "--tools names unknown tools:" in line and marker in line:
+            listed = line.split(marker, 1)[1].strip()
+            return [name.strip() for name in listed.split(",") if name.strip()]
+    return None
+
+
+def semantic_search_tool_list_failure(text: str) -> str | None:
+    """Why the first session's composed tool list cannot serve the on arm, or None."""
+    warning = semantic_search_warning(text)
+    if warning:
+        return warning
+    tools = semantic_search_available_tools(text)
+    if tools is None:
+        return "the preflight session did not report its composed tool list"
+    if "semantic_search" not in tools:
+        return "semantic_search is not in the first session's tool list: " + ", ".join(tools)
+    return None
+
+
+def semantic_search_hit_count(output: str) -> int:
+    """The rendered ``path:start-end`` hits in one semantic_search result."""
+    return sum(
+        1 for line in output.splitlines() if re.match(r"^\d+\. .+:\d+-\d+", line)
+    )
+
+
+def semantic_search_probe_failure(trajectory: str) -> str | None:
+    """Why the JSON probe did not prove one real search with a hit, or None when it did.
+
+    A probe with no ``semantic_search`` call fails: the tool list alone does not prove that the
+    tool can answer. The first call that returns at least one hit passes. An error or an empty
+    result is reported with the tool's own output, so an HTTP 400 or #1081's chunk failure reaches
+    the operator verbatim instead of costing the sample.
+    """
+    calls: dict[str, dict] = {}
+    results: list[dict] = []
+    for line in trajectory.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        kind = event.get("type")
+        if kind == "tool_call_start" and event.get("toolName") == "semantic_search":
+            calls[str(event.get("callId"))] = event
+        elif kind == "tool_call_result" and str(event.get("callId")) in calls:
+            results.append(event)
+    if not calls:
+        return (
+            "the preflight session did not call semantic_search, so a real search was not "
+            "demonstrated"
+        )
+    if not results:
+        return "the preflight session's semantic_search call produced no tool result"
+    failures: list[str] = []
+    for result in results:
+        output = str(result.get("output") or "").strip()
+        if result.get("isError") is True:
+            failures.append(output or "semantic_search returned an error with no output")
+            continue
+        if semantic_search_hit_count(output) > 0:
+            return None
+        failures.append(output or "semantic_search returned an empty result set")
+    return failures[0]
 
 
 def run_command(command: list[str], **kwargs) -> subprocess.CompletedProcess:
