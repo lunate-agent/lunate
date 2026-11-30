@@ -435,11 +435,13 @@ internal sealed partial class InteractiveSession : IDisposable
             }
             catch (Exception exception)
             {
-                // An unknown --tools name or an unknown --model is a usage error (design D1),
+                // An unknown --tools name, an unknown --model or an optional tool the user
+                // named explicitly and the run cannot offer is a usage error (design D1),
                 // exactly as in print mode; every other composition failure is a run error.
                 ExitCode = exception switch
                 {
                     ToolFilterException => 2,
+                    OptionalToolUnavailableException => 2,
                     UnknownModelException when _options.Launch.Model is not null => 2,
                     _ => 1,
                 };

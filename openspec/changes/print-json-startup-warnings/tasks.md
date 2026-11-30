@@ -18,15 +18,15 @@
 - [x] 2.2 Print mode: catch the exception around harness creation, notify at `Warning` level (so it
       also joins the stream with `--json`) and return exit code 2.
 - [x] 2.3 Interactive session: resolve the embeddings binding once, notify the refusal at `Error`
-      level, and keep the session usable without the tool (as the warning path did), so the
-      workspace-tool factory does not repeat it.
+      level and let it end composition (exit 2), so the workspace-tool factory does not repeat it and
+      no run starts without the tool.
 - [x] 2.4 ACP: let the same exception fail `session/new` with its message.
 - [x] 2.5 Update the unit tests that asserted the warning (`EmbeddingsUsageTests`,
       `OptionalToolRegistrationTests`) to the refusal.
 - [x] 2.6 Test: a JSON run with an un-bindable `tools.extra` entry exits non-zero, writes the
       `warning` line and the stderr line, and makes no model request.
 - [x] 2.7 Test: an interactive session with the same settings shows an error notice naming
-      `usages.embeddings`, and the session keeps working.
+      `usages.embeddings`, refuses the startup (no composition, exit 2) and makes no model request.
 - [x] 2.8 Test: the healthy path — a resolvable `usages.embeddings` — offers the tool and prints no
       warning in either mode.
 
@@ -38,4 +38,6 @@
 - [x] 3.2 Write the changelog fragment `changes/<pr>.md`.
 - [x] 3.3 `dotnet csharpier format .`, the fast gate on the touched projects, then
       `openspec validate --all --strict`.
-- [x] 3.4 Sync the delta specs and archive the change as the last commit.
+- [x] 3.4 Record the #1084 overlap in the design (its semantic-search delta carries the superseded
+      notice-only sentence; this change's refusal wins and the pull request that merges second
+      re-archives on top of it) and sync the delta specs and archive the change as the last commit.

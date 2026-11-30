@@ -16,10 +16,10 @@ stderr for the person and in the stream for the machine.
 - A tool named explicitly in `tools.extra` (or `LUNATE_EXTRA_TOOLS` / `--extra-tools`) that cannot be
   offered — `semantic_search` without a bindable `usages.embeddings` profile — **fails startup**
   instead of the run continuing without it: print mode exits 2 with the embeddings-profile message on
-  stderr (and, with `--json`, in the stream), and the interactive session shows the same message as
-  an error notice instead of a warning.
+  stderr (and, with `--json`, in the stream), and the interactive session presents the same message
+  as an error notice and refuses the startup rather than composing without the tool.
 - Tests cover the healthy path (no warning, tool offered), the JSON failed-startup path (non-zero
-  exit, `warning` line **and** stderr line) and the interactive error notice.
+  exit, `warning` line **and** stderr line) and the interactive refusal (error notice, no run).
 - `docs/json-events.md`, `docs/print.md`, `docs/settings.md`, `docs/cli.md` and `docs/dev/guide.md`
   describe the `warning` line and the failed-startup rule.
 

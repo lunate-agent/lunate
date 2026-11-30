@@ -151,9 +151,9 @@ internal sealed partial class InteractiveSession
     /// <summary>
     /// The embeddings binding the optional semantic search tool carries. The tool factory asks for
     /// it only when the tool name is enabled, so a run that does not use the tool resolves no
-    /// embeddings profile. The name was an explicit request: a resolution failure is reported once
-    /// as an error notice — the profile is a settings problem the user can fix — and the session
-    /// keeps running without the tool rather than tearing the transcript down at composition.
+    /// embeddings profile. The name was an explicit request: a resolution failure is the startup's
+    /// refusal — reported once as an error notice and raised so composition ends without a run —
+    /// rather than a session that keeps going with the tool silently missing.
     /// </summary>
     private EmbeddingsBinding? ResolveEmbeddingsBinding()
     {
@@ -178,9 +178,10 @@ internal sealed partial class InteractiveSession
         catch (OptionalToolUnavailableException exception)
         {
             // The message names the reason and both fixes; one notice covers the session's base
-            // and workspace tool compositions, which both ask this seam.
+            // and workspace tool compositions, which both ask this seam. Composition's failure
+            // path then commits it to scrollback and sets the usage-error exit code.
             Notify(exception.Message, NoticeLevel.Error);
-            _embeddingsBinding = null;
+            throw;
         }
 
         return _embeddingsBinding;

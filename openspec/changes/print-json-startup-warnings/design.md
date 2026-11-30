@@ -82,10 +82,12 @@ Non-goals:
 4. **Each frontend presents the refusal the way its users can act on it.** Print mode catches it
    around harness creation, notifies, and exits 2 — the same class as the other launch refusals
    (unknown `--tools` name, setup refusal, unpriced cost limit), all before any model request. The
-   interactive session catches it inside its embeddings seam, notifies at `Error` level once, and
-   keeps the session usable without the tool (settings changes need a restart anyway). ACP lets it
-   fail `session/new`, because an editor session that silently lacks the configured tool would
-   repeat the bug this card fixes.
+   interactive session raises the same error notice from its embeddings seam and lets composition
+   fail, so the session never composes and exits 2: an explicit request that cannot be honoured
+   ends the startup in every frontend, and no run starts with a silently reduced tool set. Rejected:
+   keeping the session running after the notice — that is the very "dropped from the tool set
+   silently" behaviour the requirement forbids, and it would make the frontends disagree about the
+   same configuration. ACP lets the exception fail `session/new`, for the same reason.
 
 5. **No session-format or wire change.** The failure happens before a harness exists, so nothing is
    recorded in the session and no golden fixture moves.
@@ -97,11 +99,38 @@ Non-goals:
   `run_started`.
 - [A configuration that worked by accident now exits non-zero] → intended by the card; the message
   names both fixes, and the changelog fragment calls it out as breaking.
-- [The interactive session keeps running without the tool after the error notice] → the user is
-  told; the alternative (tearing the session down from composition) loses a transcript the user may
-  want to keep. Recorded as an intent decision in the pull request.
+- [The interactive session keeps running without the tool after the error notice] → no longer a
+  trade-off: the session refuses the startup with the same message and exit code as print mode. The
+  earlier draft kept it running to preserve the transcript, which the semantic-search requirement
+  forbids (the run must not continue without the tool); the cost is that a user with this settings
+  error loses the session they would have started, and the message names both fixes.
 - [ACP session/new now fails for such a configuration] → the same rule, and the editor gets the
   message instead of a silently reduced tool set.
+
+## Coordination with #1084 (semantic-search embedding input limit)
+
+Open pull request #1084 archives its own delta for the same `semantic-search` capability, and that
+delta carries the old sentence this change replaces: an unresolved `usages.embeddings` "SHALL NOT be
+registered … the host SHALL print one single-line notice naming the setting". The two deltas modify
+the same requirement, so they cannot both be true and a plain merge must not pick the notice-only
+text back up.
+
+Reconciliation, recorded here because an archived change is a record of what was decided:
+
+- **This change supersedes the notice-only sentence.** The refusal is the behaviour of every
+  frontend, so #1084's delta must carry this requirement's refusal text, not its own notice-only
+  wording, when it is merged. Its own addition (splitting on the embedding input limit and reporting
+  skipped chunks) is orthogonal and unaffected: both texts can coexist in one requirement.
+- **The merge makes the reconciliation visible.** Both branches replace the same requirement
+  sentence, so a plain `git merge` conflicts on `openspec/specs/semantic-search/spec.md` instead of
+  picking the notice-only text back up. Per this repository's rule the resolver reverts the archive
+  commit of the pull request that merges second, merges `origin/main`, re-runs
+  `openspec archive <change> --yes` on top of the refusal wording, and re-archives as the last
+  commit — never hand-edits the spec. #1084's worker must update its archived delta before that
+  archive, or its `openspec archive` run would restore the superseded sentence.
+- **The spec delta pins each frontend**, so the resolution has one reading: print mode exits
+  non-zero, the interactive session shows the error notice and does not compose, and ACP fails
+  `session/new`.
 
 ## Migration Plan
 
@@ -112,4 +141,6 @@ the name restores it. The benchmark arm's prepared home is the intended first be
 ## Open Questions
 
 None that need a maintainer: the change deliberately stays out of the contract union, so no ADR-level
-decision (loop, tool contract, protocol, dependency) is reopened.
+decision (loop, tool contract, protocol, dependency) is reopened. The #1084 overlap is a merge-order
+reconciliation, not a decision: the rule above says which text wins and how the second archive is
+redone.

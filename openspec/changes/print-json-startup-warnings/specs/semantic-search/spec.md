@@ -14,7 +14,9 @@ SHALL fail the startup instead of being dropped from the tool set silently: the 
 request, so the run SHALL NOT continue without the tool, SHALL make no model request, and the
 failure's one message SHALL name the setting (`usages.embeddings`) and the reason the profile could
 not bind. The tool SHALL NOT be registered in that case, so the model is never told about a tool
-that cannot run.
+that cannot run. The refusal SHALL be every frontend's outcome rather than one frontend continuing
+with a reduced tool set: print mode exits 2, the interactive session presents the message as an
+error notice without composing a session, and ACP fails `session/new`.
 It SHALL be read-only, SHALL require no approval, and SHALL follow the optional tools' name
 validation (a core name is refused with the accepted values).
 
@@ -48,6 +50,12 @@ next step, never an unhandled exception.
 - **GIVEN** `tools.extra` set to `["semantic_search"]` and no `usages.embeddings`
 - **WHEN** the run starts
 - **THEN** the startup fails with one message naming `usages.embeddings`, so `semantic_search` is never offered to the model and no model request is made
+
+#### Scenario: The interactive session refuses the same startup
+
+- **GIVEN** `tools.extra` set to `["semantic_search"]` and no `usages.embeddings`
+- **WHEN** the interactive session starts
+- **THEN** it shows one error notice naming `usages.embeddings`, does not compose, makes no model request, and exits with the usage-error code
 
 #### Scenario: A search returns ranked path and line hits
 

@@ -8,8 +8,8 @@ namespace Lunate.Coding.Tests;
 /// A tool the user named explicitly is a request: <c>tools.extra</c> naming
 /// <c>semantic_search</c> without a bindable <c>usages.embeddings</c> profile fails the startup with
 /// the reason — non-zero exit and a stderr line in print mode, a <c>warning</c> line too under
-/// <c>--json</c>, and an error notice in the interactive session — instead of running with the tool
-/// silently dropped. The healthy path still offers the tool and warns about nothing.
+/// <c>--json</c>, and an error notice that ends the interactive startup — instead of running with
+/// the tool silently dropped. The healthy path still offers the tool and warns about nothing.
 /// </summary>
 public sealed class OptionalToolStartupTests
 {
@@ -74,27 +74,29 @@ public sealed class OptionalToolStartupTests
     }
 
     [Fact]
-    public async Task An_interactive_session_shows_the_refusal_as_an_error_notice_and_keeps_running()
+    public async Task An_interactive_session_refuses_the_startup_with_an_error_notice()
     {
         using var host = new InteractiveSessionHost(settingsJson: UnboundSettings);
-        host.Client.Enqueue(Scripts.Text("still here"), Scripts.Stop());
-        Task run = host.RunAsync();
+        host.Client.Enqueue(Scripts.Text("unused"), Scripts.Stop());
+        host.Console.Complete();
 
-        await host.WaitUntilAsync(() => host.Session.IsComposed);
+        await host.RunAsync();
+
+        // The explicit request cannot be honoured, so the session never composes and no prompt
+        // reaches a model: the same refusal print mode makes, presented as an error notice.
+        Assert.False(host.Session.IsComposed);
+        Assert.Equal(2, host.Session.ExitCode);
+        Assert.Empty(host.Client.RequestOptions);
         UserNotice refusal = Assert.Single(host.UserNotices, notice =>
             notice.Message.Contains("usages.embeddings", StringComparison.Ordinal)
         );
         Assert.Equal(NoticeLevel.Error, refusal.Level);
-
-        await host.SendLineAsync("hello");
-        await host.WaitForScrollbackAsync("still here");
-        Assert.Single(host.Client.RequestOptions);
-        Assert.DoesNotContain(host.Client.RequestOptions[0]!.Tools ?? [], tool =>
-            tool.Name == OptionalTools.SemanticSearch
+        Assert.Contains("usages.embeddings", host.Diagnostics, StringComparison.Ordinal);
+        Assert.Contains(
+            "lunate: semantic_search is enabled",
+            host.Scrollback.Output,
+            StringComparison.Ordinal
         );
-
-        host.Console.Complete();
-        await run;
     }
 
     [Fact]

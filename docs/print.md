@@ -38,8 +38,9 @@ same reason — the session picker cannot be drawn — so name the session with 
 A tool named explicitly in `tools.extra` (or `LUNATE_EXTRA_TOOLS` / `--extra-tools`) that cannot be
 offered fails the startup rather than a run that silently lacks it: `semantic_search` without a
 bindable `usages.embeddings` profile exits 2 with the profile's message on stderr (and, with
-`--json`, in the stream), before any model request. The interactive session shows the same message as
-an error notice and keeps running.
+`--json`, in the stream), before any model request. The interactive session refuses the same startup:
+it shows the message as an error notice, composes no session and exits 2 instead of running without
+the tool.
 
 A run can also be named before it starts: `--session-id <id>` creates `<id>.jsonl` in the working
 directory's session directory when that file does not exist and continues it when it does. The id is
