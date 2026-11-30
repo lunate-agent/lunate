@@ -165,8 +165,12 @@ record() {
     # with one, so a fixture under it carries `.../T//lunate-...` while bash sets PWD to
     # `.../T/lunate-...`. A literal prefix comparison then stripped nothing and every project was
     # recorded as an absolute path, which is why this self-test failed on the macOS runner alone
-    # (#1058). Compare the two with their slash runs collapsed.
+    # (#1058). A Windows runner writes the module path with backslashes while its PWD uses forward
+    # ones, so the same comparison stripped nothing and `sub(/\/bin\/.*/)` matched nothing either:
+    # every project was recorded as the absolute dll path, doubled (#1064). Both paths are folded
+    # to forward slashes here; compare the two with their slash runs collapsed.
     function squeeze(path) {
+      gsub(/\\/, "/", path)
       while (sub(/\/\//, "/", path)) { }
       return path
     }
@@ -214,6 +218,43 @@ record() {
   printf 'shard-weights: wrote %s (%s projects, %s pass)\n' "$file" "$count" "$pass"
 }
 
+# The test projects lunate.slnx declares, in the solution's spelling.
+weights_test_projects() {
+  sed -n 's:.*<Project Path="\([^"]*\.Tests\.csproj\)" />.*:\1:p' "${SCRIPT_DIR}/../lunate.slnx" |
+    tr '\\' '/' | LC_ALL=C sort
+}
+
+# The project row a record names, as lunate.slnx spells it. `record` writes the project relative to
+# the checkout, but a Windows leg that ran the recorder before the path handling was normalized wrote
+# the module's absolute path twice (`<...>\X.dll/<...>\X.dll.csproj`), which no table row can name and
+# which the stale-row check would fail. The solution's own project list is what turns a recorded path
+# into a row: a fold must not invent one from a single runner's filesystem, and a record naming no
+# project is left as written so the gate reports it (#1064).
+weights_project_key() {
+  local key="$1" project dll
+  key="${key//\\//}"
+  case "$key" in
+    *.dll.csproj)
+      dll="${key%/*}"
+      case "$dll" in
+        */bin/*)
+          key="${dll%%/bin/*}"
+          key="${key}/${key##*/}.csproj"
+          ;;
+      esac
+      ;;
+  esac
+  while IFS= read -r project; do
+    case "$key" in
+      "$project" | *"/$project")
+        printf '%s\n' "$project"
+        return 0
+        ;;
+    esac
+  done < <(weights_test_projects)
+  printf '%s\n' "$key"
+}
+
 weights() {
   local from="" table="$TABLE" out="" primary=""
   while [ $# -gt 0 ]; do
@@ -255,7 +296,11 @@ weights() {
   # because one row scope holding two lanes' numbers is exactly the bug this fold removes (#1064).
   local recorded="" recorded_lanes="" lane="" lane_count=0 lane_name
   if compgen -G "${from}/*-projects.jsonl" >/dev/null; then
-    recorded="$(cat "${from}"/*-projects.jsonl | sed -n 's/.*"project":"\([^"]*\)","seconds":\([0-9][0-9]*\).*/\1\t\2/p')"
+    recorded="$(cat "${from}"/*-projects.jsonl |
+      sed -n 's/.*"project":"\([^"]*\)","seconds":\([0-9][0-9]*\).*/\1\t\2/p' |
+      while IFS="$TAB" read -r key value; do
+        printf '%s\t%s\n' "$(weights_project_key "$key")" "$value"
+      done)"
     recorded_lanes="$(cat "${from}"/*-projects.jsonl |
       sed -n 's/.*"rid":"\([^"]*\)".*/\1/p' | LC_ALL=C sort -u)"
   fi
@@ -403,6 +448,25 @@ LOG
     failures=$((failures + 1))
   fi
 
+  # A Windows runner writes the module path with backslashes while the shell's PWD uses forward ones,
+  # so the root comparison stripped nothing and the `/bin/` cut matched nothing: every project was
+  # recorded as the doubled absolute dll path, which is not a project a table row can name. The
+  # recorder folds both to forward slashes and records the checkout-relative project (#1064).
+  local win_log="${dir}/win.log" win_module
+  win_module="${work}/tests/Lunate.Ai.Tests/bin/Release/net11.0/Lunate.Ai.Tests.dll"
+  printf '%s (net11.0|win-x64) passed [+9/x0/?0] (1s 500ms)\n' \
+    "$(printf '%s' "$win_module" | tr '/' '\\')" >"$win_log"
+  if ! (cd "$work" && bash "$SELF" record --rid win-x64 --shard 1 --shard-count 4 --pass default \
+    --out-dir "${dir}/out-win" <"$win_log" >/dev/null 2>&1); then
+    printf 'self-test: FAIL: a Windows-style module path was rejected\n' >&2
+    failures=$((failures + 1))
+  elif ! grep -Fq '"project":"tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj","seconds":2' \
+    "${dir}/out-win/verify-win-x64-1-of-4-default-projects.jsonl" 2>/dev/null; then
+    printf 'self-test: FAIL: a Windows-style module path was not recorded as its project: %s\n' \
+      "$(cat "${dir}/out-win/verify-win-x64-1-of-4-default-projects.jsonl" 2>/dev/null)" >&2
+    failures=$((failures + 1))
+  fi
+
   # The same shard, its other culture pass: a shard runs both, so each pass gets its own record. The
   # de-AT record must not replace the default one, or the fold can never see the slower pass.
   printf '%s\n' \
@@ -528,6 +592,26 @@ LOG
   if grep -q "^#primary@linux-x64${TAB}120$" "$out" &&
     [ "$(grep -c "^#primary${TAB}" "$out")" -ne 1 ]; then
     printf 'self-test: FAIL: the fold wrote more than one lane-agnostic #primary row\n' >&2
+    failures=$((failures + 1))
+  fi
+
+  # A record from a Windows leg that ran the recorder before the module path was normalized names the
+  # absolute dll path twice. The fold reads that shape back to the project lunate.slnx has: writing it
+  # as written would put an absolute path in the table, which the stale-row check fails (#1064).
+  mkdir -p "${dir}/win-records"
+  printf '%s\n' \
+    '{"rid":"win-x64","shard":1,"shard_count":4,"pass":"default","project":"D:\a\lunate\lunate\tests\Lunate.Ai.Tests\bin\Release\net11.0\Lunate.Ai.Tests.dll/D:\a\lunate\lunate\tests\Lunate.Ai.Tests\bin\Release\net11.0\Lunate.Ai.Tests.dll.csproj","seconds":7}' \
+    >"${dir}/win-records/verify-win-x64-1-of-4-default-projects.jsonl"
+  if ! bash "$SELF" weights --from "${dir}/win-records" --table "${dir}/old-table.tsv" \
+    --out "${dir}/win-weights.tsv" >/dev/null 2>&1; then
+    printf 'self-test: FAIL: the fold rejected a Windows record\n' >&2
+    failures=$((failures + 1))
+  elif ! grep -q "^tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj@win-x64${TAB}7$" "${dir}/win-weights.tsv"; then
+    printf 'self-test: FAIL: a Windows record was not folded onto the solution project: %s\n' \
+      "$(grep '@win-x64' "${dir}/win-weights.tsv" 2>/dev/null || true)" >&2
+    failures=$((failures + 1))
+  elif grep -q '^[A-Za-z]:' "${dir}/win-weights.tsv"; then
+    printf 'self-test: FAIL: the fold wrote a runner absolute path as a weight row\n' >&2
     failures=$((failures + 1))
   fi
 

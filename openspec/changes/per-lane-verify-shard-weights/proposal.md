@@ -7,8 +7,8 @@ The cause is the table's provenance: `scripts/verify-shard-weights.tsv` holds on
 on the macOS reference machine, and every lane partitions from it. The Windows leg's own record says
 why that cannot land — shard 1's `verify-timing-win-x64-1-of-4` artifact carries `primary: 575 s` of
 its 796 s, so the non-test pre-load is 5× the table's 110 s, and the table's heaviest project
-(`Lunate.Extensibility.Testing.Tests`, 480 s a pass on macOS) costs the Windows lane 227 s for both
-passes, which is why shard 2 is 227 s while shard 3 carries 676 s.
+(`Lunate.Extensibility.Testing.Tests`, 480 s a pass on macOS) is 47 s in the Windows record, yet the
+macOS-weighted partition gives it a shard of its own at 227 s of wall time while shard 3 carries 676 s.
 
 A single shared table cannot express that, and raising the shared numbers is not available either:
 the macOS record is right for macOS, and the card requires the Ubuntu and macOS assignments to stay
@@ -24,9 +24,16 @@ as they are.
   from the `verify-timing-win-x64-1-of-4` artifact of run `46242361928` (796 s wall − 221 s of tests).
   The Windows partition then stops planning shard 1's publish, budgets and roundtrips as 110 s and
   stops handing it ~221 s of test work, which is what puts it over the third.
+- Fold that same run's per-project records into `<project>@win-x64` rows, so the Windows partition
+  plans its projects from the Windows times instead of the macOS reference ones — the 227 s shard of
+  `Lunate.Extensibility.Testing.Tests` is the visible cost of the mismatch (480 s on the reference
+  rows, 47 s in the Windows record). The fold maps the doubled absolute dll path those records carry
+  (the Windows recorder compared a backslash module path to a forward-slash root) back to the
+  `lunate.slnx` project, and `record` writes the relative project on every platform from now on.
 - Teach `scripts/shard-weights.sh weights --from` to fold a run's records into its **own lane's** rows
   (`<project>@<rid>`, `#primary@<rid>`), so a Windows run's per-project records replace the macOS proxy
-  for the Windows lane alone and cannot move the Ubuntu or macOS partition.
+  for the Windows lane alone and cannot move the Ubuntu or macOS partition. A recorded module path is
+  written as the `lunate.slnx` project it names, whichever path shape the recording runner wrote.
 - Teach `scripts/gate-tests.sh` to check the partition **per lane**: completeness, non-overlap,
   determinism, the `#primary` row, the longest-processing-time bound and the third are checked for
   every lane the table names plus the lane-agnostic scope, so a misbalanced Windows partition fails
@@ -52,5 +59,5 @@ None.
 `scripts/gate-tests.sh`, the verify matrix's comment in `.github/workflows/ci.yml`, and the
 descriptions of the table in `CONTRIBUTING.md` and `docs/dev/guide.md`. No product code, no public
 API, no session format, no dependency, no new package. The Ubuntu and macOS partitions are unchanged
-by construction (they keep the rows they use today), and the Windows lane's per-project rows stay the
-recorded reference rows until a Windows run's own records are folded in with the command above.
+by construction (they keep the rows they use today); the Windows lane's project rows are its own
+recorded times, folded from run `46242361928`'s `verify-timing-win-x64-*` artifacts.

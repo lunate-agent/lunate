@@ -84,7 +84,11 @@ the step summary, and the partition SHALL fall back to the last known weights in
 the weights instead of anyone estimating them. The fold SHALL write each recorded value into the scope
 of the lane the records name -- `<project>@<rid>` and `#primary@<rid>` -- so refreshing one lane's
 weights never moves another lane's partition, and it SHALL refuse a directory whose records name more
-than one lane rather than merging two lanes into one row scope.
+than one lane rather than merging two lanes into one row scope. A record SHALL name its project as
+`lunate.slnx` spells it, relative to the checkout, whichever path shape the recording runner wrote: the
+recorder SHALL fold a Windows module path's backslashes to the form the root comparison reads, and the
+fold SHALL map a recorded module path back to the project the solution declares, so a folded row is
+never a runner's absolute dll path.
 
 #### Scenario: A heavy suite is split into projects instead of one shard carrying it whole
 
@@ -187,6 +191,18 @@ than one lane rather than merging two lanes into one row scope.
 - **GIVEN** a gate run whose per-project recorder fails on a culture pass
 - **WHEN** the pass finishes
 - **THEN** the warning is visible in the job log and in the step summary, the gate stays green, and the partition still plans from the last known weights in `scripts/verify-shard-weights.tsv`
+
+#### Scenario: A Windows runner records the project, not the dll path
+
+- **GIVEN** a module summary whose path uses backslashes, as a Windows runner writes it
+- **WHEN** `scripts/shard-weights.sh record` records it
+- **THEN** the record names `tests/<Name>/<Name>.csproj`, the project relative to the checkout, not the module's absolute dll path
+
+#### Scenario: A recorded module path folds onto the project lunate.slnx has
+
+- **GIVEN** a per-project record whose project is a Windows module path, `D:\a\...\X.Tests.dll/D:\a\...\X.Tests.dll.csproj`, the shape a recorder wrote before the path handling was normalized
+- **WHEN** `scripts/shard-weights.sh weights --from` folds it
+- **THEN** the row it writes is `tests/X.Tests/X.Tests.csproj@win-x64` with the recorded seconds, and no row is a runner's absolute path
 
 #### Scenario: A shard's two culture passes are both kept
 
