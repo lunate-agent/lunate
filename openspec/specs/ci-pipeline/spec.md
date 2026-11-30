@@ -866,6 +866,12 @@ or names failing tests that disagree SHALL carry neither area label instead of a
 SHALL pass an area label only when the repository's label set has it, and SHALL file the card unlabelled
 when it does not.
 
+A card's body SHALL name the failing job and the run link and, when the run's jobs document and the job's
+log give them, the step that failed and the failing tests. Its acceptance prose SHALL name only what the
+card's worker can carry out, and an instruction that only a person can carry out — rerunning the run and
+commenting what was seen instead of opening a second card — SHALL be written under its own
+`## Maintainer steps` heading after that prose, never inside it, because a sandboxed worker can neither
+rerun a run nor comment on one, and a card that asks it to is a card that parks on a person.
 #### Scenario: A red push run files a card naming the job
 
 - **GIVEN** a `push` run on `main` in which `verify (macos-latest, 1/2)` failed
@@ -985,6 +991,12 @@ when it does not.
 - **GIVEN** a run in which every job succeeded
 - **WHEN** the reporter runs, on a push or the nightly
 - **THEN** it creates and comments on no issue
+
+#### Scenario: A card's person-only instruction is a maintainer step
+
+- **GIVEN** any red job the reporter files a card for
+- **WHEN** it writes the card body
+- **THEN** the triage paragraph names the job, the run link and the failing step, and the instruction to rerun the run and comment what was seen is under a `## Maintainer steps` heading after it, not in the prose above it
 
 ### Requirement: Fixture restores resolve the SDK's targeting packs offline
 

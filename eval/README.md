@@ -184,6 +184,37 @@ events, so the on arm's embedding tokens are charged at the embeddings model's o
 record makes the instance unpriced. The comparison itself needs Docker with the official images and
 live provider credentials.
 
+The baseline arm is the one arm an external tool drives: mini-swe-agent runs each instance in a
+container by shelling out to the `docker` CLI itself (`DockerEnvironmentConfig.executable`, default
+`docker`, overridden by `MSWEA_DOCKER_EXECUTABLE`). The runner's `--docker` value only reaches its own
+`docker pull`/`rmi` calls, so the orchestrator passes it to the arm as `MSWEA_DOCKER_EXECUTABLE` too —
+a host whose engine is podman runs the arm with `--docker podman` and no shim. A mini-swe-agent older
+than that variable, or a run that leaves `--docker` at `docker` on a podman-only host, needs a
+`docker`→`podman` shim on `PATH` before the arm starts:
+
+```bash
+mkdir -p ~/.local/bin && ln -sf "$(command -v podman)" ~/.local/bin/docker
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Without one the arm fails every instance with `FileNotFoundError: 'docker'` before its first model
+call.
+
+### The baseline arm's model alias
+
+mini-swe-agent prices each call through LiteLLM, and LiteLLM bills a **provider-stated** `usage.cost`
+before it consults the price map. OpenCode Go states what it charged the prepaid balance in
+`usage.cost` — zero inside the plan — so a baseline that names the model as `openai/…` prices every
+call at 0, and mini-swe-agent's `cost > 0` guard aborts the instance (`Cost must be > 0.0, got 0.0`).
+The arm's alias is therefore `opencode_go/deepseek-v4.1-flash`: LiteLLM treats `opencode_go` as a
+provider billed from the price map, so the model is priced from the run's registry instead. The arm
+forwards `OPENCODE_GO_API_KEY` under its own name for that provider (and the OpenAI-shaped pair, so
+the endpoint is unchanged), and `litellm-models.json` prices `opencode_go/…` at the rate the Lunate
+arms' catalog charges the same model — 0.15 / 0.60 / 0.003 per million input / output / cache-read
+tokens — so the three arms' spend and cost per resolved instance are comparable. Registering the
+model under the alias's own provider key is what makes the price apply; an entry keyed by another
+provider does not.
+
 ### The decision arm
 
 A run definition may name a decision arm: a `main` chat model with a `decision` model advising it.
@@ -241,8 +272,8 @@ The current run definition is pinned in `eval/swebench/`:
 | --- | --- |
 | `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
 | `run.json` | The dataset, split and selection rule; the three arms (`semantic-search-off`, `semantic-search-on`, `baseline`) with their tool, tier, model, credential and tool state; one run cost cap (US$4.00); the timeout, the evaluation worker count and the mini-swe-agent settings. |
-| `litellm-models.json` | The baseline models' token prices, because LiteLLM does not know these new ids. |
-| `mini-swe-agent.yaml` | The `x-opencode-session` header that OpenCode Go requires and LiteLLM does not send. |
+| `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
+| `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 
 The committed `summary.json` and `summary.md` are the record of the five-instance run
 `rerun-624-bosgame-2` made under the previous definition; that definition is kept with its evidence

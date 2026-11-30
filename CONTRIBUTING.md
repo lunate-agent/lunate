@@ -237,7 +237,11 @@ card takes the lowest open version milestone (`0.5.0` rather than `backlog`; a r
 milestone, so the next version becomes the target), read from the GitHub API, and an `area/tui` or
 `area/core` label only when the failing test's project decides it: a `Lunate.Tui` test is `area/tui`, a
 `Lunate.Coding` test is `area/tui` when its own source names `Lunate.Tui` and `area/core` otherwise, and a
-job that fails without a failing test in those projects carries no area label. A card that names the job
+job that fails without a failing test in those projects carries no area label. A card's body asks for
+what its worker can carry out and puts the rest under `## Maintainer steps`: the triage line stays in the
+prose, the run was already rerun once before the card was filed (#1072), and the instruction to rerun a
+flake and comment what was seen is a section of its own, because a sandboxed worker can neither rerun a
+run nor comment on one (#1071). A card that names the job
 still needs the step inside it, and a job's log on a public run needs an account while its check run's
 annotations do not: `scripts/verify.sh` reports the step it stopped in, with its exit status and
 duration, as an `::error::` annotation and in the job summary, so a red leg can be triaged from the run
@@ -291,6 +295,16 @@ first attempt, 350 ms on the retry and 430 ms median. The job had missed the sam
 four days before it — 386 ms first and 343 ms on the retry on 2026-11-22, 362 and 305 ms on the push
 two hours earlier — against the 139-177 ms [S-9](docs/dev/spikes/S-9/report.md) records for that
 path.
+
+Run 46380909002's `perf (macos-latest)` (#1069) was read from that red half alone: its annotation
+carried the whole measurement — 376 ms fastest of 20 runs against the 300 ms budget, a 467 ms median
+and a 405 ms first attempt the noise policy's retry did not clear — on the head that chunks Markdown
+for `semantic_search` (#1063), which touches nothing on the `--version` path in
+`src/Lunate.Coding/Cli/Cli.cs`. The push ten minutes earlier (`36454910`, run 46379373899) passed the
+same job on the same runner class — a green leg's number sits behind the session above, so it dates
+the machine rather than this reading — while the same published head floors at 136-139 ms here
+([S-9](docs/dev/spikes/S-9/report.md) records 139-177 ms for it): the machine, not the tree, and the
+remedy is the rerun, with a comment on the run saying what the rerun measured.
 
 A red test step is read against the legs that ran the same commit before a test or its subject is
 edited, because the gate's own flake budget has already been spent: `scripts/verify.sh` retries a

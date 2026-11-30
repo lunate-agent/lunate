@@ -253,6 +253,30 @@ _expect_no_stderr() {
     fi
 }
 
+# A card's acceptance prose names only what its worker can carry out (#1071): `Triage the failing step.`
+# is the worker's, and the flake instruction — rerun the run and comment what you saw — is a person's, so
+# it lives under its own `## Maintainer steps` heading after that prose and never inside it. A card that
+# ends its prose on the instruction parked #1069 and #1064 on a sentence no sandboxed worker can meet.
+# The instruction is person-only wherever it appears above the heading, so an instruction line there fails
+# even when the same instruction also appears under the heading.
+_expect_maintainer_steps() {
+    local name="$1"
+    CASES=$((CASES + 1))
+    if ! awk '
+        index($0, "Triage the failing step.") && !/If it is a runner flake/ { triage = NR }
+        $0 == "## Maintainer steps" { heading = NR }
+        index($0, "If it is a runner flake, rerun the run and comment what you saw instead of opening a second card.") {
+            if (!heading) before = NR
+            instruction = NR
+        }
+        END { exit !(triage && heading && instruction && !before && triage < heading && heading < instruction) }
+    ' "$tmp/gh.log"; then
+        echo "self-test: FAIL: ${name}: the card does not put the flake instruction under '## Maintainer steps' after the triage paragraph, and out of it" >&2
+        sed 's/^/    /' "$tmp/gh.log" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
 _expect_summary() {
     local name="$1" pattern="$2"
     CASES=$((CASES + 1))
@@ -305,6 +329,7 @@ _run "a card names the failing step and the failing tests" 0 \
 _expect_gh "the card names the step that failed" 'The failing step is **`Verify (bash)`**.'
 _expect_gh "the card names the test the log names" '`Lunate.Coding.Tests.InteractiveSessionThemeFileTests.An_unknown_token_warns_and_the_built_in_theme_stands`'
 _expect_no_gh "a step that succeeded is not named" 'The failing step is **`Checkout`**'
+_expect_maintainer_steps "the card's person-only instruction is a maintainer step"
 
 # The reporter writes what it read and never a guess: a document without a failed step and a log without a
 # failing test (a build or a format leg) file the card with the paragraph it has always carried.
@@ -607,6 +632,8 @@ _expect_gh "the card names the leg" "CI failed: perf (macos-latest)"
 _expect_gh "the card names the first red attempt" "https://example.test/runs/1/attempts/1"
 _expect_gh "the card names the rerun" "https://example.test/runs/1/attempts/2"
 _expect_gh "the card says the run was red in both attempts" "red at attempt 1 and again in the rerun at attempt 2"
+_expect_gh "the card says the run was rerun once before it was filed" "The run was rerun once"
+_expect_gh "the card says the failure is not a one-off" "so this is not a one-off"
 _expect_gh "the card names the step of the rerun" 'The failing step is **`Startup budget (dedicated measurement)`**'
 _expect_no_gh "a persisted flake is not commented on" "issue comment"
 _expect_no_gh "the green leg files nothing" "CI failed: verify (ubuntu-latest, 1/4)"
