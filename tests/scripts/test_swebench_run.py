@@ -703,7 +703,9 @@ class SwebenchRunBaselineCountTests(unittest.TestCase):
                 },
             )
 
-            counts = swebench_baseline.baseline_counts(root, "baseline-budget")
+            counts = swebench_baseline.baseline_counts(
+                root, "baseline-budget", ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+            )
 
         # Each report counts its own single instance; the arm's count is their sum, never one file.
         self.assertEqual(3, counts["total"])
@@ -726,14 +728,45 @@ class SwebenchRunBaselineCountTests(unittest.TestCase):
                 {"resolved_instances": 7, "dataset_instances": 7, "resolved_ids": ["beta__two-2"]},
             )
 
-            counts = swebench_baseline.baseline_counts(root, "baseline-budget")
+            counts = swebench_baseline.baseline_counts(
+                root, "baseline-budget", ["alpha__one-1", "beta__two-2"]
+            )
 
         self.assertEqual(1, counts["total"])
         self.assertEqual(["alpha__one-1"], counts["resolvedIds"])
 
+    def test_a_prefix_related_arms_report_is_not_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-alpha__one-1.json",
+                {"resolved_instances": 1, "dataset_instances": 1, "resolved_ids": ["alpha__one-1"]},
+            )
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-plus-beta__two-2.json",
+                {"resolved_instances": 1, "dataset_instances": 1, "resolved_ids": ["beta__two-2"]},
+            )
+
+            budget = swebench_baseline.baseline_counts(
+                root, "baseline-budget", ["alpha__one-1", "beta__two-2"]
+            )
+            budget_plus = swebench_baseline.baseline_counts(
+                root, "baseline-budget-plus", ["alpha__one-1", "beta__two-2"]
+            )
+
+        # One arm id is a prefix of the other's run id; neither arm's counts include the other's.
+        self.assertEqual(1, budget["total"])
+        self.assertEqual(["alpha__one-1"], budget["resolvedIds"])
+        self.assertEqual(1, budget_plus["total"])
+        self.assertEqual(["beta__two-2"], budget_plus["resolvedIds"])
+
     def test_an_arm_without_reports_has_no_counts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            counts = swebench_baseline.baseline_counts(Path(directory), "baseline-budget")
+            counts = swebench_baseline.baseline_counts(
+                Path(directory), "baseline-budget", ["alpha__one-1"]
+            )
 
         self.assertIsNone(counts)
 

@@ -283,7 +283,10 @@ non-positive is unpriced, not zero spend. Every arm's total is the number of ins
 attempted — one summary row per attempt — and the runner compares each arm's attempt count with the
 sample it selected. mini-swe-agent runs one instance per invocation, so the official harness writes
 one `*.<run-id>.json` per instance with `dataset_instances: 1`; the baseline arm sums those reports
-across the arm instead of reading one of them, because a single report can only ever say one. When
+across the arm instead of reading one of them, because a single report can only ever say one. It
+selects them by the arm's whole run id (`<arm-prefix>-<instance>`), so a report from an arm whose id
+starts with another's — `baseline-budget-plus` beside `baseline-budget` — is never counted in the
+other arm's sum. When
 any arm attempted fewer instances than the sample — a cost or unpriced-instance stop leaves an arm
 short — the runner exits 1, `summary.json` records `failed: true` with the `shortArms`, each arm
 carries `attempted`, `sampleSize`, `failed` and its `shortfall`, and `summary.md` marks the row

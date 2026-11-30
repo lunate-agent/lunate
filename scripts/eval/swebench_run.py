@@ -399,6 +399,7 @@ def main(argv: list[str] | None = None) -> int:
     definition.update(
         {
             "_run_id": args.run_id,
+            "_subset": subset,
             "_started_at": utc_now(),
             "_lunate_bin": args.lunate_bin,
             "_lunate_home": args.lunate_home,
