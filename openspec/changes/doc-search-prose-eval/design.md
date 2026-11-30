@@ -19,7 +19,7 @@ SWE-bench adapter is tested with a fake Docker.
   scripts/eval/doc_search.py  ──>  lunate -p --json --yolo "<hint?><question>"
       │                              cwd = repository root
       │                              LUNATE_HOME = prepared home (on arms only)
-      │                              OPENCODE_GO_API_KEY / GOOGLE_API_KEY by name
+      │                              OPENCODE_GO_API_KEY / OPENROUTER_API_KEY by name
       v
   eval/doc-search/runs/<run-id>/<arm>/<question>/{trajectory.jsonl, answer.txt, run.json}
   eval/doc-search/runs/<run-id>/summary.json + summary.md

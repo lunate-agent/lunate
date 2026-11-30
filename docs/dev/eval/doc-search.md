@@ -29,8 +29,11 @@ as data:
 | Arm | `semantic_search` | Difference |
 | --- | --- | --- |
 | `tool-off` | off | No prepared `LUNATE_HOME`; the product as it ships. |
-| `tool-on` | on | A prepared home whose `tools.extra` names the tool and whose `usages.embeddings` binds `google/gemini-embedding-001`. |
+| `tool-on` | on | A prepared home whose `tools.extra` names the tool and whose `usages.embeddings` binds `openrouter/openai/text-embedding-3-small`. |
 | `tool-on-hint` | on | The same home, plus a prompt hint to locate the answer with `semantic_search` first. |
+
+The on arms bind `openrouter/openai/text-embedding-3-small` over OpenRouter — the route the #1028
+code comparison used — so the two runs are comparable and no Google key is needed.
 
 All three arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
 set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
@@ -41,7 +44,7 @@ start when a credential variable its arms name is not set.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release
-export OPENCODE_GO_API_KEY=... GOOGLE_API_KEY=...
+export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
 python3 scripts/eval/doc_search.py --lunate-bin src/Lunate.Coding/bin/Release/net11.0/lunate.dll \
   --run-id <run-id>
 ```

@@ -20,12 +20,13 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
 
 import doc_search  # noqa: E402
+from swebench_run_support import semantic_search_home_files  # noqa: E402
 
 DOC_SEARCH = REPOSITORY / "eval" / "doc-search"
 QUESTIONS = DOC_SEARCH / "questions.json"
 DEFINITION = DOC_SEARCH / "run.json"
 MODEL = "opencode-go/deepseek-v4.1-flash"
-EMBEDDINGS = "google/gemini-embedding-001"
+EMBEDDINGS = "openrouter/openai/text-embedding-3-small"
 HINT = (
     "Locate the answer with semantic_search first: search for the concept in the question, "
     "then read the file and section it returns. Do not answer from memory."
@@ -199,6 +200,19 @@ class DocSearchDefinitionTests(unittest.TestCase):
         self.assertIn("semantic_search", by_arm["tool-on-hint"]["hint"])
         self.assertNotIn("hint", by_arm["tool-on"])
         self.assertEqual(loaded["limits"]["maxCostUsd"], 2.0)
+
+    def test_the_committed_on_arms_bind_the_openrouter_route(self):
+        loaded = doc_search.load_definition(DEFINITION)
+        by_arm = {model["arm"]: model for model in loaded["models"]}
+        for arm in ("tool-on", "tool-on-hint"):
+            self.assertEqual(
+                by_arm[arm]["embeddings"],
+                {"id": EMBEDDINGS, "credential": "OPENROUTER_API_KEY"},
+            )
+        entry = semantic_search_home_files(by_arm["tool-on"])["providers.json"]["providers"][0]
+        self.assertEqual(entry["kind"], "openrouter")
+        self.assertEqual(entry["credentialReference"], "env:OPENROUTER_API_KEY")
+        self.assertEqual(entry["headers"]["X-Title"], "Lunate")
 
     def test_a_missing_arm_is_refused(self):
         self.assert_refused(definition(three_arms()[:2]), "exactly the arms")
