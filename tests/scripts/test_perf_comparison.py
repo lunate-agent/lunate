@@ -191,13 +191,13 @@ class PerfComparisonTests(unittest.TestCase):
             result.stdout,
         )
 
-    def test_a_head_within_the_margin_passes(self) -> None:
-        """A relative miss is the gate; the same machine's inflation of both sides is not."""
+    def test_a_head_exactly_at_the_margin_passes(self) -> None:
+        """The gate is `more than` the margin: exactly 25 % is still a pass."""
         self.hyperfine(
             [
                 timing(0.100, 0.110),
-                timing(0.120, 0.130),
-                timing(0.120, 0.130),
+                timing(0.125, 0.130),
+                timing(0.125, 0.130),
                 timing(0.100, 0.110),
             ]
         )
@@ -206,7 +206,7 @@ class PerfComparisonTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("::error::", result.stdout)
-        self.assertIn("+20%, within the 25% margin", result.stdout)
+        self.assertIn("+25%, within the 25% margin", result.stdout)
 
     def test_an_absolute_budget_miss_alone_does_not_fail(self) -> None:
         """The budget is information on this leg: a busy runner over it is not a red."""

@@ -2,7 +2,7 @@
 
 ### Requirement: Budget enforcement in CI
 
-CI SHALL fail when the startup gate's regression check fails, and SHALL run the gate self-tests so a broken budget check is detected. The absolute startup budget SHALL be reported as information on the dedicated perf leg and SHALL NOT fail that step.
+CI SHALL fail when a performance budget is exceeded on a leg that enforces one, and SHALL fail when the dedicated perf leg's startup regression check fails. It SHALL run the gate self-tests so a broken budget or regression check is detected. The absolute startup budget SHALL be reported as information on the dedicated perf leg and SHALL NOT fail that step.
 
 #### Scenario: Budget breach turns the gate red in CI
 - **GIVEN** the CI matrix job runs `scripts/gate-tests.sh`

@@ -22,5 +22,5 @@
 ## 5. Verify and archive
 
 - [x] 5.1 Run the touched tests (`tests/scripts/test_perf_comparison.py`, `tests/scripts/test_perf_workflow.py`, `tests/scripts/test_perf_report.py`, the `gate-tests.sh` comparison checks) and the docs profile of the gate.
-- [ ] 5.2 `openspec validate relative-startup-perf-gate --type change --strict`, then `openspec validate --all --strict`.
-- [ ] 5.3 Sync the delta specs and archive the change as the last commit.
+- [x] 5.2 `openspec validate relative-startup-perf-gate --type change --strict`, then `openspec validate --all --strict`.
+- [x] 5.3 Sync the delta specs and archive the change as the last commit.

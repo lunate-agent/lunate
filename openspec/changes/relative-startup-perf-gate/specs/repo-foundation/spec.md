@@ -2,7 +2,7 @@
 
 ### Requirement: Calibrated performance budgets
 
-The absolute startup budget SHALL stay calibrated per environment from measured baselines (dev machines and each CI runner) and re-calibrated when a baseline shifts; budgets SHALL keep documented headroom above the measured median. The startup gate SHALL be the head's regression against the newest published release instead of that budget: the dedicated perf leg SHALL fail when the head's floor is slower than the release's floor measured beside it in the same job by more than the configured margin (25 % as the starting value, `PERF_MARGIN_PCT`), and SHALL pass at or below that margin. The absolute budget SHALL be reported beside the floors and medians as information and SHALL NOT fail the step.
+The absolute startup budget SHALL stay calibrated per environment from measured baselines (dev machines and each CI runner) and re-calibrated when a baseline shifts; budgets SHALL keep documented headroom above the measured median. The startup gate SHALL be the head's regression against the newest published release instead of that budget: the dedicated perf leg SHALL fail when the head's floor is slower than the release's floor measured beside it in the same job by more than the configured margin (25 % as the starting value, `PERF_MARGIN_PCT`), and SHALL pass at or below that margin. The absolute budget SHALL be reported beside the floors and medians as information and SHALL NOT fail that step.
 
 #### Scenario: Budgets reflect measured baselines
 - **GIVEN** measured startup medians for the dev machine and each CI runner (spike S-3)

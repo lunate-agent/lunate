@@ -231,7 +231,7 @@ compare_startup() {
   local reference_name head_floor head_median reference_floor reference_median
   local stem ratio detail
 
-  reference_name="the previous release"
+  reference_name="previous release"
   if [ -n "$REFERENCE_VERSION" ]; then
     reference_name="release ${REFERENCE_VERSION}"
   fi
@@ -283,9 +283,9 @@ if [ -z "$REFERENCE" ]; then
   # Noise policy (ADR-0005): a single budget miss re-runs the measurement once
   # before failing, so a shared-runner noise burst does not redden the gate while
   # a material regression still misses both attempts. The retry separates a burst
-  # from a sustained slowdown, not this machine from the tree: consecutive misses
-  # are still read against the machine first (CONTRIBUTING's perf triage), and only
-  # a floor over budget with the machine out of the picture is a re-calibration.
+  # from a sustained slowdown, not this machine from the tree: a single-binary leg's
+  # red is still read against the runner first (ADR 0005), and only a floor over
+  # budget with the machine out of the picture is a re-calibration.
   FIRST_FLOOR_MS=""
   if [ "$FLOOR_MS" -gt "$BUDGET_MS" ]; then
     echo "startup floor ${FLOOR_MS} ms exceeds budget ${BUDGET_MS} ms; re-running once (noise policy)"
