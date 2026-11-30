@@ -89,12 +89,19 @@ The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` w
 - **WHEN** the adapter starts
 - **THEN** it exits 2 with a message that names the missing selection flag and writes no run directory
 
-#### Scenario: A home directory supplies the prepared files
+#### Scenario: A home directory supplies only settings and providers
 
-- **GIVEN** a directory containing `settings.json` and `providers.json`, and optionally `models.json`
+- **GIVEN** a directory containing `settings.json` and `providers.json`
 - **WHEN** the adapter runs with `--lunate-home <dir>`
-- **THEN** exactly those prepared files are copied into the run directory's `lunate-home` and the
-  in-image run reads them, and no other file from the directory is copied
+- **THEN** exactly those two files are copied into the run directory's `lunate-home` and the in-image
+  run reads them, and no other file from the directory is copied
+
+#### Scenario: A home directory may also supply a model catalog
+
+- **GIVEN** a directory containing `settings.json`, `providers.json` and `models.json`
+- **WHEN** the adapter runs with `--lunate-home <dir>`
+- **THEN** exactly those three files are copied into the run directory's `lunate-home` and the in-image
+  run reads them, and no other file from the directory is copied
 
 #### Scenario: A home without settings is refused
 

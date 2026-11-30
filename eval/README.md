@@ -93,7 +93,8 @@ the selected official records, so the evaluation sees exactly the instances that
 | `--timeout <seconds>` | Container and official test timeout (default `1800`). |
 | `--max-cost <usd>` | Pass `--max-cost` to Lunate inside the container so one instance cannot spend past this amount. |
 | `--max-time <seconds>` | Pass `--max-time` to Lunate inside the container so one instance cannot run past this wall clock. |
-| `--lunate-home <dir>` | Copy exactly `<dir>/settings.json` and `<dir>/providers.json` into the run's `LUNATE_HOME`, so an arm can enable optional tools and bind usages. Credentials stay environment-only. |
+| `--lunate-home <dir>` | Copy `<dir>/settings.json` and `<dir>/providers.json`, plus an optional `<dir>/models.json` user catalog, into the run's `LUNATE_HOME`, so an arm can enable optional tools and bind usages. Credentials stay environment-only. |
+| `--preflight` | Run one semantic-search probe session in the one `--instance` image with the prepared home, write its log and exit nonzero on the product's "not offered" warning. The sample prompt, patch and prediction are not produced. |
 | `--max-workers <n>` | Official-evaluation workers (default `1`). |
 | `--eval-python <path>` | Interpreter that can import the official `swebench` package (default: this Python). |
 | `--docker <path>` | Docker client (default `docker`). |
@@ -113,7 +114,8 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/lunate.log` | Lunate diagnostics (stderr). |
 | `<instance-id>/exit-code` | Lunate's semantic exit code. |
 | `<instance-id>/official-report.json` | The official per-instance report, when produced. |
-| `lunate-home/` | `settings.json` and `providers.json` copied from `--lunate-home`, when that flag is passed. |
+| `lunate-home/` | `settings.json` and `providers.json`, plus an optional `models.json`, copied from `--lunate-home` when that flag is passed. |
+| `preflight/<instance-id>/` | The `--preflight` probe script, log, Lunate exit code and Docker log; no trajectory or patch. |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -155,14 +157,27 @@ instead of skipping it, a baseline arm whose model no Lunate arm runs, and a dec
 any tool but `lunate` — mini-swe-agent has no decision layer to run it.
 
 The orchestrator turns an `on` arm into a prepared home in the run tree
-(`<run>/lunate-home/semantic-search-on/settings.json` and `providers.json`): `tools.extra` names the
-tool, `usages.embeddings` is bound to the embeddings profile, and no chat profile is written because
-the chat model still comes from `--model`. The off arm runs with no home at all, so the two
-container commands differ only by `--lunate-home`. As in a decision arm's home, the provider entry
-is the preset's endpoints, models URL and headers with `credentialReference: "env:<variable>"`, so
-the value stays in the environment and the arm's `credential` fields drive the `--env` forwarding.
-The index the tool builds is cached under `LUNATE_HOME`, inside the per-instance run directory;
-`runs/.gitignore` keeps that cache out of a committed run.
+(`<run>/lunate-home/semantic-search-on/settings.json`, `providers.json` and, when needed,
+`models.json`): `tools.extra` names the tool, `usages.embeddings` is bound to the embeddings profile,
+and no chat profile is written because the chat model still comes from `--model`. The off arm runs
+with no home at all, so the two container commands differ only by `--lunate-home`. As in a decision
+arm's home, the provider entry is the preset's endpoints, models URL and headers with
+`credentialReference: "env:<variable>"`, so the value stays in the environment and the arm's
+`credential` fields drive the `--env` forwarding. Every family URL is derived from the preset: when
+the preset names its default family only through `baseUrl` while also declaring another family, the
+entry carries both `baseUrls.openai-chat` and that other family. A pinned embeddings model the
+embedded catalog does not list — the OpenRouter route is one — gets a schema-2 user `models.json`
+overlay under the same provider, with its wire id and embeddings capability, so the profile resolves
+through the product's normal user-catalog path. The index the tool builds is cached under
+`LUNATE_HOME`, inside the per-instance run directory; `runs/.gitignore` keeps that cache out of a
+committed run.
+
+Before the first sample instance of an `on` arm, the orchestrator asks the adapter for a
+`--preflight`: one plain-print probe in the first instance image with that home. The probe uses a
+short wall-clock limit, because tool composition happens before the run loop. If its log contains the
+product's `semantic_search is enabled but` warning, the orchestrator exits nonzero naming the arm and
+the warning and starts no instance. A warning-free probe that ended by its limit passes; the probe is
+not an instance row.
 
 `--arm all` runs the two Lunate arms and then the baseline arm on the one pinned sample:
 

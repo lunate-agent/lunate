@@ -366,12 +366,23 @@ class SwebenchThreeArmRunTests(unittest.TestCase):
 
     FAKE_ADAPTER = """\
 import json
+import os
 import sys
 from pathlib import Path
 
 args = sys.argv[1:]
 def value(flag):
     return args[args.index(flag) + 1]
+
+if "--preflight" in args:
+    if os.environ.get("FAKE_PREFLIGHT_FAIL"):
+        print(
+            "swebench: semantic_search preflight failed for alpha__one-1: "
+            "lunate: semantic_search is enabled but the embeddings profile is unavailable",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    sys.exit(0)
 
 instance = value("--instance")
 output = Path(value("--output-dir"))
@@ -400,6 +411,75 @@ if "--lunate-home" in args:
     encoding="utf-8",
 )
 """
+
+    def test_an_on_arm_preflight_failure_stops_before_the_sample(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "instances.txt").write_text("alpha__one-1\n", encoding="utf-8")
+            (root / "run.json").write_text(
+                json.dumps(
+                    definition(
+                        [
+                            lunate_arm("semantic-search-off", "off"),
+                            lunate_arm(
+                                "semantic-search-on",
+                                "on",
+                                embeddings={
+                                    "id": "google/gemini-embedding-001",
+                                    "credential": "EMBED_KEY",
+                                },
+                            ),
+                            baseline_arm(),
+                        ]
+                    )
+                ),
+                encoding="utf-8",
+            )
+            adapter = root / "fake_adapter.py"
+            adapter.write_text(self.FAKE_ADAPTER, encoding="utf-8")
+            binary = root / "lunate"
+            binary.write_bytes(b"\x7fELF" + b"\x00" * 64)
+            binary.chmod(0o755)
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPOSITORY / "scripts" / "eval" / "swebench_run.py"),
+                    "--config",
+                    str(root / "run.json"),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root / "summary"),
+                    "--run-id",
+                    "run-preflight-fail",
+                    "--arm",
+                    "lunate",
+                    "--adapter",
+                    str(adapter),
+                    "--lunate-bin",
+                    str(binary),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={
+                    **os.environ,
+                    "CHAT_KEY": "placeholder",
+                    "EMBED_KEY": "placeholder",
+                    "FAKE_PREFLIGHT_FAIL": "1",
+                },
+            )
+
+            self.assertEqual(1, result.returncode)
+            self.assertIn("semantic-search preflight failed", result.stderr)
+            self.assertIn("semantic-search-on", result.stderr)
+            self.assertFalse(
+                (root / "summary" / "run-preflight-fail.lunate.json").exists()
+            )
+            self.assertFalse(
+                (root / "work" / "run-preflight-fail" / "lunate").exists()
+            )
 
     def test_the_two_lunate_arms_run_on_the_same_instance(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

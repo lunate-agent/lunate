@@ -35,6 +35,7 @@ from pathlib import Path
 
 from swebench_artifacts import redact_tree, write_run_json
 from swebench_execution import PATCH_COLLECTOR, evaluate, run_instance, write_predictions
+from swebench_preflight import run_preflight
 from swebench_support import (
     DEFAULT_DATASET,
     PUBLISH_COMMAND,
@@ -49,6 +50,7 @@ from swebench_support import (
     instance_image,
     load_dataset,
     select_instances,
+    semantic_search_warning,
     utc_now,
 )
 
@@ -153,13 +155,23 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--docker", default="docker", metavar="PATH", help="Docker client (default: docker)")
+    parser.add_argument(
+        "--preflight",
+        action="store_true",
+        help=(
+            "run a semantic-search preflight session in the one --instance image, write its log "
+            "and exit by the not-offered warning instead of running the sample"
+        ),
+    )
     parser.add_argument("--keep", action="store_true", help="keep the instance container for debugging")
     return parser.parse_args(argv)
 
 
 def execute(args: argparse.Namespace) -> int:
     check_usage(args)
-    evaluate_mode = args.evaluate or ("never" if args.dry_run else "auto")
+    evaluate_mode = (
+        "never" if (args.preflight or args.dry_run) else (args.evaluate or "auto")
+    )
     run_id = args.run_id or "swebench-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     args.run_id = run_id
     home = Path(args.lunate_home) if args.lunate_home else None
@@ -181,6 +193,39 @@ def execute(args: argparse.Namespace) -> int:
     run_root.mkdir(parents=True, exist_ok=True)
     if home:
         copy_lunate_home(home, run_root)
+    if args.preflight:
+        instance = selected[0]
+        instance_id = str(instance["instance_id"])
+        preflight_dir = run_root / "preflight" / instance_id
+        if home:
+            copy_lunate_home(home, preflight_dir)
+        print(f"semantic-search preflight: {instance_id} in {instance_image(instance)}", file=sys.stderr)
+        result = run_preflight(args, instance, preflight_dir, forwarded)
+        log_path = preflight_dir / result["logPath"]
+        try:
+            log_text = log_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            log_text = ""
+        warning = semantic_search_warning(log_text)
+        if warning:
+            print(
+                f"swebench: semantic_search preflight failed for {instance_id}: {warning}",
+                file=sys.stderr,
+            )
+            return 1
+        if result["exitCode"] not in (0, 3, 4):
+            print(
+                "swebench: semantic_search preflight failed for "
+                f"{instance_id}: the probe exited {result['exitCode']} without composing the "
+                f"tool set; see {log_path}",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            f"semantic-search preflight passed for {instance_id}: {log_path}",
+            file=sys.stderr,
+        )
+        return 0
     (run_root / "dataset.json").write_text(
         json.dumps(selected, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n"
     )
@@ -208,6 +253,8 @@ def execute(args: argparse.Namespace) -> int:
         instance_id = str(instance["instance_id"])
         run_dir = run_root / instance_id
         run_dir.mkdir(parents=True, exist_ok=True)
+        if home:
+            copy_lunate_home(home, run_dir)
         print(f"running {instance_id} in {instance_image(instance)}", file=sys.stderr)
         result = run_instance(args, instance, run_dir, forwarded)
         results.append(result)

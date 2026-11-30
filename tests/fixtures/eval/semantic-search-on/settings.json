@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 2,
+  "profiles": {
+    "embeddings": {
+      "provider": "bench-openrouter",
+      "model": "openrouter/openai/text-embedding-3-small"
+    }
+  },
+  "usages": {
+    "embeddings": "embeddings"
+  },
+  "tools": {
+    "extra": [
+      "semantic_search"
+    ]
+  }
+}

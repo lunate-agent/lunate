@@ -14,6 +14,9 @@ runs ended with a plausible number instead of a failure.
   catalog does not list, so the pinned `openrouter/openai/text-embedding-3-small` profile resolves
   instead of failing as an unknown model. The adapter copies that optional file beside the home's
   settings and provider store.
+- The adapter copies the prepared home into each instance's mounted run directory, and into the
+  preflight directory, so the in-image `LUNATE_HOME` actually reads the files instead of only the
+  run root holding them.
 - Both harnesses run a semantic-search preflight before sample spend: an "on" arm whose probe session
   reports the product's "not offered" warning fails the run with the arm name and warning, and the
   sample is not started.

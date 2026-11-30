@@ -73,7 +73,14 @@ lost on the next regeneration and would make `scripts/update-models.sh --check` 
 Alternative rejected: switching the pinned route to a Google embedding model. It would work in the
 catalog but reintroduce the Google-key dependency #1062 removed.
 
-### D3 — Preflight through the plain print path
+### D3 — The home reaches the mounted instance directory
+
+The adapter writes the prepared files into the run root for evidence and into each instance's own
+run directory, which is the directory mounted as `/lunate-run`; the preflight directory gets the
+same treatment. Before this change only the run root held them, so a correct home could still be
+absent from the container's `LUNATE_HOME`.
+
+### D4 — Preflight through the plain print path
 
 The doc-search harness runs a probe with the arm's home and no `--json`; the swebench orchestrator asks
 the adapter to run the same probe in one official instance image. The probe uses a short wall-clock
@@ -86,7 +93,7 @@ Alternative rejected: inspecting the actual sample's JSON trajectory. It never c
 today (#1080), and requiring a model to call the tool would make the preflight depend on model
 behaviour rather than configuration.
 
-### D4 — Test the binding at the product boundary
+### D5 — Test the binding at the product boundary
 
 A generated-home fixture under `tests/fixtures/` is checked against the Python builder and then loaded
 by a C# test through `SettingsStore`, `ProviderStore`, `ModelCatalog` and `EmbeddingsUsage.TryResolve`.

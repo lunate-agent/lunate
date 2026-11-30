@@ -27,6 +27,8 @@ PROVIDER_ENV = (
     "XAI_API_KEY",
     "AZURE_OPENAI_API_KEY",
 )
+HOME_FILES = ("settings.json", "providers.json", "models.json")
+SEMANTIC_SEARCH_WARNING = "semantic_search is enabled but"
 PUBLISH_COMMAND = (
     "dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true "
     "-p:PublishSingleFile=true -o artifacts/linux-x64"
@@ -45,6 +47,14 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def semantic_search_warning(text: str) -> str | None:
+    """The product's not-offered warning line, or None when the session composed the tool."""
+    for line in text.splitlines():
+        if SEMANTIC_SEARCH_WARNING in line:
+            return line.strip()
+    return None
+
+
 def run_command(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(command, capture_output=True, text=True, check=False, **kwargs)
@@ -57,6 +67,8 @@ def check_usage(args: argparse.Namespace) -> None:
         fail("usage: --instance <id> or --dry-run <id> is required")
     if args.dry_run and len(args.instance) != 1:
         fail("usage: --dry-run runs exactly one --instance")
+    if args.preflight and len(args.instance) != 1:
+        fail("usage: --preflight runs exactly one --instance")
     if not args.model:
         fail("usage: --model <exact-model-id> is required")
     if not args.lunate_bin:
@@ -76,15 +88,17 @@ def check_usage(args: argparse.Namespace) -> None:
 
 
 def copy_lunate_home(source: Path, run_root: Path) -> None:
-    """Copy exactly the settings and provider store into the run's LUNATE_HOME.
+    """Copy the prepared home files into the run's LUNATE_HOME.
 
-    The in-image script exports ``LUNATE_HOME=/lunate-run/lunate-home``, so the two files are
-    what an arm needs to carry profiles and a ``usages.embeddings`` binding. Nothing else from
-    the directory is copied: credentials stay forwarded by environment variable name.
+    The in-image script exports ``LUNATE_HOME=/lunate-run/lunate-home``, so settings and the
+    provider store carry profiles and a ``usages.embeddings`` binding; an optional
+    ``models.json`` carries a user catalog entry for a model the embedded snapshot lacks.
+    Nothing else from the directory is copied: credentials stay forwarded by environment
+    variable name.
     """
     destination = run_root / "lunate-home"
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("settings.json", "providers.json"):
+    for name in HOME_FILES:
         candidate = source / name
         if candidate.is_file():
             (destination / name).write_bytes(candidate.read_bytes())
@@ -99,7 +113,7 @@ def home_credentials(source: Path) -> list[str]:
     the "tool on" arm is a second copy of the "tool off" arm (#1035).
     """
     names: set[str] = set()
-    for name in ("settings.json", "providers.json"):
+    for name in HOME_FILES:
         path = source / name
         if not path.is_file():
             continue

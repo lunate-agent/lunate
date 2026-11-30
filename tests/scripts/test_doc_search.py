@@ -55,6 +55,12 @@ if os.environ.get("FAKE_DOC_LOG"):
                               "argv": sys.argv[1:]}}) + "\\n")
 
 cost = float(os.environ.get("FAKE_DOC_COST", "0.01"))
+if os.environ.get("FAKE_DOC_PREFLIGHT_WARNING") and "--json" not in sys.argv:
+    print(
+        "lunate: semantic_search is enabled but the embeddings profile 'embeddings' is "
+        "unavailable, so the tool is not offered: Profile 'embeddings' has invalid 'apiFamily'",
+        file=sys.stderr,
+    )
 print(json.dumps({{"type": "usage_updated", "modelId": "fake/chat", "costUsd": cost,
                   "usage": {{"inputTokenCount": 100, "outputTokenCount": 10}}}}))
 if os.environ.get("LUNATE_HOME"):
@@ -209,10 +215,22 @@ class DocSearchDefinitionTests(unittest.TestCase):
                 by_arm[arm]["embeddings"],
                 {"id": EMBEDDINGS, "credential": "OPENROUTER_API_KEY"},
             )
-        entry = semantic_search_home_files(by_arm["tool-on"])["providers.json"]["providers"][0]
+        home = semantic_search_home_files(by_arm["tool-on"])
+        entry = home["providers.json"]["providers"][0]
         self.assertEqual(entry["kind"], "openrouter")
         self.assertEqual(entry["credentialReference"], "env:OPENROUTER_API_KEY")
         self.assertEqual(entry["headers"]["X-Title"], "Lunate")
+        self.assertEqual(
+            "https://openrouter.ai/api/v1", entry["baseUrls"]["openai-chat"]
+        )
+        self.assertEqual(
+            "https://openrouter.ai/api/v1/systemone", entry["baseUrls"]["systemone"]
+        )
+        overlay = home["models.json"]["models"][0]
+        self.assertEqual(
+            "openrouter/openai/text-embedding-3-small", overlay["id"]
+        )
+        self.assertEqual("openai-chat", overlay["apiFamily"])
 
     def test_a_missing_arm_is_refused(self):
         self.assert_refused(definition(three_arms()[:2]), "exactly the arms")
@@ -312,9 +330,14 @@ class DocSearchHarnessTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         calls = self.calls()
-        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(calls), 8)
+        questions = [call for call in calls if "--json" in call["argv"]]
+        preflights = [call for call in calls if "--json" not in call["argv"]]
+        self.assertEqual(len(questions), 6)
+        self.assertEqual(len(preflights), 2)
+        self.assertTrue(all("--no-session" in call["argv"] for call in preflights))
         with_home = [call for call in calls if call["home"]]
-        self.assertEqual(len(with_home), 4)
+        self.assertEqual(len(with_home), 6)
         self.assertEqual(len([call for call in calls if not call["home"]]), 2)
         hinted = [call for call in calls if HINT in call["prompt"]]
         self.assertEqual(len(hinted), 2)
@@ -354,7 +377,7 @@ class DocSearchHarnessTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         calls = self.calls()
-        self.assertEqual(len(calls), 6)
+        self.assertEqual(len(calls), 8)
         for call in calls:
             self.assertIn("--model", call["argv"])
             self.assertEqual(call["argv"][call["argv"].index("--model") + 1], other)
@@ -382,6 +405,16 @@ class DocSearchHarnessTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertTrue(summary["capReached"])
         self.assertEqual(summary["totalSpendUsd"], 0.01)
+
+    def test_a_not_offered_on_arm_fails_before_the_first_question(self):
+        code, run_dir = self.execute(FAKE_DOC_PREFLIGHT_WARNING="1")
+
+        self.assertEqual(code, 1)
+        calls = self.calls()
+        self.assertTrue(calls)
+        self.assertTrue(all("--json" not in call["argv"] for call in calls))
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
 
     def test_a_missing_credential_refuses_before_any_question(self):
         with (

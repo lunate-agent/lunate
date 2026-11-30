@@ -10,6 +10,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from swebench_support import SEMANTIC_SEARCH_WARNING, semantic_search_warning
+
 SINGLE_MODEL_TIERS = ("budget", "frontier")
 DECISION_TIER = "decision"
 TIERS = (*SINGLE_MODEL_TIERS, DECISION_TIER)
@@ -18,15 +20,16 @@ ARM_TOOLS = ("lunate", "mini-swe-agent")
 SEMANTIC_SEARCH_STATES = ("on", "off")
 REPOSITORY = Path(__file__).resolve().parents[2]
 PRESETS = REPOSITORY / "src" / "Lunate.Ai" / "providers.json"
+MODELS = REPOSITORY / "src" / "Lunate.Ai" / "models.json"
 PRESET_FIELDS = (
-    "baseUrl",
-    "baseUrls",
     "modelsUrl",
     "headers",
     "familyHeaders",
     "credentialPlacement",
 )
 COMMITTED_RUNS = Path("eval") / "swebench" / "runs"
+PREFLIGHT_PROMPT = "Reply with OK. Do not call tools."
+PREFLIGHT_MAX_TIME = "1"
 
 
 def evidence_path(run_dir: Path, work_root: Path) -> str:
@@ -225,6 +228,92 @@ def load_presets(path: Path = PRESETS) -> dict[str, dict]:
     return {preset["id"]: preset for preset in json.loads("\n".join(lines))["providers"]}
 
 
+def load_models(path: Path = MODELS) -> list[dict]:
+    """The repository's embedded model catalog, by entry."""
+    return json.loads(path.read_text(encoding="utf-8"))["models"]
+
+
+def preset_entry_fields(preset: dict) -> dict:
+    """A provider entry's preset data: every declared family URL and the default family's URL.
+
+    The preset's ``baseUrl`` shorthand names its adapter's default family even when ``baseUrls``
+    also declares another family (OpenRouter's System One, for example). Copying only the literal
+    ``baseUrls`` keys left an ``openai-chat`` embeddings profile without an endpoint.
+    """
+    fields = {field: preset[field] for field in PRESET_FIELDS if field in preset}
+    base_url = preset.get("baseUrl")
+    family_urls = dict(preset.get("baseUrls") or {})
+    if base_url is not None:
+        default_family = (
+            "anthropic-messages" if preset.get("adapter") == "anthropic" else "openai-chat"
+        )
+        family_urls.setdefault(default_family, base_url)
+        fields["baseUrl"] = base_url
+    if family_urls:
+        fields["baseUrls"] = family_urls
+    return fields
+
+
+def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[str]:
+    """The plain-print probe command: no ``--json``, so the product's warning is not dropped."""
+    return [
+        *lunate,
+        "--model",
+        arm_chat_model(model),
+        "-p",
+        "--yolo",
+        "--no-session",
+        "--max-time",
+        PREFLIGHT_MAX_TIME,
+        PREFLIGHT_PROMPT,
+    ]
+
+
+def embedding_catalog_overlay(model: dict, presets: dict[str, dict] | None = None) -> dict | None:
+    """A schema-2 user catalog entry for a pinned embedding model the embedded catalog lacks.
+
+    OpenRouter serves embedding models the models.dev snapshot does not list. The overlay keeps the
+    arm's id and provider, takes the model facts from the same catalog's bare entry, and sends the
+    wire id the aggregator expects. A model already in the catalog needs no overlay.
+    """
+    embeddings = embeddings_model_id(model)
+    if embeddings is None:
+        return None
+    catalog = load_models()
+    if any(entry["id"] == embeddings for entry in catalog):
+        return None
+    presets = load_presets() if presets is None else presets
+    kind = provider_preset(embeddings)
+    if kind not in presets:
+        return None
+    bare = embeddings.rsplit("/", 1)[-1]
+    source = next(
+        (
+            entry
+            for entry in catalog
+            if entry["id"] == bare
+            or entry.get("wireId") == embeddings
+            or entry["id"] == embeddings.split("/", 1)[-1]
+        ),
+        None,
+    )
+    if source is None:
+        return None
+    entry = {
+        "id": embeddings,
+        "provider": kind,
+        "wireId": embeddings.split("/", 1)[1],
+        "contextWindow": source.get("contextWindow", 0),
+        "supportsTools": False,
+        "apiFamily": "openai-chat",
+        "capabilities": {"apis": ["embeddings"]},
+    }
+    for field in ("maxOutput", "pricing"):
+        if field in source:
+            entry[field] = source[field]
+    return {"schemaVersion": 2, "models": [entry]}
+
+
 def decision_home_files(model: dict, presets: dict[str, dict] | None = None) -> dict[str, dict]:
     """The prepared home that turns the arm's definition into an in-image configuration.
 
@@ -256,7 +345,7 @@ def decision_home_files(model: dict, presets: dict[str, dict] | None = None) -> 
             name = f"bench-{kind}" if not entry_by_key else f"bench-{kind}-{len(entry_by_key) + 1}"
             entry_by_key[key] = name
             entry = {"name": name, "kind": kind, "credentialReference": f"env:{credential}"}
-            entry.update({field: preset[field] for field in PRESET_FIELDS if field in preset})
+            entry.update(preset_entry_fields(preset))
             providers.append(entry)
         profiles[profile] = {"provider": entry_by_key[key], "model": model_id}
     settings: dict = {"schemaVersion": 2, "profiles": profiles, "usages": {"chat": "main"}}
@@ -305,8 +394,8 @@ def semantic_search_home_files(
         "kind": kind,
         "credentialReference": f"env:{credential}",
     }
-    entry.update({field: preset[field] for field in PRESET_FIELDS if field in preset})
-    return {
+    entry.update(preset_entry_fields(preset))
+    files = {
         "settings.json": {
             "schemaVersion": 2,
             "profiles": {"embeddings": {"provider": entry["name"], "model": embeddings}},
@@ -315,6 +404,10 @@ def semantic_search_home_files(
         },
         "providers.json": {"schemaVersion": 1, "providers": [entry]},
     }
+    overlay = embedding_catalog_overlay(model, presets)
+    if overlay is not None:
+        files["models.json"] = overlay
+    return files
 
 
 def load_subset(path: Path) -> list[str]:

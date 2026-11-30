@@ -34,6 +34,8 @@ from swebench_run_support import (  # noqa: E402
     arm_id,
     embeddings_model_id,
     semantic_search_home_files,
+    semantic_search_preflight_command,
+    semantic_search_warning,
     trajectory_totals,
 )
 
@@ -41,6 +43,11 @@ REPOSITORY = Path(__file__).resolve().parents[2]
 DOC_SEARCH_DIR = REPOSITORY / "eval" / "doc-search"
 DEFAULT_LUNATE = REPOSITORY / "src" / "Lunate.Coding" / "bin" / "Release" / "net11.0" / "lunate.dll"
 ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
+PREFLIGHT_TIMEOUT_SECONDS = 120
+
+
+class PreflightError(RuntimeError):
+    """An on arm that cannot offer semantic_search; the sample must not start."""
 
 
 def write_text_lf(path: Path, text: str) -> None:
@@ -270,6 +277,59 @@ def relative(path: Path) -> str:
         return str(path)
 
 
+def preflight_arm(model: dict, environ: dict, lunate: list[str]) -> None:
+    """Compose the arm's session once, before any question, in the plain print path.
+
+    The JSON print path drops the product's not-offered warning (#1080), so the probe uses plain
+    ``-p``. A short wall-clock limit stops the probe after composition; the warning is already on
+    stderr when the tool could not be offered.
+    """
+    command = semantic_search_preflight_command(lunate, model)
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=REPOSITORY,
+            env=environ,
+            capture_output=True,
+            text=True,
+            timeout=PREFLIGHT_TIMEOUT_SECONDS,
+            check=False,
+        )
+        stderr_text = completed.stderr
+        exit_code = completed.returncode
+    except subprocess.TimeoutExpired as expired:
+        stderr_text = expired.stderr or ""
+        if isinstance(stderr_text, bytes):
+            stderr_text = stderr_text.decode("utf-8", errors="replace")
+        exit_code = None
+    warning = semantic_search_warning(stderr_text)
+    if warning:
+        raise PreflightError(
+            f"arm '{arm_id(model)}' ran with semantic_search on, but the tool was not offered: "
+            f"{warning}"
+        )
+    if exit_code not in (0, 3, 4):
+        detail = (stderr_text or "").strip().splitlines()
+        reason = detail[-1] if detail else "no stderr"
+        raise PreflightError(
+            f"arm '{arm_id(model)}' preflight session exited {exit_code} without composing the "
+            f"tool set: {reason}"
+        )
+
+
+def prepare_on_arm(
+    model: dict, run_dir: Path, environ: dict, lunate: list[str]
+) -> None:
+    """Write an on arm's home and prove it offers the tool before any arm's sample starts."""
+    home = run_dir / "lunate-home" / arm_id(model)
+    arm_env = dict(environ)
+    arm_env.pop("LUNATE_HOME", None)
+    for name, contents in semantic_search_home_files(model).items():
+        write_text_lf(home / name, json.dumps(contents, indent=2) + "\n")
+    arm_env["LUNATE_HOME"] = str(home)
+    preflight_arm(model, arm_env, lunate)
+
+
 def run_arm(
     definition: dict,
     model: dict,
@@ -400,6 +460,15 @@ def main(argv: list[str] | None = None) -> int:
     if run_dir.exists() and any(run_dir.iterdir()):
         print(f"doc-search: the run directory '{run_dir}' is not empty", file=sys.stderr)
         return 2
+
+    for model in definition["models"]:
+        if model.get("semanticSearch") != "on":
+            continue
+        try:
+            prepare_on_arm(model, run_dir, dict(os.environ), lunate)
+        except PreflightError as error:
+            print(f"doc-search: {error}", file=sys.stderr)
+            return 1
 
     remaining = cap
     cap_reached = False

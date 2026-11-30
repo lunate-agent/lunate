@@ -104,10 +104,74 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertIn(
             "semantic_search", (copied / "settings.json").read_text(encoding="utf-8")
         )
+        instance_home = self.run_root("run-home") / "alpha__one-1" / "lunate-home"
+        self.assertIn(
+            "semantic_search",
+            (instance_home / "settings.json").read_text(encoding="utf-8"),
+        )
         run = json.loads((self.run_root("run-home") / "run.json").read_text())
         self.assertEqual(str(home), run["lunateHome"])
         instance = self.run_root("run-home") / "alpha__one-1"
         self.assertIn("LUNATE_HOME=/lunate-run/lunate-home", (instance / "run.sh").read_text())
+
+    def test_a_home_with_a_model_catalog_copies_it_beside_settings_and_providers(self) -> None:
+        home = self.tmp / "home-models"
+        home.mkdir()
+        (home / "settings.json").write_text(
+            json.dumps({"schemaVersion": 2, "tools": {"extra": ["semantic_search"]}}),
+            encoding="utf-8",
+        )
+        (home / "providers.json").write_text(
+            json.dumps({"schemaVersion": 1, "providers": []}), encoding="utf-8"
+        )
+        (home / "models.json").write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 2,
+                    "models": [
+                        {
+                            "id": "bench/embed",
+                            "provider": "openai",
+                            "contextWindow": 8191,
+                            "supportsTools": False,
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-home-models",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            )
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        copied = self.run_root("run-home-models") / "lunate-home"
+        self.assertEqual(
+            ["models.json", "providers.json", "settings.json"],
+            sorted(path.name for path in copied.iterdir()),
+        )
+        self.assertEqual(
+            "bench/embed",
+            json.loads((copied / "models.json").read_text(encoding="utf-8"))["models"][0]["id"],
+        )
+        instance_home = self.run_root("run-home-models") / "alpha__one-1" / "lunate-home"
+        self.assertEqual(
+            "bench/embed",
+            json.loads((instance_home / "models.json").read_text(encoding="utf-8"))["models"][0][
+                "id"
+            ],
+        )
 
     def test_a_home_that_names_a_credential_gets_it_forwarded(self) -> None:
         # #1035: the home's provider is not the chat model's. Forwarding only the chat model's

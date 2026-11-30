@@ -64,6 +64,13 @@ mount.mkdir(parents=True, exist_ok=True)
     encoding="utf-8",
 )
 (mount / "lunate.log").write_text("diagnostic " + secret + "\\n", encoding="utf-8")
+(mount / "preflight.log").write_text(
+    os.environ.get("FAKE_PREFLIGHT_LOG", "preflight composed the tool set\\n"),
+    encoding="utf-8",
+)
+(mount / "preflight-exit-code").write_text(
+    os.environ.get("FAKE_PREFLIGHT_EXIT", "4"), encoding="utf-8"
+)
 (mount / "exit-code").write_text(os.environ.get("FAKE_EXIT", "0"), encoding="utf-8")
 (mount / "patch.diff").write_text(
     "diff --git a/answer.txt b/answer.txt\\nnew file mode 100644\\n"

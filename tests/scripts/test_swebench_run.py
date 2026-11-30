@@ -122,6 +122,12 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         entry = providers[0]
         self.assertEqual("openrouter", entry["kind"])
         self.assertEqual("https://openrouter.ai/api/v1", entry["baseUrl"])
+        self.assertEqual(
+            "https://openrouter.ai/api/v1", entry["baseUrls"]["openai-chat"]
+        )
+        self.assertEqual(
+            "https://openrouter.ai/api/v1/systemone", entry["baseUrls"]["systemone"]
+        )
         self.assertEqual("env:OPENROUTER_API_KEY", entry["credentialReference"])
         self.assertEqual(
             settings["profiles"]["embeddings"]["provider"], entry["name"]
@@ -137,6 +143,38 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
             entry["headers"],
         )
         self.assertNotIn("OPENROUTER_API_KEY", json.dumps(home).replace("env:OPENROUTER_API_KEY", ""))
+
+    def test_the_generated_home_is_the_fixture_the_csharp_binding_test_reads(self) -> None:
+        on = next(
+            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
+        )
+
+        home = semantic_search_home_files(on)
+        fixture = REPOSITORY / "tests" / "fixtures" / "eval" / "semantic-search-on"
+
+        self.assertEqual(
+            ["models.json", "providers.json", "settings.json"],
+            sorted(home),
+        )
+        for name, payload in home.items():
+            with self.subTest(name=name):
+                self.assertEqual(
+                    payload,
+                    json.loads((fixture / name).read_text(encoding="utf-8")),
+                )
+
+    def test_the_home_overlays_the_openrouter_embedding_model(self) -> None:
+        on = next(
+            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
+        )
+
+        overlay = semantic_search_home_files(on)["models.json"]["models"][0]
+
+        self.assertEqual("openrouter/openai/text-embedding-3-small", overlay["id"])
+        self.assertEqual("openrouter", overlay["provider"])
+        self.assertEqual("openai/text-embedding-3-small", overlay["wireId"])
+        self.assertEqual("openai-chat", overlay["apiFamily"])
+        self.assertEqual(["embeddings"], overlay["capabilities"]["apis"])
 
     def test_the_on_arms_home_credential_is_the_one_the_run_forwards(self) -> None:
         on = next(

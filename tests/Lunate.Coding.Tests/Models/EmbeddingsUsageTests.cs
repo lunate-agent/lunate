@@ -1,4 +1,5 @@
 using Lunate.Ai;
+using Lunate.TestSupport;
 
 namespace Lunate.Coding.Tests;
 
@@ -95,6 +96,50 @@ public sealed class EmbeddingsUsageTests
         string warning = Assert.Single(warnings);
         Assert.Contains("usages.embeddings", warning, StringComparison.Ordinal);
         Assert.Contains("semantic_search", warning, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_generated_benchmark_on_home_binds_the_embeddings_profile()
+    {
+        using var temp = new TempDirectory();
+        string fixture = Path.Combine(
+            RepositoryRoot.Find(),
+            "tests",
+            "fixtures",
+            "eval",
+            "semantic-search-on"
+        );
+        foreach (string name in new[] { "settings.json", "providers.json", "models.json" })
+        {
+            File.Copy(Path.Combine(fixture, name), temp.File(name));
+        }
+
+        Func<string, string?> environment = name =>
+            name == "OPENROUTER_API_KEY" ? "sk-or-fixture" : null;
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), environment);
+        AuthStore auth = AuthStore.Load(temp.File("auth.json"), environment);
+        ProviderStore providers = ProviderStore.Load(temp.File("providers.json"), auth, []);
+        ModelCatalog catalog = ModelCatalog.Load(temp.File("models.json"));
+        List<string> warnings = [];
+
+        EmbeddingsBinding? binding = EmbeddingsUsage.TryResolve(
+            settings,
+            providers.Entries,
+            catalog,
+            auth,
+            environment,
+            new ChatClientFactory(
+                Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance
+            ),
+            context: null,
+            warnings.Add
+        );
+
+        Assert.Empty(warnings);
+        EmbeddingsBinding resolved = Assert.IsType<EmbeddingsBinding>(binding);
+        Assert.Equal("embeddings", resolved.ProfileName);
+        Assert.Equal("openrouter", resolved.ProviderKind);
+        Assert.Equal("openrouter/openai/text-embedding-3-small", resolved.ModelId);
     }
 
     private static ResolvedModelProfile Profile(
