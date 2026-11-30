@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,7 @@ from swebench_run_support import (  # noqa: E402
     evidence_path,
     instance_spend,
     load_definition,
+    load_presets,
     load_subset,
     official_counts,
     priced_spend,
@@ -33,6 +35,7 @@ from swebench_run_support import (  # noqa: E402
 )
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
+from swebench_support import forwarded_environment, home_credentials  # noqa: E402
 import swebench_run  # noqa: E402
 
 EVAL = REPOSITORY / "eval" / "swebench"
@@ -84,9 +87,9 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["OPENCODE_GO_API_KEY"], arm_credentials(off))
         self.assertEqual("on", on["semanticSearch"])
         self.assertTrue(semantic_search_enabled(on))
-        self.assertEqual("google/gemini-embedding-001", embeddings_model_id(on))
+        self.assertEqual("openrouter/openai/text-embedding-3-small", embeddings_model_id(on))
         self.assertEqual(
-            {"OPENCODE_GO_API_KEY", "GOOGLE_API_KEY"}, set(arm_credentials(on))
+            {"OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY"}, set(arm_credentials(on))
         )
         # Apart from the tool's state and the note, the two Lunate arms are the same arm.
         tool_only = ("arm", "semanticSearch", "embeddings", "note")
@@ -109,19 +112,49 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["semantic_search"], settings["tools"]["extra"])
         self.assertEqual("embeddings", settings["usages"]["embeddings"])
         self.assertEqual(
-            "google/gemini-embedding-001",
+            "openrouter/openai/text-embedding-3-small",
             settings["profiles"]["embeddings"]["model"],
         )
         # The chat model stays on --model, so the home carries no chat profile.
         self.assertNotIn("chat", settings["usages"])
         self.assertEqual(1, len(providers))
         entry = providers[0]
-        self.assertEqual("google", entry["kind"])
-        self.assertEqual("env:GOOGLE_API_KEY", entry["credentialReference"])
+        self.assertEqual("openrouter", entry["kind"])
+        self.assertEqual("https://openrouter.ai/api/v1", entry["baseUrl"])
+        self.assertEqual("env:OPENROUTER_API_KEY", entry["credentialReference"])
         self.assertEqual(
             settings["profiles"]["embeddings"]["provider"], entry["name"]
         )
-        self.assertNotIn("GOOGLE_API_KEY", json.dumps(home).replace("env:GOOGLE_API_KEY", ""))
+        # The entry is the openrouter preset's own headers, so the provider's attribution
+        # headers travel with the arm's embeddings calls; a preset that drops them fails here.
+        self.assertEqual(load_presets()["openrouter"]["headers"], entry["headers"])
+        self.assertEqual(
+            {
+                "HTTP-Referer": "https://github.com/lunate-agent/lunate",
+                "X-Title": "Lunate",
+            },
+            entry["headers"],
+        )
+        self.assertNotIn("OPENROUTER_API_KEY", json.dumps(home).replace("env:OPENROUTER_API_KEY", ""))
+
+    def test_the_on_arms_home_credential_is_the_one_the_run_forwards(self) -> None:
+        on = next(
+            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = swebench_run.write_semantic_search_home(Path(directory), on)
+            names = home_credentials(home)
+
+        # What the adapter forwards for this arm: --env OPENROUTER_API_KEY, whichever route names
+        # it. The home's provider entry is the route the tool-on arm resolves its embeddings on.
+        self.assertEqual(["OPENROUTER_API_KEY"], names)
+        self.assertIn("OPENROUTER_API_KEY", arm_credentials(on))
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-test"}):
+            forwarded = forwarded_environment(names)
+        # run.json's forwardedEnvironment is exactly these keys (scripts/eval/swebench.py:168,196).
+        self.assertEqual({"OPENROUTER_API_KEY": "sk-or-test"}, forwarded)
+        self.assertEqual(["OPENROUTER_API_KEY"], sorted(forwarded))
 
     def test_a_second_decision_arm_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -628,6 +661,114 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
         row = self.run_baseline_with_cost(0.0423)
 
         self.assertAlmostEqual(0.0423, row["spendUsd"])
+
+
+class SwebenchRunBaselineCountTests(unittest.TestCase):
+    """One official report per instance is not an arm: the arm's counts are their sum."""
+
+    def report(self, root: Path, name: str, payload: dict) -> None:
+        (root / name).write_text(json.dumps(payload), encoding="utf-8")
+
+    def test_the_counts_aggregate_every_per_instance_report_of_the_arm(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-alpha__one-1.json",
+                {
+                    "resolved_instances": 1,
+                    "unresolved_instances": 0,
+                    "dataset_instances": 1,
+                    "resolved_ids": ["alpha__one-1"],
+                },
+            )
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-beta__two-2.json",
+                {
+                    "resolved_instances": 1,
+                    "unresolved_instances": 0,
+                    "dataset_instances": 1,
+                    "resolved_ids": ["beta__two-2"],
+                },
+            )
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-gamma__three-3.json",
+                {
+                    "resolved_instances": 0,
+                    "unresolved_instances": 1,
+                    "dataset_instances": 1,
+                    "unresolved_ids": ["gamma__three-3"],
+                },
+            )
+
+            counts = swebench_baseline.baseline_counts(
+                root, "baseline-budget", ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+            )
+
+        # Each report counts its own single instance; the arm's count is their sum, never one file.
+        self.assertEqual(3, counts["total"])
+        self.assertEqual(2, counts["resolved"])
+        self.assertEqual(1, counts["unresolved"])
+        self.assertEqual(["alpha__one-1", "beta__two-2"], counts["resolvedIds"])
+        self.assertEqual(["gamma__three-3"], counts["unresolvedIds"])
+
+    def test_another_arms_report_is_not_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-alpha__one-1.json",
+                {"resolved_instances": 1, "dataset_instances": 1, "resolved_ids": ["alpha__one-1"]},
+            )
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-other-beta__two-2.json",
+                {"resolved_instances": 7, "dataset_instances": 7, "resolved_ids": ["beta__two-2"]},
+            )
+
+            counts = swebench_baseline.baseline_counts(
+                root, "baseline-budget", ["alpha__one-1", "beta__two-2"]
+            )
+
+        self.assertEqual(1, counts["total"])
+        self.assertEqual(["alpha__one-1"], counts["resolvedIds"])
+
+    def test_a_prefix_related_arms_report_is_not_counted(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-alpha__one-1.json",
+                {"resolved_instances": 1, "dataset_instances": 1, "resolved_ids": ["alpha__one-1"]},
+            )
+            self.report(
+                root,
+                "opencode-go__deepseek-v4.1-flash.baseline-budget-plus-beta__two-2.json",
+                {"resolved_instances": 1, "dataset_instances": 1, "resolved_ids": ["beta__two-2"]},
+            )
+
+            budget = swebench_baseline.baseline_counts(
+                root, "baseline-budget", ["alpha__one-1", "beta__two-2"]
+            )
+            budget_plus = swebench_baseline.baseline_counts(
+                root, "baseline-budget-plus", ["alpha__one-1", "beta__two-2"]
+            )
+
+        # One arm id is a prefix of the other's run id; neither arm's counts include the other's.
+        self.assertEqual(1, budget["total"])
+        self.assertEqual(["alpha__one-1"], budget["resolvedIds"])
+        self.assertEqual(1, budget_plus["total"])
+        self.assertEqual(["beta__two-2"], budget_plus["resolvedIds"])
+
+    def test_an_arm_without_reports_has_no_counts(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            counts = swebench_baseline.baseline_counts(
+                Path(directory), "baseline-budget", ["alpha__one-1"]
+            )
+
+        self.assertIsNone(counts)
 
 
 class SwebenchRunSummaryTests(unittest.TestCase):
@@ -1426,6 +1567,143 @@ class SwebenchRunCapTests(unittest.TestCase):
         # never the decision arm beside it.
         self.assertEqual(["budget"], tiers)
         self.assertEqual(["baseline"], [item["armId"] for item in arm["arms"]])
+
+
+class SwebenchRunShortSampleTests(unittest.TestCase):
+    """An arm short of the sample must not leave a green run behind."""
+
+    def write_run(self, root: Path, instances: list[str]) -> Path:
+        (root / "instances.txt").write_text(
+            "".join(f"{instance}\n" for instance in instances), encoding="utf-8"
+        )
+        config = root / "run.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "dataset": "SWE-bench/SWE-bench_Verified",
+                    "split": "test",
+                    "instancesFile": "instances.txt",
+                    "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
+                    "instanceTimeoutSeconds": 60,
+                    "models": [
+                        {"tier": "budget", "id": "opencode-go/budget", "credential": "KEY"},
+                        {
+                            "arm": "baseline",
+                            "tool": "mini-swe-agent",
+                            "tier": "budget",
+                            "id": "opencode-go/budget",
+                            "credential": "KEY",
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return config
+
+    def run_with(self, root: Path, config: Path, lunate, baseline, limit: int | None = None) -> int:
+        arguments = [
+            "--config",
+            str(config),
+            "--work-dir",
+            str(root / "work"),
+            "--summary-dir",
+            str(root),
+            "--run-id",
+            "run-1",
+            "--arm",
+            "all",
+            "--lunate-bin",
+            str(root / "lunate"),
+            "--mini-extra",
+            "mini-extra",
+            "--keep-images",
+        ]
+        if limit is not None:
+            arguments += ["--limit", str(limit)]
+        with mock.patch.object(
+            swebench_run, "run_lunate_instance", side_effect=lunate
+        ), mock.patch.object(swebench_run, "run_baseline_instance", side_effect=baseline):
+            return swebench_run.main(arguments)
+
+    def row(self, instance_id: str, spend: object) -> dict:
+        return {"instanceId": instance_id, "resolved": False, "spendUsd": spend, "failure": None}
+
+    def test_an_arm_short_of_the_sample_fails_the_run(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+
+        def lunate(definition, instance_id, model, work_root, remaining):
+            return self.row(instance_id, 0.1)
+
+        def baseline(definition, instance_id, model, work_root, remaining):
+            # The first instance is unpriced, which stops the arm where the cap rule says it does.
+            return self.row(instance_id, None if instance_id == "alpha__one-1" else 0.1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+
+            result = self.run_with(root, config, lunate, baseline)
+
+            arm = json.loads((root / "run-1.baseline.json").read_text(encoding="utf-8"))
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertEqual(1, result)
+        self.assertTrue(arm["failed"])
+        self.assertEqual(["baseline"], arm["shortArms"])
+        baseline_arm = next(item for item in summary["arms"] if item.get("armId") == "baseline")
+        self.assertTrue(baseline_arm["failed"])
+        self.assertEqual(1, baseline_arm["attempted"])
+        self.assertEqual(3, baseline_arm["sampleSize"])
+        self.assertEqual("1 of 3 instances", baseline_arm["shortfall"])
+        lunate_arm = next(item for item in summary["arms"] if item.get("armId") is None)
+        self.assertFalse(lunate_arm["failed"])
+        self.assertTrue(summary["failed"])
+        self.assertEqual(["baseline"], summary["shortArms"])
+        self.assertIn("failed (1 of 3 instances)", markdown)
+
+    def test_a_complete_run_exits_zero_and_records_no_failed_arm(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            return self.row(instance_id, 0.1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+
+            result = self.run_with(root, config, runner, runner)
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertEqual(0, result)
+        self.assertFalse(summary["failed"])
+        self.assertEqual([], summary["shortArms"])
+        self.assertEqual([3, 3], [item["attempted"] for item in summary["arms"]])
+        self.assertNotIn("failed (", markdown)
+
+    def test_a_smoke_run_is_complete_when_every_arm_attempts_its_selection(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            return self.row(instance_id, 0.1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+
+            result = self.run_with(root, config, runner, runner, limit=2)
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+
+        # The sample is the selected subset, so a --limit run is complete when every arm ran it.
+        self.assertEqual(0, result)
+        self.assertEqual(2, summary["total"])
+        self.assertFalse(summary["failed"])
+        self.assertEqual([2, 2], [item["attempted"] for item in summary["arms"]])
+        self.assertEqual([2, 2], [item["sampleSize"] for item in summary["arms"]])
 
 
 class SwebenchRunRowTests(unittest.TestCase):

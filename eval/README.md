@@ -143,13 +143,13 @@ embedding profile, so a comparison of the tool is two arms that differ in it, pl
 | Arm | Tool | `semanticSearch` | Model |
 | --- | --- | --- | --- |
 | `semantic-search-off` | lunate | off, no prepared home | `opencode-go/deepseek-v4.1-flash` |
-| `semantic-search-on` | lunate | on, `google/gemini-embedding-001` | `opencode-go/deepseek-v4.1-flash` |
+| `semantic-search-on` | lunate | on, `openrouter/openai/text-embedding-3-small` | `opencode-go/deepseek-v4.1-flash` |
 | `baseline` | mini-swe-agent | — | `opencode-go/deepseek-v4.1-flash` |
 
 The arms are data in `eval/swebench/run.json`: each names its `tool` (`lunate` or `mini-swe-agent`),
 its `tier`, its model id and the credential variable that serves it, and a Lunate arm names
 `semanticSearch` (`on` or `off`). An `on` arm also names the embeddings model and that model's
-credential (`GOOGLE_API_KEY` for `google/gemini-embedding-001`); an `off` arm names neither, and a
+credential (`OPENROUTER_API_KEY` for `openrouter/openai/text-embedding-3-small`); an `off` arm names neither, and a
 `mini-swe-agent` arm cannot enable a Lunate tool. The definition loader refuses a malformed arm
 instead of skipping it, a baseline arm whose model no Lunate arm runs, and a decision arm that names
 any tool but `lunate` — mini-swe-agent has no decision layer to run it.
@@ -167,7 +167,7 @@ The index the tool builds is cached under `LUNATE_HOME`, inside the per-instance
 `--arm all` runs the two Lunate arms and then the baseline arm on the one pinned sample:
 
 ```bash
-export OPENCODE_GO_API_KEY=... GOOGLE_API_KEY=...
+export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
 python3 scripts/eval/swebench_run.py --arm all \
   --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
 ```
@@ -255,7 +255,7 @@ Run every arm and write the summary:
 ```bash
 dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true \
   -p:PublishSingleFile=true -o artifacts/linux-x64
-export OPENCODE_GO_API_KEY=... GOOGLE_API_KEY=...
+export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
 python3 scripts/eval/swebench_run.py --arm all \
   --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
 ```
@@ -279,7 +279,20 @@ count, spend, steps, wall time and cost per resolved instance, and each instance
 verdict, spend, steps, tokens, search calls and `seconds`. When an instance's spend cannot be priced in either arm,
 the run stops and the summary reports that instance as unpriced and the run total as unknown —
 never the cap or a number above it. A mini-swe-agent trajectory whose `instance_cost` is missing or
-non-positive is unpriced, not zero spend. The committed `eval/swebench/summary.json` and
+non-positive is unpriced, not zero spend. Every arm's total is the number of instances it
+attempted — one summary row per attempt — and the runner compares each arm's attempt count with the
+sample it selected. mini-swe-agent runs one instance per invocation, so the official harness writes
+one `*.<run-id>.json` per instance with `dataset_instances: 1`; the baseline arm sums those reports
+across the arm instead of reading one of them, because a single report can only ever say one. It
+selects them by the arm's whole run id (`<arm-prefix>-<instance>`), so a report from an arm whose id
+starts with another's — `baseline-budget-plus` beside `baseline-budget` — is never counted in the
+other arm's sum. When
+any arm attempted fewer instances than the sample — a cost or unpriced-instance stop leaves an arm
+short — the runner exits 1, `summary.json` records `failed: true` with the `shortArms`, each arm
+carries `attempted`, `sampleSize`, `failed` and its `shortfall`, and `summary.md` marks the row
+`failed (n of N)` and names the failed arms. A run where every arm attempted every selected
+instance exits 0; the sample is the selected subset, so a `--limit` smoke run is complete when every
+arm attempts those instances. The committed `eval/swebench/summary.json` and
 `summary.md` are the evidence, and each instance row's `workDir` points at the committed evidence
 under `eval/swebench/runs/<run-id>/`: that instance's `predictions.jsonl` and, when it submitted a
 patch, the official `report.json`. The orchestrator's default `--work-dir` is
@@ -290,6 +303,27 @@ deliberately.
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
 images have no ICU.
+
+## The prose doc-search eval
+
+`semantic_search` was called zero times on SWE-bench code instances (#1028); the prose case is
+measured separately, with questions whose answers are a requirement in `openspec/specs/`, a decision
+in `adr/` or a section of `docs/`.
+
+- The set is [`eval/doc-search/questions.json`](doc-search/questions.json): 25 questions, each with
+the repository-relative file and the section heading that answers it, phrased differently from the
+heading. A test asserts every question names a file and section that exist.
+- The arms are data in [`eval/doc-search/run.json`](doc-search/run.json): `tool-off`, `tool-on` (a
+prepared `LUNATE_HOME` enabling the tool and binding `usages.embeddings`) and `tool-on-hint` (the
+same home plus an explicit prompt hint), all on the budget model, under one US$2.00 cap.
+- `scripts/eval/doc_search.py` runs every arm on every question in this checkout and writes each
+question's answer and record plus `summary.json` / `summary.md` to
+`eval/doc-search/runs/<run-id>/`. Per question and per arm it records the right file/section, steps,
+input/output tokens, spend and `semantic_search` calls. Only the summary and the answers are meant
+to be committed; the index cache and raw trajectories are ignored.
+
+The command and the measurement fields are documented in
+[`docs/dev/eval/doc-search.md`](../docs/dev/eval/doc-search.md).
 
 ## Row schema
 

@@ -1,0 +1,412 @@
+"""The prose doc-search eval: the committed set, its definition, and the three-arm harness.
+
+The harness is ``scripts/eval/doc_search.py``. These tests need neither credentials nor a live
+model: the three arms drive a fake Lunate binary that writes the same JSON event lines print mode
+writes.
+"""
+
+import contextlib
+import io
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
+
+import doc_search  # noqa: E402
+from swebench_run_support import semantic_search_home_files  # noqa: E402
+
+DOC_SEARCH = REPOSITORY / "eval" / "doc-search"
+QUESTIONS = DOC_SEARCH / "questions.json"
+DEFINITION = DOC_SEARCH / "run.json"
+MODEL = "opencode-go/deepseek-v4.1-flash"
+EMBEDDINGS = "openrouter/openai/text-embedding-3-small"
+HINT = (
+    "Locate the answer with semantic_search first: search for the concept in the question, "
+    "then read the file and section it returns. Do not answer from memory."
+)
+
+FAKE_LUNATE = '''\
+#!{python}
+import json
+import os
+import sys
+from pathlib import Path
+
+prompt = sys.argv[-1]
+questions = json.loads(Path(os.environ["FAKE_DOC_QUESTIONS"]).read_text())["questions"]
+entry = next((question for question in questions if question["question"] in prompt), None)
+mode = os.environ.get("FAKE_DOC_MODE", "right")
+answer = ""
+if entry is not None:
+    if mode == "right":
+        answer = entry["file"] + "\\n" + entry["section"]
+    elif mode == "partial":
+        answer = entry["file"]
+if os.environ.get("FAKE_DOC_LOG"):
+    with (Path(os.environ["FAKE_DOC_LOG"]) / "calls.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps({{"home": os.environ.get("LUNATE_HOME", ""), "prompt": prompt,
+                              "argv": sys.argv[1:]}}) + "\\n")
+
+cost = float(os.environ.get("FAKE_DOC_COST", "0.01"))
+print(json.dumps({{"type": "usage_updated", "modelId": "fake/chat", "costUsd": cost,
+                  "usage": {{"inputTokenCount": 100, "outputTokenCount": 10}}}}))
+if os.environ.get("LUNATE_HOME"):
+    print(json.dumps({{"type": "tool_call_start", "toolName": "semantic_search"}}))
+print(json.dumps({{"type": "text_message_start", "messageId": "m1"}}))
+print(json.dumps({{"type": "text_message_content", "messageId": "m1", "text": answer}}))
+print(json.dumps({{"type": "text_message_end", "messageId": "m1"}}))
+print(json.dumps({{"type": "run_finished", "stopReason": "stop"}}))
+'''
+
+
+def headings(path: Path) -> list[str]:
+    found = []
+    fence = None
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.lstrip()
+        if stripped[:3] in ("```", "~~~"):
+            fence = None if fence == stripped[:3] else (fence or stripped[:3])
+            continue
+        if fence:
+            continue
+        match = re.match(r"^(#{1,6})\s+(.*?)\s*#*\s*$", line)
+        if match:
+            found.append(match.group(2))
+    return found
+
+
+def three_arms() -> list[dict]:
+    return [
+        {
+            "arm": "tool-off",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "off",
+        },
+        {
+            "arm": "tool-on",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "on",
+            "embeddings": {"id": EMBEDDINGS, "credential": "EMBED_KEY"},
+        },
+        {
+            "arm": "tool-on-hint",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "on",
+            "embeddings": {"id": EMBEDDINGS, "credential": "EMBED_KEY"},
+            "hint": HINT,
+        },
+    ]
+
+
+def definition(arms: list[dict] | None = None, cap: float = 2.0) -> dict:
+    return {
+        "schemaVersion": 1,
+        "questionSet": "eval/doc-search/questions.json",
+        "answerInstruction": "Answer with the repository-relative file and the section heading.",
+        "limits": {"maxCostUsd": cap},
+        "questionTimeoutSeconds": 60,
+        "models": arms or three_arms_default(),
+    }
+
+
+def three_arms_default() -> list[dict]:
+    return three_arms()
+
+
+class DocSearchQuestionSetTests(unittest.TestCase):
+    """The committed set: size, ids, and that every answer location exists."""
+
+    def setUp(self) -> None:
+        self.questions = json.loads(QUESTIONS.read_text(encoding="utf-8"))["questions"]
+
+    def test_the_set_has_the_cards_size_and_unique_ids(self):
+        self.assertGreaterEqual(len(self.questions), 20)
+        self.assertLessEqual(len(self.questions), 30)
+        ids = [question["id"] for question in self.questions]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_every_question_names_a_file_and_section_that_exist(self):
+        for question in self.questions:
+            with self.subTest(question=question["id"]):
+                path = REPOSITORY / question["file"]
+                self.assertTrue(path.is_file(), f"{question['file']} does not exist")
+                self.assertIn(question["section"], headings(path))
+
+    def test_questions_are_phrased_differently_from_their_headings(self):
+        for question in self.questions:
+            with self.subTest(question=question["id"]):
+                self.assertNotEqual(
+                    question["question"].strip().lower(), question["section"].strip().lower()
+                )
+                self.assertNotIn(question["section"].lower(), question["question"].lower())
+
+    def test_the_loader_refuses_a_question_that_copies_its_heading(self):
+        document = {
+            "questions": [
+                {
+                    "id": "copied",
+                    "file": "adr/0003-loop-own-vs-maf-harness.md",
+                    "section": "Decision",
+                    "question": "What is the Decision here?",
+                }
+            ]
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "questions.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with self.assertRaises(ValueError) as raised:
+                doc_search.load_questions({"questionSet": "unused"}, path)
+        self.assertIn("repeats its section heading", str(raised.exception))
+
+    def test_the_answers_live_in_specs_adrs_and_docs(self):
+        roots = {question["file"].split("/", 1)[0] for question in self.questions}
+        self.assertEqual(roots, {"openspec", "adr", "docs"})
+
+
+class DocSearchDefinitionTests(unittest.TestCase):
+    def load(self, document: dict) -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            return doc_search.load_definition(path)
+
+    def assert_refused(self, document: dict, expected: str) -> None:
+        with self.assertRaises(ValueError) as raised:
+            self.load(document)
+        self.assertIn(expected, str(raised.exception))
+
+    def test_the_committed_definition_names_the_three_arms_and_the_cap(self):
+        loaded = doc_search.load_definition(DEFINITION)
+        by_arm = {model["arm"]: model for model in loaded["models"]}
+        self.assertEqual(sorted(by_arm), ["tool-off", "tool-on", "tool-on-hint"])
+        self.assertEqual({model["id"] for model in loaded["models"]}, {MODEL})
+        self.assertEqual(by_arm["tool-off"]["semanticSearch"], "off")
+        self.assertNotIn("embeddings", by_arm["tool-off"])
+        self.assertEqual(by_arm["tool-on"]["embeddings"]["id"], EMBEDDINGS)
+        self.assertEqual(by_arm["tool-on-hint"]["embeddings"]["id"], EMBEDDINGS)
+        self.assertIn("semantic_search", by_arm["tool-on-hint"]["hint"])
+        self.assertNotIn("hint", by_arm["tool-on"])
+        self.assertEqual(loaded["limits"]["maxCostUsd"], 2.0)
+
+    def test_the_committed_on_arms_bind_the_openrouter_route(self):
+        loaded = doc_search.load_definition(DEFINITION)
+        by_arm = {model["arm"]: model for model in loaded["models"]}
+        for arm in ("tool-on", "tool-on-hint"):
+            self.assertEqual(
+                by_arm[arm]["embeddings"],
+                {"id": EMBEDDINGS, "credential": "OPENROUTER_API_KEY"},
+            )
+        entry = semantic_search_home_files(by_arm["tool-on"])["providers.json"]["providers"][0]
+        self.assertEqual(entry["kind"], "openrouter")
+        self.assertEqual(entry["credentialReference"], "env:OPENROUTER_API_KEY")
+        self.assertEqual(entry["headers"]["X-Title"], "Lunate")
+
+    def test_a_missing_arm_is_refused(self):
+        self.assert_refused(definition(three_arms()[:2]), "exactly the arms")
+
+    def test_an_on_arm_without_an_embeddings_model_is_refused(self):
+        broken = three_arms()
+        del broken[1]["embeddings"]
+        self.assert_refused(definition(broken), "names no embeddings model")
+
+    def test_an_off_arm_with_an_embeddings_model_is_refused(self):
+        broken = three_arms()
+        broken[0]["embeddings"] = {"id": EMBEDDINGS, "credential": "EMBED_KEY"}
+        self.assert_refused(definition(broken), "is off but names an embeddings model")
+
+    def test_no_positive_cap_is_refused(self):
+        self.assert_refused(definition(cap=0), "positive maxCostUsd")
+
+    def test_a_hint_arm_without_hint_text_is_refused(self):
+        broken = three_arms()
+        del broken[2]["hint"]
+        self.assert_refused(definition(broken), "must carry its hint text")
+
+
+class DocSearchHarnessTests(unittest.TestCase):
+    """The three-arm run, with a fake Lunate writing print-mode's JSON lines."""
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name)
+        self.fake = self.root / "lunate"
+        self.fake.write_text(FAKE_LUNATE.format(python=sys.executable), encoding="utf-8")
+        self.fake.chmod(0o755)
+        self.questions = {
+            "schemaVersion": 1,
+            "questions": [
+                {
+                    "id": "first",
+                    "file": "docs/dev/architecture.md",
+                    "section": "The event path",
+                    "question": "How does an event reach the terminal?",
+                },
+                {
+                    "id": "second",
+                    "file": "adr/0003-loop-own-vs-maf-harness.md",
+                    "section": "Why the tool loop must be ours",
+                    "question": "Why is the tool loop ours?",
+                },
+            ],
+        }
+        self.questions_path = self.root / "questions.json"
+        self.questions_path.write_text(json.dumps(self.questions), encoding="utf-8")
+        self.config_path = self.root / "run.json"
+        self.config_path.write_text(json.dumps(definition()), encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def execute(self, **overrides: object) -> tuple[int, Path]:
+        work_dir = self.root / "runs"
+        run_dir = work_dir / "test-run"
+        environment = {
+            "CHAT_KEY": "chat-secret",
+            "EMBED_KEY": "embed-secret",
+            "FAKE_DOC_QUESTIONS": str(self.questions_path),
+            "FAKE_DOC_LOG": str(self.root),
+        }
+        environment.update(overrides)
+        with (
+            patch.dict(os.environ, environment, clear=False),
+            contextlib.redirect_stdout(io.StringIO()),
+        ):
+            code = doc_search.main(
+                [
+                    "--config",
+                    str(self.config_path),
+                    "--questions",
+                    str(self.questions_path),
+                    "--lunate-bin",
+                    str(self.fake),
+                    "--work-dir",
+                    str(work_dir),
+                    "--run-id",
+                    "test-run",
+                ]
+            )
+        return code, run_dir
+
+    def calls(self) -> list[dict]:
+        path = self.root / "calls.jsonl"
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+
+    def summary(self, run_dir: Path) -> dict:
+        return json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+
+    def test_the_three_arms_differ_only_in_the_home_and_the_hint(self):
+        code, run_dir = self.execute()
+
+        self.assertEqual(code, 0)
+        calls = self.calls()
+        self.assertEqual(len(calls), 6)
+        with_home = [call for call in calls if call["home"]]
+        self.assertEqual(len(with_home), 4)
+        self.assertEqual(len([call for call in calls if not call["home"]]), 2)
+        hinted = [call for call in calls if HINT in call["prompt"]]
+        self.assertEqual(len(hinted), 2)
+        self.assertTrue(all(call["home"].endswith("tool-on-hint") for call in hinted))
+
+        for call in calls:
+            self.assertIn("--model", call["argv"])
+            self.assertEqual(call["argv"][call["argv"].index("--model") + 1], MODEL)
+
+        summary = self.summary(run_dir)
+        self.assertEqual(summary["total"], 2)
+        self.assertEqual(summary["maxCostUsd"], 2.0)
+        by_arm = {arm["armId"]: arm for arm in summary["arms"]}
+        self.assertEqual(by_arm["tool-off"]["semanticSearchCalls"], 0)
+        self.assertEqual(by_arm["tool-on"]["semanticSearchCalls"], 2)
+        self.assertEqual(by_arm["tool-on-hint"]["semanticSearchCalls"], 2)
+        self.assertEqual(by_arm["tool-off"]["resolved"], 2)
+        self.assertEqual(by_arm["tool-off"]["steps"], 2)
+        self.assertEqual(by_arm["tool-off"]["inputTokens"], 200)
+        self.assertEqual(by_arm["tool-off"]["outputTokens"], 20)
+        self.assertEqual(by_arm["tool-off"]["spendUsd"], 0.02)
+        self.assertEqual(by_arm["tool-off"]["costPerResolvedUsd"], 0.01)
+        self.assertIn("definition", summary)
+        self.assertEqual(
+            [model["arm"] for model in summary["definition"]["models"]],
+            ["tool-off", "tool-on", "tool-on-hint"],
+        )
+
+    def test_every_question_passes_the_arms_declared_chat_model(self):
+        other = "opencode-go/other-budget-model"
+        arms = three_arms()
+        for arm in arms:
+            arm["id"] = other
+        self.config_path.write_text(json.dumps(definition(arms)), encoding="utf-8")
+
+        code, _ = self.execute()
+
+        self.assertEqual(code, 0)
+        calls = self.calls()
+        self.assertEqual(len(calls), 6)
+        for call in calls:
+            self.assertIn("--model", call["argv"])
+            self.assertEqual(call["argv"][call["argv"].index("--model") + 1], other)
+
+    def test_a_found_file_without_the_section_is_unresolved(self):
+        code, run_dir = self.execute(FAKE_DOC_MODE="partial")
+
+        self.assertEqual(code, 0)
+        summary = self.summary(run_dir)
+        for arm in summary["arms"]:
+            for row in arm["instances"]:
+                self.assertTrue(row["fileFound"])
+                self.assertFalse(row["sectionFound"])
+                self.assertFalse(row["resolved"])
+            self.assertEqual(arm["resolved"], 0)
+            self.assertIsNone(arm["costPerResolvedUsd"])
+
+    def test_the_cap_stops_the_run_and_reports_the_spend(self):
+        self.config_path.write_text(json.dumps(definition(cap=0.01)), encoding="utf-8")
+        code, run_dir = self.execute(FAKE_DOC_COST="0.01")
+
+        self.assertEqual(code, 0)
+        summary = self.summary(run_dir)
+        rows = [row for arm in summary["arms"] for row in arm["instances"]]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(summary["capReached"])
+        self.assertEqual(summary["totalSpendUsd"], 0.01)
+
+    def test_a_missing_credential_refuses_before_any_question(self):
+        with (
+            patch.dict(os.environ, {"CHAT_KEY": "chat-secret", "EMBED_KEY": ""}, clear=False),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            code = doc_search.main(
+                [
+                    "--config",
+                    str(self.config_path),
+                    "--questions",
+                    str(self.questions_path),
+                    "--lunate-bin",
+                    str(self.fake),
+                    "--work-dir",
+                    str(self.root / "runs"),
+                    "--run-id",
+                    "refused",
+                ]
+            )
+
+        self.assertEqual(code, 2)
+        self.assertFalse((self.root / "runs" / "refused").exists())
+        self.assertFalse((self.root / "calls.jsonl").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

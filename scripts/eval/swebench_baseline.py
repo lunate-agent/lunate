@@ -73,18 +73,37 @@ def baseline_spend(info: dict) -> float | None:
     return None
 
 
-def baseline_counts(work_root: Path, run_id: str) -> dict | None:
-    summaries = sorted(work_root.glob(f"*.{run_id}.json"), key=lambda path: path.stat().st_mtime)
+def baseline_counts(work_root: Path, arm_prefix: str, instances: list[str]) -> dict | None:
+    """The arm's official counts, summed over every per-instance report it wrote.
+
+    mini-swe-agent runs one instance per invocation, so the official harness writes one
+    ``*.<run-id>.json`` per instance whose ``dataset_instances`` is 1. Reading the latest file alone
+    would report the arm as one instance however many it ran, so the counts are the sum over every
+    report of the arm's own run ids: ``{arm_prefix}-{safe(instance)}`` for each instance the arm was
+    given. Selecting by the whole run id keeps a prefix-related arm out of the sum — aggregating
+    ``baseline-budget`` must not count a ``baseline-budget-plus`` arm's report.
+    """
+    run_ids = tuple(f".{arm_prefix}-{safe(instance)}.json" for instance in instances)
+    summaries = sorted(path for path in work_root.glob("*.json") if path.name.endswith(run_ids))
     if not summaries:
         return None
-    results = json.loads(summaries[-1].read_text(encoding="utf-8"))
-    return {
-        "resolved": int(results.get("resolved_instances") or 0),
-        "unresolved": int(results.get("unresolved_instances") or 0),
-        "total": int(results.get("dataset_instances") or 0),
-        "resolvedIds": list(results.get("resolved_ids") or []),
-        "unresolvedIds": list(results.get("unresolved_ids") or []),
+    counts = {
+        "resolved": 0,
+        "unresolved": 0,
+        "total": 0,
+        "resolvedIds": [],
+        "unresolvedIds": [],
     }
+    for summary in summaries:
+        results = json.loads(summary.read_text(encoding="utf-8"))
+        counts["resolved"] += int(results.get("resolved_instances") or 0)
+        counts["unresolved"] += int(results.get("unresolved_instances") or 0)
+        counts["total"] += int(results.get("dataset_instances") or 0)
+        for key, lane in (("resolved_ids", "resolvedIds"), ("unresolved_ids", "unresolvedIds")):
+            for instance in results.get(key) or []:
+                if instance not in counts[lane]:
+                    counts[lane].append(instance)
+    return counts
 
 
 def run_baseline_instance(
@@ -148,7 +167,11 @@ def run_baseline_instance(
     ]
     eval_log = work_root / "logs" / f"baseline-eval-{arm_id(model)}-{safe(instance_id)}.log"
     eval_result = run_command(eval_command, cwd=baseline_root, env=os.environ.copy(), log=eval_log)
-    counts = baseline_counts(baseline_root, run_id)
+    counts = baseline_counts(
+        baseline_root,
+        f"baseline-{arm_id(model)}",
+        definition.get("_subset") or [instance_id],
+    )
     resolved = bool(counts and instance_id in (counts.get("resolvedIds") or []))
     failure = None
     if result.returncode != 0 or not trajectory.is_file():
