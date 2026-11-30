@@ -99,6 +99,19 @@ card); logging the body only (the model never sees a log).
 running index; `CacheVersion` becomes 2 so existing caches from before the field rebuild once. This
 is the same invalidation rule the model id already used and needs no separate cache-key arithmetic.
 
+### The delta adds a requirement instead of restating the optional-tool requirement
+
+This change's skip behaviour and provider message could have been carried by restating the whole
+`Optional semantic search tool` requirement under `MODIFIED`. They are not: card #1082 (open on
+`main`'s spec) rewrites that requirement's startup paragraph — an enabled tool whose embeddings
+usage does not resolve refuses the startup instead of being omitted with a notice — and a second
+`MODIFIED` restatement from this change would silently undo it, whichever change archived last.
+A requirement both deltas own is a merge-order accident waiting to happen. So the skip, the
+split-and-retry and the provider-message sentences live in a requirement this change `ADDED`s, and
+the `Optional semantic search tool` requirement is left exactly as `main` has it. Archive order no
+longer decides the text: #1082's `MODIFIED` restatement and this `ADDED` requirement touch
+different requirements, so either archive lands cleanly on top of the other.
+
 ## Risks / Trade-offs
 
 - **The estimate undercounts an exotic script or repeated punctuation, so a chunk still hits 400.**
@@ -113,6 +126,10 @@ is the same invalidation rule the model id already used and needs no separate ca
 - **`ClientResultException` body parsing depends on the SDK's buffered response.** Mitigation: when
   the body is unavailable the helper returns the original exception message; the classification
   then fails safe by not retrying.
+- **An added requirement beside an unchanged one leaves the provider-message rule in two places.**
+  Mitigation: `main`'s requirement already asks for "the provider's reason"; the added requirement
+  says what that reason is when the provider sent a body, so the two refine rather than contradict,
+  and neither has to be restated to stay true.
 
 ## Migration Plan
 

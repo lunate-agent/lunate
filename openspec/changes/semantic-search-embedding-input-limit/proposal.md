@@ -35,6 +35,11 @@ so one big file disables the search for the whole workspace.
   records that limit in its cache, continues past an unembeddable chunk with a reported skip, and
   surfaces the provider's own message in a failure.
 
+  The capability's delta `ADDED`s a requirement for the skip and the provider message instead of
+  restating the `Optional semantic search tool` requirement under `MODIFIED`, because the open
+  card #1082 rewrites that requirement's startup paragraph: two deltas that each restate it would
+  undo one another in archive order. See the design's matching decision.
+
 ## Impact
 
 - `src/Lunate.Coding/Search/SemanticIndex.cs` — input token limit, chunk splitting, limit-aware

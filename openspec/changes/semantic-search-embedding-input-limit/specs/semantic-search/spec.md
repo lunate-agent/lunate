@@ -7,34 +7,9 @@ a rebuildable cache and ranks it against a natural-language query, so the agent 
 what it does rather than by the words it uses. It is off by default, offered only when an
 `embeddings` profile resolves, and it never writes its index into the workspace or a session.
 
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: Optional semantic search tool
-
-`semantic_search` SHALL join `grep`, `find` and `ls` as an optional search tool, off by default and
-enabled through the same three levers: `tools.extra`, `LUNATE_EXTRA_TOOLS` and `--extra-tools`. It
-SHALL be offered to the model only when its name is enabled **and** an `embeddings` usage resolves
-to a profile that meets the embeddings requirement. A name that is not enabled SHALL register
-nothing and SHALL print no notice, exactly as `grep`, `find` and `ls` stay silent when they are not
-enabled: off by default means no chatter about a tool the user did not ask for, and the embeddings
-usage of such a run is never resolved. An enabled name whose `embeddings` usage does not resolve
-SHALL NOT be registered, so the model is never told about a tool that cannot run; the host SHALL
-print one single-line notice naming the setting (`usages.embeddings`) that would make it available.
-It SHALL be read-only, SHALL require no approval, and SHALL follow the optional tools' name
-validation (a core name is refused with the accepted values).
-
-The tool SHALL accept a required non-empty `query` string and an optional `max_results` integer
-(default 10, at least 1, at most 50). An unknown argument SHALL be refused with an error naming the
-accepted arguments, and an empty query SHALL be refused with an error saying a query is required.
-
-A search SHALL return the best-matching workspace regions in descending similarity order, each with
-its workspace-relative path, its 1-based start line, its 1-based end line and a snippet, and the
-result SHALL name the query. The result SHALL be bounded by `max_results` and by total UTF-8 output
-bytes (8 KiB), with a marker stating the cap when a cap cut the result. A workspace with nothing to
-index SHALL return a readable "no files to search" result rather than an error. An embeddings call
-that fails SHALL produce an error naming the model, the profile and the provider's own reason, with
-the next step, never an unhandled exception. When the provider sent a message in its response body,
-that message SHALL be the reason the error states, not the transport's status-only text.
+### Requirement: A failing chunk is skipped, never fatal to the search
 
 A single chunk that cannot be embedded SHALL NOT fail the whole search. The index SHALL split the
 request and retry when the provider answers with a 400 that names the input length, and a chunk that
@@ -42,44 +17,11 @@ still fails SHALL be reported in the result with its workspace-relative path, it
 provider's reason, while the other chunks are still searched and ranked. A search whose only
 outcome is skipped chunks SHALL return those skip lines, not an empty result.
 
-#### Scenario: Disabled by default
-
-- **GIVEN** a settings file without `tools.extra`
-- **WHEN** the harness is built
-- **THEN** `semantic_search` is not registered, the model is not offered it, no notice names it and
-  no embeddings profile is resolved for the run
-
-#### Scenario: Enabled beside grep
-
-- **GIVEN** `tools.extra` set to `["grep", "semantic_search"]` and a resolvable `usages.embeddings`
-- **WHEN** the harness is built
-- **THEN** `grep` and `semantic_search` are registered and no other optional tool is
-
-#### Scenario: Enabled without an embeddings profile is not offered
-
-- **GIVEN** `tools.extra` set to `["semantic_search"]` and no `usages.embeddings`
-- **WHEN** the harness is built
-- **THEN** `semantic_search` is not registered and one notice names `usages.embeddings`
-
-#### Scenario: A search returns ranked path and line hits
-
-- **GIVEN** an index over two files whose third and eleventh lines are the closest matches
-- **WHEN** `semantic_search` runs with a query
-- **THEN** the result names the query and lists the two regions in descending similarity order with
-  their paths, start and end lines and snippets
-
-#### Scenario: The result count is capped
-
-- **GIVEN** an index with more matching regions than requested
-- **WHEN** `semantic_search` runs with `max_results` set to the cap
-- **THEN** exactly the capped number of regions is rendered, with the truncation marker
-
-#### Scenario: Bad arguments are refused with the accepted set
-
-- **GIVEN** a `semantic_search` call with an unknown argument or an empty query
-- **WHEN** the tool validates it
-- **THEN** it returns an error naming the accepted arguments or the missing query, and embeds
-  nothing
+An embeddings failure SHALL state the provider's own reason: when the provider sent a message in
+its response body, that message SHALL be the reason the error or skip states, not the transport's
+status-only text, and the failure SHALL still name the model, the profile and the next step, never
+an unhandled exception. The skip lines and this message are what let the caller fall back to
+`grep` knowing what the search left out.
 
 #### Scenario: A chunk that cannot be embedded is reported as a skip
 
@@ -96,6 +38,8 @@ outcome is skipped chunks SHALL return those skip lines, not an empty result.
 - **WHEN** `semantic_search` reports the failure
 - **THEN** the error contains that provider message and names the model, the profile and the next
   step, not `HTTP 400 (: )`
+
+## MODIFIED Requirements
 
 ### Requirement: The workspace index is a rebuildable cache
 
