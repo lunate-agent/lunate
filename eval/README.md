@@ -143,13 +143,13 @@ embedding profile, so a comparison of the tool is two arms that differ in it, pl
 | Arm | Tool | `semanticSearch` | Model |
 | --- | --- | --- | --- |
 | `semantic-search-off` | lunate | off, no prepared home | `opencode-go/deepseek-v4.1-flash` |
-| `semantic-search-on` | lunate | on, `google/gemini-embedding-001` | `opencode-go/deepseek-v4.1-flash` |
+| `semantic-search-on` | lunate | on, `openrouter/openai/text-embedding-3-small` | `opencode-go/deepseek-v4.1-flash` |
 | `baseline` | mini-swe-agent | — | `opencode-go/deepseek-v4.1-flash` |
 
 The arms are data in `eval/swebench/run.json`: each names its `tool` (`lunate` or `mini-swe-agent`),
 its `tier`, its model id and the credential variable that serves it, and a Lunate arm names
 `semanticSearch` (`on` or `off`). An `on` arm also names the embeddings model and that model's
-credential (`GOOGLE_API_KEY` for `google/gemini-embedding-001`); an `off` arm names neither, and a
+credential (`OPENROUTER_API_KEY` for `openrouter/openai/text-embedding-3-small`); an `off` arm names neither, and a
 `mini-swe-agent` arm cannot enable a Lunate tool. The definition loader refuses a malformed arm
 instead of skipping it, a baseline arm whose model no Lunate arm runs, and a decision arm that names
 any tool but `lunate` — mini-swe-agent has no decision layer to run it.
@@ -167,7 +167,7 @@ The index the tool builds is cached under `LUNATE_HOME`, inside the per-instance
 `--arm all` runs the two Lunate arms and then the baseline arm on the one pinned sample:
 
 ```bash
-export OPENCODE_GO_API_KEY=... GOOGLE_API_KEY=...
+export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
 python3 scripts/eval/swebench_run.py --arm all \
   --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
 ```
@@ -255,7 +255,7 @@ Run every arm and write the summary:
 ```bash
 dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true \
   -p:PublishSingleFile=true -o artifacts/linux-x64
-export OPENCODE_GO_API_KEY=... GOOGLE_API_KEY=...
+export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
 python3 scripts/eval/swebench_run.py --arm all \
   --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
 ```
