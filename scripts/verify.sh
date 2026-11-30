@@ -611,8 +611,9 @@ platform_checks() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_verify_project_recording.py"
 
   # The same reader for the startup budget: a red `perf (macos-latest)` named only the step, while the
-  # floor, median and budget it failed on were in the log (#950).
-  step "a red startup budget names its measurement"
+  # floor, median and budget it failed on were in the log (#950) — and a green leg's numbers were in that
+  # log alone, so the machine a red is triaged against could not be read from the run (#1069).
+  step "the startup budget names its measurement"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_perf_report.py"
 
   # And the same reader for the gate's own self-tests: a red `Gate self-tests` on macOS named only the
@@ -703,8 +704,9 @@ verify_primary_before_tests() {
     --nologo
 
   step "startup budget"
-  # The budget is passed through with whether this leg enforces it: perf.sh annotates a breach only
-  # when the breach fails the step, and a measuring-but-not-enforcing leg must stay annotation-free.
+  # The budget is passed through with whether this leg enforces it: perf.sh names a breach as an error
+  # only when the breach fails the step, and names it as a notice on this leg instead, which still
+  # carries the measurement into the check run a reader without an account can open (#1069).
   if ! BUDGET_MS="$BUDGET_MS" STARTUP_BUDGET_ENFORCE="$STARTUP_BUDGET_ENFORCE" "${SCRIPT_DIR}/perf.sh" "$BINARY"; then
     if [ "$STARTUP_BUDGET_ENFORCE" = "1" ]; then
       exit 1
