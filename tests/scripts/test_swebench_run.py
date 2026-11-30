@@ -36,6 +36,7 @@ from swebench_run_support import (  # noqa: E402
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
 from swebench_support import forwarded_environment, home_credentials  # noqa: E402
+from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
 
 EVAL = REPOSITORY / "eval" / "swebench"
@@ -853,6 +854,99 @@ class SwebenchRunBaselineCountTests(unittest.TestCase):
             )
 
         self.assertIsNone(counts)
+
+
+class SwebenchRunBaselineArmTests(unittest.TestCase):
+    """Priced per instance, the arm's own reports aggregate to the sample and the run is complete."""
+
+    instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+
+    def definition(self) -> dict:
+        return {
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "limits": {"maxCostUsd": 10, "maxTimeSeconds": 600},
+            "instanceTimeoutSeconds": 60,
+            "models": [
+                {"arm": "baseline", "tool": "mini-swe-agent", "tier": "budget", "id": "opencode-go/budget"}
+            ],
+            "baseline": {
+                "models": {"opencode-go/budget": "opencode_go/budget"},
+                "stepLimit": 50,
+                "costLimitUsd": 4,
+            },
+            "_docker": "docker",
+            "_eval_python": sys.executable,
+            "_mini_extra": "mini-extra",
+            "_subset": self.instances,
+            "_run_id": "run-1",
+            "_started_at": "2026-11-30T00:00:00Z",
+        }
+
+    def fake_run_command(self, cost: float):
+        """One trajectory per mini-extra call and one official report per instance."""
+        import subprocess
+
+        def run(command, cwd, env, log, timeout=None):
+            if command[0] == "mini-extra":
+                trajectory = Path(command[command.index("-o") + 1])
+                trajectory.write_text(
+                    json.dumps(
+                        {
+                            "info": {
+                                "model_stats": {"instance_cost": cost, "api_calls": 2},
+                                "exit_status": "Submitted",
+                                "submission": "diff --git a/x b/x\n",
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            elif "--run_id" in command:
+                instance = command[command.index("--instance_ids") + 1]
+                (Path(cwd) / f"report.baseline-baseline-{safe(instance)}.json").write_text(
+                    json.dumps(
+                        {
+                            "resolved_instances": 0,
+                            "unresolved_instances": 1,
+                            "dataset_instances": 1,
+                            "unresolved_ids": [instance],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+        return run
+
+    def run_arm(self, cost: float) -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            work_root = Path(directory) / "run-1"
+            with mock.patch.object(
+                swebench_baseline, "run_command", side_effect=self.fake_run_command(cost)
+            ):
+                return swebench_run.run_arm(self.definition(), self.instances, "baseline", work_root)
+
+    def test_a_priced_baseline_arm_attempts_every_instance_of_its_sample(self) -> None:
+        arm = self.run_arm(0.05)
+
+        # Each instance's own official report says dataset_instances: 1; the arm's total is their sum.
+        self.assertEqual(3, arm["arms"][0]["attempted"])
+        self.assertEqual(3, arm["arms"][0]["sampleSize"])
+        self.assertFalse(arm["arms"][0]["failed"])
+        self.assertEqual([], arm["shortArms"])
+        self.assertAlmostEqual(0.15, arm["totalSpendUsd"])
+        self.assertEqual(3, arm["total"])
+
+    def test_a_zero_priced_baseline_instance_stops_the_arm_and_shortens_the_sample(self) -> None:
+        arm = self.run_arm(0.0)
+
+        # The failure the card reports: one instance priced 0 stops the arm after the first.
+        self.assertEqual(1, arm["arms"][0]["attempted"])
+        self.assertEqual(3, arm["arms"][0]["sampleSize"])
+        self.assertTrue(arm["arms"][0]["failed"])
+        self.assertEqual(["baseline"], arm["shortArms"])
+        self.assertIsNone(arm["totalSpendUsd"])
 
 
 class SwebenchRunSummaryTests(unittest.TestCase):
