@@ -251,6 +251,83 @@ public sealed class SemanticIndexTests
     }
 
     [Fact]
+    public void An_indented_fence_like_line_opens_no_fence_and_the_heading_after_it_starts_a_section()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Shell",
+                "",
+                "Body.",
+                "",
+                "   ```bash",
+                "   # still a comment, not a heading",
+                "   ```",
+                "",
+                "Indented code, which shows a fence-like line:",
+                "",
+                "    ```",
+                "    # indented code, not a heading either",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        SemanticIndex.ChunkSource shell = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Shell", StringComparison.Ordinal)
+        );
+
+        // Three spaces is a fence: its `#` line is a comment and stays in the section's text.
+        Assert.Contains("# still a comment, not a heading", shell.Text, StringComparison.Ordinal);
+
+        // Four spaces is indented code: the fence-like line opens nothing, so the unpaired opener
+        // cannot leave a fence open and the next real heading still starts a section of its own.
+        Assert.DoesNotContain(sources, source =>
+            source.Text.StartsWith("# still a comment", StringComparison.Ordinal)
+        );
+        SemanticIndex.ChunkSource next = Assert.Single(sources, source =>
+            source.Text.StartsWith("## Next", StringComparison.Ordinal)
+        );
+        Assert.Equal(2, sources.Count);
+        Assert.Contains("Body.", next.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_fence_indented_past_its_list_items_margin_is_code_and_swallows_no_heading()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllLines(
+            fixture.Workspace.File("notes.md"),
+            [
+                "## Install",
+                "",
+                "1. Run the installer:",
+                "",
+                "       ```",
+                "       # indented code past the item's margin, not a heading",
+                "",
+                "## Next",
+                "",
+                "Body.",
+            ]
+        );
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary))
+            .CollectSources(CancellationToken.None);
+
+        Assert.Equal(2, sources.Count);
+        Assert.StartsWith("## Next", sources[1].Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void A_fence_like_content_line_closes_nothing_and_the_heading_after_it_stays_content()
     {
         using var fixture = new Fixture();
