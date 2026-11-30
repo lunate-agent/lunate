@@ -53,7 +53,7 @@ failed jobs once, from a workflow triggered when the run completes, because a ru
 while it is in progress, and the retry SHALL be limited to a `push` to `main` and the nightly, the events
 that run the full matrix and that this requirement reports on. The budget SHALL be one retry: a run at
 its second attempt SHALL NOT be retried again, so a runner shortage costs one extra attempt rather than a
-loop.
+loop. A red job that ran SHALL NEVER be retried this way, so no failure that executed is retried away.
 
 A red run with at least one job that ran and did not pass SHALL be a flake red, and the pipeline SHALL
 rerun its failed jobs once, from a workflow triggered when the run completes, under the same events and
