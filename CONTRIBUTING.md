@@ -292,6 +292,16 @@ four days before it — 386 ms first and 343 ms on the retry on 2026-11-22, 362 
 two hours earlier — against the 139-177 ms [S-9](docs/dev/spikes/S-9/report.md) records for that
 path.
 
+Run 46380909002's `perf (macos-latest)` (#1069) was read from that red half alone: its annotation
+carried the whole measurement — 376 ms fastest of 20 runs against the 300 ms budget, a 467 ms median
+and a 405 ms first attempt the noise policy's retry did not clear — on the head that chunks Markdown
+for `semantic_search` (#1063), which touches nothing on the `--version` path in
+`src/Lunate.Coding/Cli/Cli.cs`. The push ten minutes earlier (`36454910`, run 46379373899) passed the
+same job on the same runner class — a green leg's number sits behind the session above, so it dates
+the machine rather than this reading — while the same published head floors at 136-139 ms here
+([S-9](docs/dev/spikes/S-9/report.md) records 139-177 ms for it): the machine, not the tree, and the
+remedy is the rerun, with a comment on the run saying what the rerun measured.
+
 A red test step is read against the legs that ran the same commit before a test or its subject is
 edited, because the gate's own flake budget has already been spent: `scripts/verify.sh` retries a
 failed pass once and records a pass that comes back green the second time as a flake, so a step that
