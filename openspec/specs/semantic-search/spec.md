@@ -17,11 +17,8 @@ to a profile that meets the embeddings requirement. A name that is not enabled S
 nothing and SHALL print no notice, exactly as `grep`, `find` and `ls` stay silent when they are not
 enabled: off by default means no chatter about a tool the user did not ask for, and the embeddings
 usage of such a run is never resolved. An enabled name whose `embeddings` usage does not resolve
-SHALL fail the startup instead of being dropped from the tool set silently: the name was an explicit
-request, so the run SHALL NOT continue without the tool, SHALL make no model request, and the
-failure's one message SHALL name the setting (`usages.embeddings`) and the reason the profile could
-not bind. The tool SHALL NOT be registered in that case, so the model is never told about a tool
-that cannot run.
+SHALL NOT be registered, so the model is never told about a tool that cannot run; the host SHALL
+print one single-line notice naming the setting (`usages.embeddings`) that would make it available.
 It SHALL be read-only, SHALL require no approval, and SHALL follow the optional tools' name
 validation (a core name is refused with the accepted values).
 
@@ -53,8 +50,8 @@ next step, never an unhandled exception.
 #### Scenario: Enabled without an embeddings profile is not offered
 
 - **GIVEN** `tools.extra` set to `["semantic_search"]` and no `usages.embeddings`
-- **WHEN** the run starts
-- **THEN** the startup fails with one message naming `usages.embeddings`, so `semantic_search` is never offered to the model and no model request is made
+- **WHEN** the harness is built
+- **THEN** `semantic_search` is not registered and one notice names `usages.embeddings`
 
 #### Scenario: A search returns ranked path and line hits
 
