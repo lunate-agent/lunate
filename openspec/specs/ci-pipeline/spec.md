@@ -1180,19 +1180,33 @@ The only input to the partition SHALL be `scripts/verify-shard-weights.tsv`: one
 test project, in seconds, for one culture pass, counted twice because both passes run in that
 project's shard. The table SHALL also record the wall time of shard 1's non-test steps, which SHALL
 pre-load shard 1's assignment, because that leg pays publish, the startup budget, the install and tool
-roundtrips, the formatting, documentation and public-API checks on top of its tests. The partition
-SHALL use the same table in every lane, and a shard SHALL compute its own assignment from it alone,
-never from another shard, so the shards of a lane agree without coordination.
+roundtrips, the formatting, documentation and public-API checks on top of its tests. It SHALL be one
+committed table, and a shard SHALL compute its own assignment from it alone, never from another shard,
+so the shards of a lane agree without coordination.
+
+A recorded weight is a measurement of one lane, and the table SHALL let a row say which lane measured
+it: a project row SHALL be writable as `<project>@<rid>` and the non-test pre-load as `#primary@<rid>`,
+each recording that lane's own value. A lane in a partition SHALL use its own lane-scoped row where
+the table has one, and the lane-agnostic row otherwise, so a lane partitions from the times its own
+runners measured and no lane borrows another lane's measurement where its own is recorded. The
+lane-agnostic rows SHALL remain the recorded reference measurement and SHALL be what a lane without
+rows of its own partitions from, so a lane that has never recorded its weights keeps a defined
+partition. Reading a lane's scope SHALL change no other lane's assignment: adding a lane-scoped row
+SHALL leave every other lane's partition byte-identical, and the gate SHALL check that.
 
 A test project with no row in the table SHALL be assigned the default weight, so adding a test project
 never fails the gate; a row naming a project that is not in `lunate.slnx` SHALL fail
-`scripts/gate-tests.sh`, so the table cannot drift away from the solution. Weight errors SHALL affect
-the balance only: every test project SHALL be assigned to exactly one shard whatever the weights say.
+`scripts/gate-tests.sh`, so the table cannot drift away from the solution. A lane-scoped row SHALL be
+checked the same way, and it SHALL name a project the solution has and a lane the workflow runs.
+Weight errors SHALL affect the balance only: every test project SHALL be assigned to exactly one shard
+whatever the weights say.
 
 The CI matrix SHALL run the Ubuntu and Windows lanes at the manual dispatch's shard count -- four
 unless it picks another -- and SHALL keep the macOS lane at its cap of two shards, so macOS never gains
 a third. At the Ubuntu and Windows count, no shard SHALL carry more than one third of its lane's summed
-recorded weight, counting shard 1's non-test pre-load in both the shard and the lane. A dispatch that
+recorded weight, counting shard 1's non-test pre-load in both the shard and the lane, and each lane's
+third SHALL be checked against its own rows, so a lane whose own measurement makes it the pole is a
+gate failure rather than a number another lane's rows hide. A dispatch that
 picks fewer shards is a baseline measurement: below four the third cannot be met by any partition,
 because two shards always leave one carrying at least half the lane. The macOS lane's acceptance is the
 best wall time within two shards instead: both the position and the weight partition SHALL be measured
@@ -1207,14 +1221,18 @@ than the fair share; at four shards that is 31.25 % when the fair share is the l
 stricter than the third. Every shard SHALL own at least one test project at every shard count the CI
 matrix runs, because a shard that runs nothing is not a shard.
 
-`scripts/gate-tests.sh` SHALL enforce the partition: for each shard count in use it SHALL check that
-every test project, with both culture passes, is in exactly one shard, that no shard is empty, that
+`scripts/gate-tests.sh` SHALL enforce the partition per lane, for the lane-agnostic scope and for every
+lane the table names: for each shard count in use it SHALL check that every test project, with both
+culture passes, is in exactly one shard, that no shard is empty, that
 the partition is byte-identical across calls, and that both the third and the longest-processing-time
-bound hold; it SHALL fail naming the shard and the weight when any of them does not. It SHALL require
-the table's `#primary` row, so shard 1's non-test work is never planned as free. It SHALL read every
+bound hold; it SHALL fail naming the lane, the shard and the weight when any of them does not. It SHALL
+require a `#primary` row for every lane it checks, so shard 1's non-test work is never planned as free.
+It SHALL read every
 lane's shard count from the workflow and fail when the Ubuntu or Windows lane is below four, where the
 third cannot hold, or when the macOS lane is not at its two-shard cap; it SHALL report the Ubuntu and
 Windows pole against the third and the macOS two-shard pole against the position partition it replaced.
+Because the gate must be able to fail a lane on any machine, it SHALL evaluate every lane's rows on
+every leg, not only the leg's own lane.
 
 Every gate run SHALL record the wall time of each test project it runs, next to the per-shard record
 `scripts/shard-timing.sh` already writes, one record per shard and culture pass so that a shard which
@@ -1226,7 +1244,14 @@ the step summary, and the partition SHALL fall back to the last known weights in
 `scripts/verify-shard-weights.tsv`, which a failed run does not refresh.
 `scripts/shard-weights.sh weights --from <dir>` SHALL fold such records back into
 `scripts/verify-shard-weights.tsv`, taking a project's slower recorded pass, so a real run refreshes
-the weights instead of anyone estimating them.
+the weights instead of anyone estimating them. The fold SHALL write each recorded value into the scope
+of the lane the records name -- `<project>@<rid>` and `#primary@<rid>` -- so refreshing one lane's
+weights never moves another lane's partition, and it SHALL refuse a directory whose records name more
+than one lane rather than merging two lanes into one row scope. A record SHALL name its project as
+`lunate.slnx` spells it, relative to the checkout, whichever path shape the recording runner wrote: the
+recorder SHALL fold a Windows module path's backslashes to the form the root comparison reads, and the
+fold SHALL map a recorded module path back to the project the solution declares, so a folded row is
+never a runner's absolute dll path.
 
 #### Scenario: A heavy suite is split into projects instead of one shard carrying it whole
 
@@ -1238,7 +1263,31 @@ the weights instead of anyone estimating them.
 
 - **GIVEN** the recorded weight table
 - **WHEN** the four-shard partition the Ubuntu and Windows lanes run is computed
-- **THEN** every shard's weight, including shard 1's non-test pre-load, is at most one third of the summed weight of the lane's shards
+- **THEN** every shard's weight, including shard 1's non-test pre-load, is at most one third of the summed weight of that lane's shards, each lane evaluated against its own rows
+
+#### Scenario: A lane's own pre-load is what its partition plans
+
+- **GIVEN** a table whose lane-agnostic `#primary` row is one lane's recorded non-test time and whose `#primary@win-x64` row records the Windows lane's own, larger pre-load
+- **WHEN** the Windows four-shard partition is computed
+- **THEN** shard 1's load starts at the `#primary@win-x64` value, so the Windows leg that pays publish, the budgets and the roundtrips is planned with the time it actually spends, and the lane-agnostic partition is unchanged
+
+#### Scenario: A lane with no rows of its own keeps the reference partition
+
+- **GIVEN** a table with no lane-scoped rows for the Ubuntu or macOS lane
+- **WHEN** either lane's partition is computed
+- **THEN** it uses the lane-agnostic rows, and its assignment is byte-identical to the assignment computed before any lane-scoped row was added
+
+#### Scenario: Recording one lane's weights does not move another lane
+
+- **GIVEN** a Windows run's per-project and non-test records
+- **WHEN** `scripts/shard-weights.sh weights --from` folds them into the table
+- **THEN** every row it writes names `@win-x64`, the lane-agnostic rows and the Ubuntu and macOS partitions are unchanged, and a directory whose records name two lanes is refused
+
+#### Scenario: The gate fails a lane whose own rows put it over the third
+
+- **GIVEN** a table whose lane-agnostic rows are inside the third and whose `#primary@win-x64` row pushes one Windows shard over it
+- **WHEN** `scripts/gate-tests.sh` checks the partition
+- **THEN** it fails, naming the Windows lane and the shard, on any machine it runs on
 
 #### Scenario: macOS keeps its two-shard cap
 
@@ -1260,13 +1309,13 @@ the weights instead of anyone estimating them.
 
 #### Scenario: The partition is complete and non-overlapping for every shard count
 
-- **GIVEN** a shard count of 1, 2, 3 or 4
+- **GIVEN** a shard count of 1, 2, 3 or 4 and any lane the table records rows for
 - **WHEN** the shards' assignments are collected
 - **THEN** every `lunate.slnx` test project appears in exactly one shard, its default-culture and de-AT passes run in that shard, and every shard owns at least one project
 
 #### Scenario: The partition is deterministic
 
-- **GIVEN** the same weight table and shard count
+- **GIVEN** the same weight table, lane and shard count
 - **WHEN** the assignment is computed twice
 - **THEN** both runs print the same shards in the same order, on every platform
 
@@ -1278,7 +1327,7 @@ the weights instead of anyone estimating them.
 
 #### Scenario: A weight row for a project the solution no longer has fails the gate
 
-- **GIVEN** a weight table row naming a test project that is not in `lunate.slnx`
+- **GIVEN** a weight table row, lane-scoped or not, naming a test project that is not in `lunate.slnx`
 - **WHEN** `scripts/gate-tests.sh` runs the partition checks
 - **THEN** it fails and names the stale row, so the table is refreshed with the project list
 
@@ -1286,7 +1335,7 @@ the weights instead of anyone estimating them.
 
 - **GIVEN** the recorded weight table
 - **WHEN** the partition checks run
-- **THEN** the table has a `#primary` row and shard 1's load includes that recorded non-test time
+- **THEN** every lane the gate checks has a `#primary` row, its own or the lane-agnostic one, and shard 1's load includes that recorded non-test time
 
 #### Scenario: A real run records per-project wall times
 
@@ -1305,6 +1354,18 @@ the weights instead of anyone estimating them.
 - **GIVEN** a gate run whose per-project recorder fails on a culture pass
 - **WHEN** the pass finishes
 - **THEN** the warning is visible in the job log and in the step summary, the gate stays green, and the partition still plans from the last known weights in `scripts/verify-shard-weights.tsv`
+
+#### Scenario: A Windows runner records the project, not the dll path
+
+- **GIVEN** a module summary whose path uses backslashes, as a Windows runner writes it
+- **WHEN** `scripts/shard-weights.sh record` records it
+- **THEN** the record names `tests/<Name>/<Name>.csproj`, the project relative to the checkout, not the module's absolute dll path
+
+#### Scenario: A recorded module path folds onto the project lunate.slnx has
+
+- **GIVEN** a per-project record whose project is a Windows module path, `D:\a\...\X.Tests.dll/D:\a\...\X.Tests.dll.csproj`, the shape a recorder wrote before the path handling was normalized
+- **WHEN** `scripts/shard-weights.sh weights --from` folds it
+- **THEN** the row it writes is `tests/X.Tests/X.Tests.csproj@win-x64` with the recorded seconds, and no row is a runner's absolute path
 
 #### Scenario: A shard's two culture passes are both kept
 
