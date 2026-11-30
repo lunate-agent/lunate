@@ -1,4 +1,5 @@
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,7 @@ from swebench_run_support import (  # noqa: E402
     evidence_path,
     instance_spend,
     load_definition,
+    load_presets,
     load_subset,
     official_counts,
     priced_spend,
@@ -33,6 +35,7 @@ from swebench_run_support import (  # noqa: E402
 )
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
+from swebench_support import forwarded_environment, home_credentials  # noqa: E402
 import swebench_run  # noqa: E402
 
 EVAL = REPOSITORY / "eval" / "swebench"
@@ -84,9 +87,9 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["OPENCODE_GO_API_KEY"], arm_credentials(off))
         self.assertEqual("on", on["semanticSearch"])
         self.assertTrue(semantic_search_enabled(on))
-        self.assertEqual("google/gemini-embedding-001", embeddings_model_id(on))
+        self.assertEqual("openrouter/openai/text-embedding-3-small", embeddings_model_id(on))
         self.assertEqual(
-            {"OPENCODE_GO_API_KEY", "GOOGLE_API_KEY"}, set(arm_credentials(on))
+            {"OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY"}, set(arm_credentials(on))
         )
         # Apart from the tool's state and the note, the two Lunate arms are the same arm.
         tool_only = ("arm", "semanticSearch", "embeddings", "note")
@@ -109,19 +112,49 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["semantic_search"], settings["tools"]["extra"])
         self.assertEqual("embeddings", settings["usages"]["embeddings"])
         self.assertEqual(
-            "google/gemini-embedding-001",
+            "openrouter/openai/text-embedding-3-small",
             settings["profiles"]["embeddings"]["model"],
         )
         # The chat model stays on --model, so the home carries no chat profile.
         self.assertNotIn("chat", settings["usages"])
         self.assertEqual(1, len(providers))
         entry = providers[0]
-        self.assertEqual("google", entry["kind"])
-        self.assertEqual("env:GOOGLE_API_KEY", entry["credentialReference"])
+        self.assertEqual("openrouter", entry["kind"])
+        self.assertEqual("https://openrouter.ai/api/v1", entry["baseUrl"])
+        self.assertEqual("env:OPENROUTER_API_KEY", entry["credentialReference"])
         self.assertEqual(
             settings["profiles"]["embeddings"]["provider"], entry["name"]
         )
-        self.assertNotIn("GOOGLE_API_KEY", json.dumps(home).replace("env:GOOGLE_API_KEY", ""))
+        # The entry is the openrouter preset's own headers, so the provider's attribution
+        # headers travel with the arm's embeddings calls; a preset that drops them fails here.
+        self.assertEqual(load_presets()["openrouter"]["headers"], entry["headers"])
+        self.assertEqual(
+            {
+                "HTTP-Referer": "https://github.com/lunate-agent/lunate",
+                "X-Title": "Lunate",
+            },
+            entry["headers"],
+        )
+        self.assertNotIn("OPENROUTER_API_KEY", json.dumps(home).replace("env:OPENROUTER_API_KEY", ""))
+
+    def test_the_on_arms_home_credential_is_the_one_the_run_forwards(self) -> None:
+        on = next(
+            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            home = swebench_run.write_semantic_search_home(Path(directory), on)
+            names = home_credentials(home)
+
+        # What the adapter forwards for this arm: --env OPENROUTER_API_KEY, whichever route names
+        # it. The home's provider entry is the route the tool-on arm resolves its embeddings on.
+        self.assertEqual(["OPENROUTER_API_KEY"], names)
+        self.assertIn("OPENROUTER_API_KEY", arm_credentials(on))
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-or-test"}):
+            forwarded = forwarded_environment(names)
+        # run.json's forwardedEnvironment is exactly these keys (scripts/eval/swebench.py:168,196).
+        self.assertEqual({"OPENROUTER_API_KEY": "sk-or-test"}, forwarded)
+        self.assertEqual(["OPENROUTER_API_KEY"], sorted(forwarded))
 
     def test_a_second_decision_arm_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
