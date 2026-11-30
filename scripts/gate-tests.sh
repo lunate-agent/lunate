@@ -152,6 +152,98 @@ if PATH="${SHIM_DIR}:$PATH" PERF_RESULTS=artifacts/perf-shim-unreadable.json \
   rm -rf "$SHIM_DIR"
   gate_fail "perf.sh passed without a readable measurement"
 fi
+
+# The paired comparison (#1077): four measurements in the order perf.sh takes them -- release, head,
+# head, release -- staged through a counter, so a gate that stopped reading the pair, stopped
+# enforcing the margin, or started failing on the absolute budget is red here. The reference binary is
+# a stub: only the preflight runs it, the numbers come from the shim.
+cat >"${SHIM_DIR}/release-lunate" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+chmod +x "${SHIM_DIR}/release-lunate"
+write_timing() {
+  printf '{"results":[{"command":"x","summary":{"time_wall_clock":{"unit":"second","count":3,"mean":0.011,"stddev":0.001,"median":%s,"min":%s,"max":0.013}}}]}' \
+    "$2" "$3" >"$1"
+}
+shim_hyperfine_sequence() {
+  rm -f "${SHIM_DIR}/counter"
+  cat >"${SHIM_DIR}/hyperfine" <<SHIM
+#!/usr/bin/env bash
+if [ "\$1" = "--version" ]; then
+  echo "hyperfine 2.0.0"
+  exit 0
+fi
+out=""
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    --export-json)
+      out="\$2"
+      shift 2
+      ;;
+    *) shift ;;
+  esac
+done
+if [ -f "${SHIM_DIR}/counter" ]; then
+  n="\$(cat "${SHIM_DIR}/counter")"
+else
+  n=0
+fi
+n=\$((n + 1))
+echo "\$n" >"${SHIM_DIR}/counter"
+case "\$n" in
+  1) cat "$1" >"\$out" ;;
+  2) cat "$2" >"\$out" ;;
+  3) cat "$3" >"\$out" ;;
+  4) cat "$4" >"\$out" ;;
+  *) exit 1 ;;
+esac
+exit 0
+SHIM
+  chmod +x "${SHIM_DIR}/hyperfine"
+}
+run_comparison() {
+  env "PATH=${SHIM_DIR}:$PATH" \
+    "PERF_REFERENCE=${SHIM_DIR}/release-lunate" \
+    PERF_REFERENCE_VERSION=gate-test \
+    PERF_RUNS=2 \
+    PERF_WARMUP=0 \
+    "$@" "${SCRIPT_DIR}/perf.sh" "$BINARY"
+}
+
+write_timing "${SHIM_DIR}/release-a.json" 0.012 0.010
+write_timing "${SHIM_DIR}/head-a.json" 0.014 0.013
+write_timing "${SHIM_DIR}/head-b.json" 0.014 0.013
+write_timing "${SHIM_DIR}/release-b.json" 0.012 0.010
+shim_hyperfine_sequence \
+  "${SHIM_DIR}/release-a.json" "${SHIM_DIR}/head-a.json" \
+  "${SHIM_DIR}/head-b.json" "${SHIM_DIR}/release-b.json"
+gate_check "perf.sh must fail a head over the margin against the release measured beside it"
+if run_comparison BUDGET_MS=300 PERF_MARGIN_PCT=25 \
+  PERF_RESULTS=artifacts/perf-gate-compare-breach.json >/dev/null 2>&1; then
+  rm -rf "$SHIM_DIR"
+  gate_fail "perf.sh passed with the head 13 ms against a 10 ms release (30% over a 25% margin)"
+fi
+
+write_timing "${SHIM_DIR}/head-a.json" 0.013 0.012
+write_timing "${SHIM_DIR}/head-b.json" 0.013 0.012
+shim_hyperfine_sequence \
+  "${SHIM_DIR}/release-a.json" "${SHIM_DIR}/head-a.json" \
+  "${SHIM_DIR}/head-b.json" "${SHIM_DIR}/release-b.json"
+gate_check "perf.sh must pass a head within the margin"
+if ! run_comparison BUDGET_MS=300 PERF_MARGIN_PCT=25 \
+  PERF_RESULTS=artifacts/perf-gate-compare-pass.json >/dev/null; then
+  rm -rf "$SHIM_DIR"
+  gate_fail "perf.sh failed a head 12 ms against a 10 ms release (20% within a 25% margin)"
+fi
+
+gate_check "perf.sh must not fail on the absolute budget when the head is within the margin"
+rm -f "${SHIM_DIR}/counter"
+if ! run_comparison BUDGET_MS=5 PERF_MARGIN_PCT=25 \
+  PERF_RESULTS=artifacts/perf-gate-compare-budget.json >/dev/null; then
+  rm -rf "$SHIM_DIR"
+  gate_fail "perf.sh failed on the absolute budget (12 ms against 5 ms) although the head is within the margin"
+fi
 rm -rf "$SHIM_DIR"
 
 FORMAT_DIR=""

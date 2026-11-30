@@ -701,21 +701,25 @@ jobs:
   # post-ADR-0005 floor gate) the macOS floor read 77-275 ms, p95 256 ms against a 300 ms
   # budget — a bimodal runner, not a binary change — while Ubuntu (26-41 ms) and Windows
   # (60-139 ms) stayed tight. So the measurement gets its own quiet job: restore, build
-  # Release, publish, run scripts/perf.sh, nothing else. Budgets are unchanged (ADR-0005);
-  # do not raise them here. The verify legs keep measuring startup after their publish —
-  # the verify gate's behaviour is intact; this leg adds an independent, quiet measurement
-  # on the runner class the evidence named. A quiet Ubuntu or windows measurement is what
-  # the same evidence showed, so those legs are not duplicated here; add a matrix entry
-  # below only when a runner's numbers ask for it.
+  # Release, publish, run scripts/perf.sh, nothing else. The verify legs keep measuring
+  # startup after their publish against their own absolute budgets (ADR-0005); this leg adds
+  # an independent measurement on the runner class the evidence named. A quiet Ubuntu or
+  # windows measurement is what the same evidence showed, so those legs are not duplicated
+  # here; add a matrix entry below only when a runner's numbers ask for it.
+  #
+  # This leg gates on the head's regression against the newest published release, measured in
+  # the same job beside it (#1077, ADR 0005's second addendum). A busy runner moves both
+  # measurements, so the machine cancels in the ratio; the absolute budget is reported and
+  # never fails the step. `scripts/perf.sh` owns the method (four measurements, release →
+  # head → head → release) and CONTRIBUTING's perf triage owns how a red is read.
   perf:
     name: perf (${{ matrix.os }})
     needs: plan
-    # The startup budget is a nightly trend and a push-to-main measurement here; the Release
-    # workflow's own gate measures it for a tag. A push to main must never go red on it: a shared
-    # runner varies by a few percent, and a 4% overrun (311 ms against a 300 ms budget) ejected a
-    # whole batch from the merge queue when a batch measured it. The queue and the fast gate do not
-    # run it, the per-PR verify shards keep enforcing the budget through STARTUP_BUDGET_ENFORCE, and
-    # the nightly's perf result feeds its verdict.
+    # The startup measurement is a nightly trend and a push-to-main measurement here; the Release
+    # workflow's own gate measures it for a tag. The leg does not feed a push's verdict: the push is
+    # already on `main`, and a red push files its own card through `red-main-issue` while the
+    # nightly's perf result feeds that verdict. The queue and the fast gate do not run it, and the
+    # per-PR verify shards keep enforcing their absolute budgets through STARTUP_BUDGET_ENFORCE.
     if: needs.plan.outputs.profile == 'full' && (github.event_name == 'schedule' || github.event_name == 'push')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -725,13 +729,22 @@ jobs:
         include:
           - os: macos-latest
             rid: osx-arm64
+            # Reported, never enforced on this leg: the gate is the relative regression.
             budget_ms: 300
+            # The head may be this much slower than the release before the step fails. The starting
+            # value from #1077, revisited from the first weeks of real pairs.
+            margin_pct: 25
     env:
       RID: ${{ matrix.rid }}
       DOTNET_CLI_UI_LANGUAGE: en
     steps:
+      # `scripts/published_release.py` reads the stable tags to name the newest published release,
+      # so the checkout has to carry them.
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v6
@@ -750,6 +763,28 @@ jobs:
           hyperfine --version
           jq --version
 
+      # The reference half of the pair: the newest published stable release's osx-arm64 asset, which
+      # is the binary a user has. `scripts/published_release.py` is the repository's one definition of
+      # that release and `install.sh --version` downloads it with its SHA256SUMS verification — the
+      # same path a user installs through. Fetched before the build, so the download's CPU does not
+      # sit beside the measurement.
+      - name: Previous release
+        id: release
+        run: |
+          set -euo pipefail
+          # A reference the job cannot fetch or name fails closed, with the reason in the check run's
+          # annotations rather than only in the log: the comparison is the gate, so half of it missing
+          # is not a pass and not a fallback to the absolute budget.
+          version="$(python3 scripts/published_release.py)" || {
+            echo "::error::perf: could not name the newest published release for the comparison"
+            exit 1
+          }
+          LUNATE_INSTALL_VERSION="${version}" sh install.sh --prefix artifacts/release || {
+            echo "::error::perf: could not fetch the ${version} osx-arm64 release binary for the comparison"
+            exit 1
+          }
+          echo "version=${version}" >>"${GITHUB_OUTPUT}"
+
       # Build and publish what verify.sh's startup step measures — same configuration, same
       # publish flags (ADR-0008 release shape) — on a runner that runs nothing else first.
       - name: Build (Release)
@@ -766,10 +801,18 @@ jobs:
             -o "artifacts/publish/${{ matrix.rid }}" \
             --nologo
 
-      - name: Startup budget (dedicated measurement)
+      # The head and the previous release, measured in one job on one runner: the step fails only when
+      # the head's floor is over the margin against the release's, and reports the absolute budget as
+      # information in the job summary and a notice annotation.
+      - name: Startup regression (against the previous release)
         env:
           BUDGET_MS: ${{ matrix.budget_ms }}
-        run: bash scripts/perf.sh "artifacts/publish/${{ matrix.rid }}/lunate"
+          PERF_MARGIN_PCT: ${{ matrix.margin_pct }}
+          PERF_REFERENCE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          bash scripts/perf.sh \
+            "artifacts/publish/${{ matrix.rid }}/lunate" \
+            "artifacts/release/lunate"
 
   # A red run on main is the safety net for everything the fast gate and the merge queue no longer
   # run: Windows, macOS, the PowerShell twin and the perf measurement. It reports on the nightly and

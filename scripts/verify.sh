@@ -615,6 +615,15 @@ platform_checks() {
   step "a red startup budget names its measurement"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_perf_report.py"
 
+  # The dedicated perf leg's gate is the relative regression against the previous release measured
+  # beside the head; the absolute budget is information. Both the comparison and its report are pinned
+  # here (#1077).
+  step "the startup gate compares against the previous release"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_perf_comparison.py"
+  # The job has to keep handing the comparison its reference; without it `perf.sh` is the absolute gate
+  # again, silently.
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_perf_workflow.py"
+
   # And the same reader for the gate's own self-tests: a red `Gate self-tests` on macOS named only the
   # step, so the check that failed could not be read from the check run (#1058).
   step "a red gate self-test names its check"
