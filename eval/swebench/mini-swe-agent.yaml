@@ -1,5 +1,6 @@
 # mini-swe-agent baseline overrides for the pinned run.
-# OpenCode Go requires x-opencode-session on every request; LiteLLM does not send it.
+# The arm runs as LiteLLM's `opencode_go` provider, which sends its own x-opencode-session affinity
+# header; this pins the session id the OpenCode Go gateway sees to the run's own name.
 model:
   model_kwargs:
     extra_headers:

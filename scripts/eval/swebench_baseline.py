@@ -21,10 +21,24 @@ def baseline_environment(definition: dict, model: dict) -> dict[str, str]:
         if value:
             env[target] = value
     env["MSWEA_COST_TRACKING"] = "default"
+    # mini-swe-agent drives the container itself through the `docker` CLI (its DockerEnvironment's
+    # `executable`, default `docker`), while this runner passes its engine only to its own pull/rmi
+    # calls. Hand the arm the same engine, so `--docker podman` reaches it without a shim on PATH.
+    env["MSWEA_DOCKER_EXECUTABLE"] = definition.get("_docker") or "docker"
     return env
 
 
 def baseline_command(definition: dict, instance_id: str, model: dict, trajectory: Path, remaining: float) -> list[str]:
+    """The mini-swe-agent invocation for one instance, with the run's prices wired in.
+
+    The model alias comes from the run definition's `baseline.models` and must name the provider
+    LiteLLM bills from the price map. LiteLLM bills a provider-stated `usage.cost` before it looks at
+    the price map, and OpenCode Go states what it charged the prepaid balance there — zero inside the
+    plan — so an `openai/`-aliased call prices at 0 and mini-swe-agent raises `Cost must be > 0.0`,
+    aborting the instance and leaving the arm short of the sample. Run under LiteLLM's `opencode_go`
+    provider instead (billed from the price map, like xai and perplexity) and the registry below
+    prices every call, at the rate the Lunate arms' catalog charges for the same model.
+    """
     baseline = definition["baseline"]
     alias = baseline["models"][model["id"]]
     registry = (SWEBENCH_DIR / "litellm-models.json").resolve()
