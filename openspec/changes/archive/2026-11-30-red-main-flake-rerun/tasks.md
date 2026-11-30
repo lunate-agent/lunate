@@ -36,5 +36,5 @@
 
 ## 5. Archive
 
-- [ ] 5.1 Sync the `ci-pipeline` delta with the `openspec-sync-specs` workflow.
-- [ ] 5.2 Archive the change as the branch's last commit (`openspec archive red-main-flake-rerun --yes`).
+- [x] 5.1 Sync the `ci-pipeline` delta with the `openspec-sync-specs` workflow.
+- [x] 5.2 Archive the change as the branch's last commit (`openspec archive red-main-flake-rerun --yes`).
