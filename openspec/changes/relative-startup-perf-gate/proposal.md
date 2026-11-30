@@ -51,8 +51,9 @@ None.
   unchanged.
 - `.github/workflows/ci.yml`: the `perf` job fetches the newest published release's binary (through
   `scripts/published_release.py` and `install.sh`) and passes it to `perf.sh` with the margin.
-- `tests/scripts/test_perf_report.py`: the comparison and reporting tests, with stubbed hyperfine
-  and binaries.
+- `tests/scripts/test_perf_comparison.py` and `tests/scripts/test_perf_workflow.py`: the comparison and
+  reporting tests with stubbed hyperfine and binaries, and the job wiring that hands the comparison its
+  reference.
 - `CONTRIBUTING.md`: the perf triage section; `adr/`: a new addendum that supersedes the "measure
   the previous release in the same job" rejection in ADR 0005's floor addendum.
 - No product code, no public API, no dependency changes.

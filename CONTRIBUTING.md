@@ -78,6 +78,10 @@ npx --yes markdownlint-cli2@0.23.3       # documentation lint only
 python3 scripts/docs-check --check       # links, anchors, redirects and the navigation manifest
 bash scripts/verify.sh --profile docs    # the prose gate: lint, OpenSpec, generated regions
 bash scripts/perf.sh artifacts/publish/<rid>/lunate   # startup budget only
+# head vs the previous release, the way `perf (macos-latest)` measures it:
+LUNATE_INSTALL_VERSION=<version> sh install.sh --prefix artifacts/release
+PERF_REFERENCE=artifacts/release/lunate PERF_REFERENCE_VERSION=<version> \
+  bash scripts/perf.sh artifacts/publish/<rid>/lunate
 bash scripts/gate-tests.sh               # the gate's own self-tests (needs a published binary)
 ```
 
@@ -252,55 +256,42 @@ colors its output when it runs on GitHub Actions, and `GITHUB_ACTIONS=true` colo
 too, so every reader strips the escape sequences before it matches a failing line: the check run's
 annotations, the flake ledger and the card's own failing-test line read a colored log the way they read a
 plain one, which they did not for the de-AT pass of run 44722124911 (#954). The `perf`
-job's startup step reports the measurement it failed on the same way: its floor, median and budget,
-plus the first attempt's floor when the noise policy retried, because the shared macOS runner's
-300-330 ms floor and a doubled startup look alike from the run alone (#950).
+job's startup step reports the pair it failed on the same way — both floors, both medians and the
+margin — so a red is read from the run; the verify legs' startup step reports its floor, median and
+budget, plus the first attempt's floor when the noise policy retried (#950).
 
-A `perf` budget miss is triaged against the machine before it is read as a regression, because
-interference only ever adds time and a regression is what moves the floor
-([ADR 0005](adr/0005-addendum-startup-floor.md)): the check is the same job's most recent push run on
-`main`, which measured the startup path at another moment. The card for run 45053133975 (#1017) read
-386 ms on its first attempt and 343 ms on the noise policy's retry, with a 467 ms median against the
-300 ms budget, while the pushes either side of it measured under it on the same runner class and
-`main`'s head floors at 143 ms in a local `osx-arm64` publish of the release shape
-([S-9](docs/dev/spikes/S-9/report.md) records 139-177 ms for it) — a starved runner under the macOS
-arm64 capacity notice the run carried, not a startup path that changed. That red is a rerun, not a
-re-calibration and not an edit to the gate: a red job that ran is never retried that way, and no
-change in this repository makes a shared runner measure its quiet floor.
+The startup gate on `perf (macos-latest)` is a relative regression, not an absolute budget
+([#1077](https://github.com/lunate-agent/lunate/issues/1077),
+[ADR 0005's second addendum](adr/0005-addendum-relative-startup-gate.md)). The job measures the newest
+published stable release's `osx-arm64` binary beside the freshly published head — same runner, same
+job, moments apart — and fails only when the head's floor is more than the margin slower than the
+release's. A runner that is busy for the length of the job adds the same delay to both measurements,
+so the machine cancels in the ratio; a real regression moves the head's floor alone. The method is
+fixed, and it is the one to reproduce locally with both binaries:
 
-Both attempts of that retry are measured on the same runner inside the same job, so a miss on the
-retry is not by itself the "two consecutive misses" regression signal ADR 0005's wording can read
-as: run 45779536055's `perf (macos-latest)` (#1037) missed at 362 ms and again at 305 ms — five
-milliseconds over the 300 ms budget — with a 394 ms median, while the same head (the native search
-opt-in, #1036, which adds nothing to the `--version` path in `src/Lunate.Coding/Cli/Cli.cs`) floors
-at 129-180 ms in a local `osx-arm64` publish of the release shape, and the push 72 minutes earlier
-(`c36fc13d`, run 45770717521) was green on the same job. A runner that is slow for the length of a
-job misses both attempts; the retry separates a burst from a sustained slowdown, not the machine
-from the tree. The check above therefore comes first on every miss, and a floor that is still over
-the budget once the machine is out of the picture is the other thing — a change to the startup
-path, which is a card against that path rather than a rerun, and never a re-calibration of the
-budget.
+- each binary is measured by one `hyperfine` invocation — 3 warmups, 20 runs — the same measurement
+  the verify legs take;
+- the order is release, head, head, release, so each binary is measured once before and once after
+  the other and a machine that drifts over the four measurements moves both alike;
+- each binary's floor is the faster of its two measurements and its median the lower of the two,
+  because interference only ever adds time;
+- the gate is the two floors: the head fails when `head_floor * 100 > release_floor * (100 +
+  PERF_MARGIN_PCT)`, exact integer arithmetic rather than the rounded percentage the run prints.
+  `PERF_MARGIN_PCT` is 25 (`.github/workflows/ci.yml`'s `perf` matrix carries the same number) until
+  the first weeks of real pairs set it from the observed spread.
 
-Only the red half of that comparison is readable from the run: `scripts/perf.sh` puts the measured
-floor in the check run's annotations when it fails and nowhere else, while a green leg leaves its
-number in the job log, which needs a session. A session without an account takes the machine from a
-local publish instead — the `bash scripts/perf.sh artifacts/publish/<rid>/lunate` line above, over the
-`osx-arm64` release shape — which is how run 45795920557 (#1039) was read: its head (#1038) changes
-prose and `perf.sh` comments only and floors at 132-133 ms locally, while the run read 386 ms on the
-first attempt, 350 ms on the retry and 430 ms median. The job had missed the same way twice in the
-four days before it — 386 ms first and 343 ms on the retry on 2026-11-22, 362 and 305 ms on the push
-two hours earlier — against the 139-177 ms [S-9](docs/dev/spikes/S-9/report.md) records for that
-path.
+The absolute 300 ms budget is information on that leg: the step summary and a notice annotation carry
+the head's floor and median, the release's floor and median, the ratio, the margin and the budget, and
+a miss there never fails the step. The verify legs keep their own absolute budgets (ADR 0005),
+including macOS's measure-not-enforce leg and the noise policy's single retry.
 
-Run 46380909002's `perf (macos-latest)` (#1069) was read from that red half alone: its annotation
-carried the whole measurement — 376 ms fastest of 20 runs against the 300 ms budget, a 467 ms median
-and a 405 ms first attempt the noise policy's retry did not clear — on the head that chunks Markdown
-for `semantic_search` (#1063), which touches nothing on the `--version` path in
-`src/Lunate.Coding/Cli/Cli.cs`. The push ten minutes earlier (`36454910`, run 46379373899) passed the
-same job on the same runner class — a green leg's number sits behind the session above, so it dates
-the machine rather than this reading — while the same published head floors at 136-139 ms here
-([S-9](docs/dev/spikes/S-9/report.md) records 139-177 ms for it): the machine, not the tree, and the
-remedy is the rerun, with a comment on the run saying what the rerun measured.
+A red `perf (macos-latest)` carries both numbers and the margin in its annotation, so it is read from
+the run: a head over the margin is a card against the startup path — the head got slower than the
+binary users have — and a busy runner is not a red at all, because both measurements rose together.
+What is still a machine question is a measurement the job could not take: a release asset that did not
+download, a binary that would not start, or a hyperfine JSON without timing fails the step naming what
+could not be read, and that red is a rerun. Never lower the margin or raise a budget to clear a red; a
+pair whose ratio moved is the finding.
 
 A red test step is read against the legs that ran the same commit before a test or its subject is
 edited, because the gate's own flake budget has already been spent: `scripts/verify.sh` retries a
