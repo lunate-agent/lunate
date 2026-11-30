@@ -36,6 +36,7 @@ from swebench_run_support import (  # noqa: E402
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
 from swebench_support import forwarded_environment, home_credentials  # noqa: E402
+from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
 
 EVAL = REPOSITORY / "eval" / "swebench"
@@ -593,6 +594,90 @@ class SwebenchRunSpendTests(unittest.TestCase):
         self.assertIsNone(elapsed_seconds("yesterday", "2026-11-14T11:26:45Z"))
 
 
+class SwebenchRunBaselinePricingTests(unittest.TestCase):
+    """A baseline call cost of 0 aborts the instance, so the arm's alias must be priced (card #1075)."""
+
+    def pinned(self) -> tuple[dict, dict]:
+        definition = load_definition(EVAL / "run.json")
+        model = next(arm for arm in definition["models"] if arm_tool(arm) == "mini-swe-agent")
+        return definition, model
+
+    def registry(self) -> dict:
+        return json.loads((EVAL / "litellm-models.json").read_text(encoding="utf-8"))
+
+    def catalog_pricing(self, model_id: str) -> dict:
+        catalog = json.loads(
+            (REPOSITORY / "src" / "Lunate.Ai" / "models.json").read_text(encoding="utf-8")
+        )
+        return next(item["pricing"] for item in catalog["models"] if item["id"] == model_id)
+
+    def test_the_baseline_command_runs_an_alias_the_registry_prices_for_its_provider(self) -> None:
+        definition, model = self.pinned()
+
+        command = baseline_command(definition, "alpha__one-1", model, Path("trajectory.json"), 5.0)
+        alias = command[command.index("--model") + 1]
+
+        # LiteLLM bills a provider-stated `usage.cost` before the price map, and OpenCode Go's is the
+        # plan's zero charge, so an `openai/` alias priced 0 and mini-swe-agent aborted the instance.
+        # Only a provider billed from the price map consults the registry at all.
+        self.assertEqual("opencode_go", alias.split("/", 1)[0])
+        self.assertIn(alias, self.registry())
+        entry = self.registry()[alias]
+        self.assertEqual("opencode_go", entry["litellm_provider"])
+        self.assertGreater(entry["input_cost_per_token"], 0)
+        self.assertGreater(entry["output_cost_per_token"], 0)
+
+    def test_the_registry_prices_the_baseline_like_the_lunate_arms(self) -> None:
+        definition, model = self.pinned()
+        alias = definition["baseline"]["models"][arm_chat_model(model)]
+        entry = self.registry()[alias]
+        pricing = self.catalog_pricing(arm_chat_model(model))
+
+        # The comparison is spend against spend: the baseline is charged the rate the Lunate arms are.
+        self.assertAlmostEqual(pricing["input"] / 1_000_000, entry["input_cost_per_token"])
+        self.assertAlmostEqual(pricing["output"] / 1_000_000, entry["output_cost_per_token"])
+        self.assertAlmostEqual(pricing["cacheRead"] / 1_000_000, entry["cache_read_input_token_cost"])
+
+    def test_the_registry_does_not_price_the_baseline_model_twice_at_two_rates(self) -> None:
+        _, model = self.pinned()
+        model_name = arm_chat_model(model).rsplit("/", 1)[-1]
+        rates = {
+            (
+                entry["input_cost_per_token"],
+                entry["output_cost_per_token"],
+                entry.get("cache_read_input_token_cost"),
+            )
+            for key, entry in self.registry().items()
+            if key.rsplit("/", 1)[-1] == model_name
+        }
+
+        # The same model under another provider key is the same price, so a rerun of a committed
+        # definition cannot land on a second rate.
+        self.assertEqual(1, len(rates))
+
+    def test_the_baseline_environment_carries_the_provider_credential_and_the_run_engine(self) -> None:
+        definition, model = self.pinned()
+        definition["_docker"] = "podman"
+
+        with mock.patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "secret-value"}):
+            env = swebench_baseline.baseline_environment(definition, model)
+
+        # The `opencode_go` provider reads its own variable; mini-swe-agent reads the engine here.
+        self.assertEqual("secret-value", env["OPENCODE_GO_API_KEY"])
+        self.assertEqual("secret-value", env["OPENAI_API_KEY"])
+        self.assertEqual("podman", env["MSWEA_DOCKER_EXECUTABLE"])
+        self.assertEqual("default", env["MSWEA_COST_TRACKING"])
+
+    def test_the_baseline_environment_defaults_the_engine_to_docker(self) -> None:
+        definition, model = self.pinned()
+        definition.pop("_docker", None)
+
+        with mock.patch.dict(os.environ, {"OPENCODE_GO_API_KEY": "secret-value"}):
+            env = swebench_baseline.baseline_environment(definition, model)
+
+        self.assertEqual("docker", env["MSWEA_DOCKER_EXECUTABLE"])
+
+
 class SwebenchRunBaselineSpendTests(unittest.TestCase):
     def baseline_definition(self) -> dict:
         return {
@@ -769,6 +854,99 @@ class SwebenchRunBaselineCountTests(unittest.TestCase):
             )
 
         self.assertIsNone(counts)
+
+
+class SwebenchRunBaselineArmTests(unittest.TestCase):
+    """Priced per instance, the arm's own reports aggregate to the sample and the run is complete."""
+
+    instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+
+    def definition(self) -> dict:
+        return {
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "limits": {"maxCostUsd": 10, "maxTimeSeconds": 600},
+            "instanceTimeoutSeconds": 60,
+            "models": [
+                {"arm": "baseline", "tool": "mini-swe-agent", "tier": "budget", "id": "opencode-go/budget"}
+            ],
+            "baseline": {
+                "models": {"opencode-go/budget": "opencode_go/budget"},
+                "stepLimit": 50,
+                "costLimitUsd": 4,
+            },
+            "_docker": "docker",
+            "_eval_python": sys.executable,
+            "_mini_extra": "mini-extra",
+            "_subset": self.instances,
+            "_run_id": "run-1",
+            "_started_at": "2026-11-30T00:00:00Z",
+        }
+
+    def fake_run_command(self, cost: float):
+        """One trajectory per mini-extra call and one official report per instance."""
+        import subprocess
+
+        def run(command, cwd, env, log, timeout=None):
+            if command[0] == "mini-extra":
+                trajectory = Path(command[command.index("-o") + 1])
+                trajectory.write_text(
+                    json.dumps(
+                        {
+                            "info": {
+                                "model_stats": {"instance_cost": cost, "api_calls": 2},
+                                "exit_status": "Submitted",
+                                "submission": "diff --git a/x b/x\n",
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            elif "--run_id" in command:
+                instance = command[command.index("--instance_ids") + 1]
+                (Path(cwd) / f"report.baseline-baseline-{safe(instance)}.json").write_text(
+                    json.dumps(
+                        {
+                            "resolved_instances": 0,
+                            "unresolved_instances": 1,
+                            "dataset_instances": 1,
+                            "unresolved_ids": [instance],
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+        return run
+
+    def run_arm(self, cost: float) -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            work_root = Path(directory) / "run-1"
+            with mock.patch.object(
+                swebench_baseline, "run_command", side_effect=self.fake_run_command(cost)
+            ):
+                return swebench_run.run_arm(self.definition(), self.instances, "baseline", work_root)
+
+    def test_a_priced_baseline_arm_attempts_every_instance_of_its_sample(self) -> None:
+        arm = self.run_arm(0.05)
+
+        # Each instance's own official report says dataset_instances: 1; the arm's total is their sum.
+        self.assertEqual(3, arm["arms"][0]["attempted"])
+        self.assertEqual(3, arm["arms"][0]["sampleSize"])
+        self.assertFalse(arm["arms"][0]["failed"])
+        self.assertEqual([], arm["shortArms"])
+        self.assertAlmostEqual(0.15, arm["totalSpendUsd"])
+        self.assertEqual(3, arm["total"])
+
+    def test_a_zero_priced_baseline_instance_stops_the_arm_and_shortens_the_sample(self) -> None:
+        arm = self.run_arm(0.0)
+
+        # The failure the card reports: one instance priced 0 stops the arm after the first.
+        self.assertEqual(1, arm["arms"][0]["attempted"])
+        self.assertEqual(3, arm["arms"][0]["sampleSize"])
+        self.assertTrue(arm["arms"][0]["failed"])
+        self.assertEqual(["baseline"], arm["shortArms"])
+        self.assertIsNone(arm["totalSpendUsd"])
 
 
 class SwebenchRunSummaryTests(unittest.TestCase):
