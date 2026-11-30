@@ -7,13 +7,22 @@
 # every job whose conclusion is red, and files one `kind/bug` card per job, or comments on the open card
 # for that job: a week of red runs for the same job is one card with comments, not seven cards.
 #
+# A red run is rerun once before anything is filed (#1072). The reporter files nothing at the run's first
+# attempt: it names the red jobs and the rerun in the run summary and fails, so the run's failed jobs are
+# rerun once by `.github/workflows/ci-flake-retry.yml` (a capacity red by the capacity retry), and the card
+# is filed only at the rerun. Its body names both attempts, the first red and the rerun. A leg the rerun
+# cleared files no card and comments on the open card for that leg when one exists. The two retries are
+# disjoint -- the flake decision is the capacity decision's complement -- so one run is retried once. A
+# runner flake or an infrastructure hiccup passes the rerun far more often than a change fixes it, and
+# #1069 is the case: `perf (macos-latest)` failed the startup budget at 376 ms on a busy pool.
+#
 # A job that never started files nothing. GitHub concludes a job it never acquired a hosted runner for as
 # `cancelled`, with `runner_id: 0` and an empty step list, and no change in this repository can fix that:
 # the remedy is a rerun, which an issue cannot carry out, so `scripts/ci-issue-triage` names the job and
 # the run link on stderr and this script says in the run log that the run is fixed by rerunning it (#922
 # filed a card for such a leg, and one for its twin on the same run). A run reddened only through such
-# jobs is a capacity red: whether it is retried before any card is filed is the capacity-retry rule's
-# business (#923), not this script's, and this script still names every abandoned leg.
+# jobs is a capacity red: it is deferred to the capacity retry (#923) like any red, and this script still
+# names every abandoned leg.
 #
 # The card takes the lowest open version milestone (`0.5.0`, never `backlog`), read from the GitHub API
 # so it works on a runner that cannot see the lane's state; a release closes its milestone and the next
@@ -21,7 +30,7 @@
 # decides it: `scripts/ci-issue-triage` owns that decision and is covered by the same self-test.
 #
 # The two jobs whose result is derived from the others' file nothing beside a job that ran: `ci-ok` fails
-# because a required leg did not succeed and this reporter fails because it deferred a capacity red, so the
+# because a required leg did not succeed and this reporter fails because it deferred a red, so the
 # leg's card is the finding and a second card would name no failure of its own (#1002 -- run 45013417456
 # filed "CI failed: ci-ok" beside the card for `verify-powershell (windows)`, which is all its failing step
 # restated). Their record is in the document at the read only when the aggregate happened to finish first,
@@ -30,9 +39,11 @@
 # a run whose only red is the aggregate still files, because then nothing else speaks for the gate.
 #
 # `--jobs-json` is the GitHub Actions jobs endpoint for one run: an object with a `jobs` list, the
-# `--paginate --slurp` list of page objects, or a bare job list. The decisions are pure (read the files,
-# pick the red jobs, decide whether the red is a capacity red, pick the milestone and the area); the only
-# side effects are the `gh` calls.
+# `--paginate --slurp` list of page objects, or a bare job list. `ci.yml` reads it with `filter=all`, so
+# both the first attempt and the rerun are in it, and `--attempt` tells every decision which attempt is
+# current; a document whose jobs carry no `run_attempt` is read as one attempt. The decisions are pure
+# (read the files, pick the red jobs, decide whether the red is a capacity red or a flake, pick the
+# milestone and the area); the only side effects are the `gh` calls.
 #
 # A **capacity red** (#923) is a run whose every red job was cancelled before its first step, because
 # GitHub never acquired a hosted runner for it -- run 43904858046's `verify (macos-latest, 1/2)` and
@@ -50,11 +61,13 @@
 #   nightly-issue.sh --jobs-json <file> --repo <owner/name> --run-url <url> [--commit <sha>] [--event <name>] [--attempt <n>]
 #   nightly-issue.sh --self-test
 #
-# `--attempt` defaults to `GITHUB_RUN_ATTEMPT` (then 1) and is the run's attempt number: at or above the
-# retry budget a capacity red is named in the summary and exits clean instead of deferring.
+# `--attempt` defaults to `GITHUB_RUN_ATTEMPT` (then 1) and is the run's attempt number: below the retry
+# budget every red defers to its retry and fails; at it the rerun's outcome decides — a card for a red that
+# persists, a comment for a leg the rerun cleared, and for a capacity red the summary saying the retry is
+# spent and a rerun is the remedy.
 #
-# `--self-test` stubs `gh` on PATH and asserts create/comment/no-op, the milestone, the area label and the
-# capacity deferral for synthetic runs.
+# `--self-test` stubs `gh` on PATH and asserts create/comment/no-op, the milestone, the area label, the
+# capacity deferral, the flake deferral and the leg a rerun cleared, for synthetic runs.
 
 set -euo pipefail
 
@@ -64,8 +77,9 @@ TRIAGE="${SCRIPT_DIR}/ci-issue-triage"
 
 LABEL_KIND="kind/bug"
 TITLE_PREFIX="CI failed: "
-# One retry of a capacity red: below this attempt the reporter defers to the retry, and at it the run's
-# summary says the retry is spent and a rerun is the remedy.
+# One retry of a red run: below this attempt the reporter defers to the retry, and at it the rerun's
+# outcome decides what is filed. The capacity retry and the flake retry share the budget, so a red run is
+# retried at most once however it is classified.
 RETRY_BUDGET=2
 
 usage() {
@@ -86,7 +100,7 @@ event_phrase() {
 }
 
 issue_body() {
-    local job="$1" run_url="$2" commit="$3" event="$4" step="$5" tests="$6"
+    local job="$1" run_url="$2" commit="$3" event="$4" step="$5" tests="$6" attempt="${7:-1}"
     local body
     body="The $(event_phrase "$event") \`ci.yml\` run failed in **${job}**.
 
@@ -94,6 +108,16 @@ Run: ${run_url}"
     if [ -n "$commit" ]; then
         body="${body}
 Commit: \`${commit}\`"
+    fi
+    # A card is filed only at the rerun, so it names both runs: the first red attempt and the rerun. The
+    # rerun is the same run id, so the two are named by their attempt links.
+    if [ "$attempt" -ge 2 ]; then
+        body="${body}
+
+The run was red at attempt $((attempt - 1)) and again in the rerun at attempt ${attempt}.
+
+First red run: ${run_url}/attempts/$((attempt - 1))
+Rerun: ${run_url}/attempts/${attempt}"
     fi
     # What to triage comes before the standing paragraph: the step that failed, read from the run's jobs
     # document, and the tests the job's log names. A card that named neither (#945's card for run
@@ -111,8 +135,8 @@ ${tests}"
     body="${body}
 
 This job carries the full matrix, the PowerShell twin or the perf measurement that runs on \`main\` and
-the nightly rather than on every pull request (#831). Triage the failing step. If it is a runner flake,
-rerun the run and comment what you saw instead of opening a second card."
+the nightly rather than on every pull request (#831). Triage the failing step: the run was rerun once
+before this card was filed, so the failure is not a one-off."
     printf '%s' "$body"
 }
 
@@ -189,7 +213,7 @@ job_log() {
 report() {
     local jobs_json="$1" repo="$2" run_url="$3" commit="$4" event="$5" attempt="$6"
     local jobs job_id job title body existing area milestone log labels tmp capacity abandoned
-    capacity="$(python3 "$TRIAGE" --capacity-json "$jobs_json")"
+    capacity="$(python3 "$TRIAGE" --capacity-json "$jobs_json" --attempt "$attempt")"
     if [ -n "$capacity" ]; then
         defer_capacity_red "$jobs_json" "$run_url" "$attempt" || return 1
         return 0
@@ -197,18 +221,27 @@ report() {
     # An ordinary red can still hold a leg that never started while another job ran and failed. The leg
     # files no card, so the run's own summary has to name it and link the run; the card for the job that
     # ran does not speak for it (#923).
-    abandoned="$(python3 "$TRIAGE" --abandoned-json "$jobs_json")"
+    abandoned="$(python3 "$TRIAGE" --abandoned-json "$jobs_json" --attempt "$attempt")"
     if [ -n "$abandoned" ]; then
         name_abandoned_legs "$abandoned" "$run_url"
     fi
-    jobs="$(python3 "$TRIAGE" --jobs-json "$jobs_json" --run-url "$run_url")"
+    jobs="$(python3 "$TRIAGE" --jobs-json "$jobs_json" --run-url "$run_url" --attempt "$attempt")"
     if [ -z "$jobs" ]; then
         # Either the run was green, or every red job was one GitHub never acquired a runner for; the
         # triage names those on stderr, each with the run link. A rerun is the remedy for the second
         # case and no card can carry it out, so the red run says so here rather than in an issue that
-        # nothing can close.
+        # nothing can close. At the rerun, the legs the first attempt lost may be named and commented on.
+        if [ "$attempt" -ge "$RETRY_BUDGET" ]; then
+            report_flaked "$jobs_json" "$repo" "$run_url" "$event" "$attempt"
+        fi
         echo "nightly-issue: nothing to file: no job in the run ran and did not pass; a job that never started is not a red job, and a run reddened by one is fixed by rerunning ${run_url}" >&2
         return 0
+    fi
+    # A red that ran is rerun once before anything is filed (#1072). The reporter fails so that
+    # `rerun-failed-jobs` includes it; only the rerun's outcome decides what is filed.
+    if [ "$attempt" -lt "$RETRY_BUDGET" ]; then
+        defer_flake_red "$jobs" "$run_url" "$attempt"
+        return 1
     fi
     tmp="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/nightly-issue.XXXXXX")"
     milestone="$(lowest_milestone "$repo" "${tmp}/milestones.json")"
@@ -222,7 +255,7 @@ report() {
         log="${tmp}/job-${job_id:-unknown}.log"
         job_log "$repo" "$job_id" "$log"
         body="$(issue_body "$job" "$run_url" "$commit" "$event" \
-            "$(failed_step "$jobs_json" "$job_id")" "$(failing_tests_line "$log")")"
+            "$(failed_step "$jobs_json" "$job_id")" "$(failing_tests_line "$log")" "$attempt")"
         area="$(python3 "$TRIAGE" --log-file "$log" --source-root "$REPO_ROOT")"
         if [ -n "$area" ] && ! has_label "$labels" "$area"; then
             echo "nightly-issue: ${job}: the repository has no '${area}' label; filing without it" >&2
@@ -245,6 +278,9 @@ report() {
         fi
     done <<<"$jobs"
     rm -rf "$tmp"
+    # A leg the rerun cleared is the other half of the rule: no card, and the open card for it carries
+    # what happened at both attempts.
+    report_flaked "$jobs_json" "$repo" "$run_url" "$event" "$attempt"
 }
 
 # The `- leg` lines of a summary that names abandoned legs, or the note for a run whose only abandoned
@@ -275,6 +311,80 @@ name_abandoned_legs() {
     } >>"$GITHUB_STEP_SUMMARY"
 }
 
+# A red that ran is rerun once before it is filed (#1072). A flake -- a runner hiccup, a measurement on a
+# busy pool -- passes the rerun, and a card for it would send a session after a failure that no longer
+# exists; only a red that survives the rerun is a finding. The reporter writes the red jobs and the
+# promise of the rerun into the run's summary, names each job on stderr, and fails while the budget is
+# unspent: `.github/workflows/ci-flake-retry.yml` reruns only the run's failed jobs, so this job has to be
+# one of them to observe the rerun. Nothing is filed at this attempt.
+defer_flake_red() {
+    local jobs="$1" run_url="$2" attempt="$3"
+    local job_id job
+    while IFS=$'\t' read -r job_id job; do
+        [ -n "$job" ] || continue
+        echo "nightly-issue: ${job}: red in attempt ${attempt}; no card is filed until its rerun is red too; run ${run_url}" >&2
+    done <<<"$jobs"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        {
+            printf '### Rerun before filing: no card is filed yet\n\n'
+            printf 'These jobs ran and did not pass in attempt %s, so the run'"'"'s failed jobs are rerun once (`.github/workflows/ci-flake-retry.yml`) before anything is filed:\n\n' "$attempt"
+            while IFS=$'\t' read -r job_id job; do
+                [ -n "$job" ] || continue
+                printf -- '- `%s`\n' "$job"
+            done <<<"$jobs"
+            printf '\nThe card is filed only if the rerun is red again; a rerun that passes files no card and comments on the open card for the leg when there is one.\n\n'
+            printf 'Run: %s\n' "$run_url"
+        } >>"$GITHUB_STEP_SUMMARY"
+    fi
+    echo "nightly-issue: deferring to the flake rerun: ${run_url}" >&2
+    return 1
+}
+
+# The comment a leg the rerun cleared leaves on the card that is already open for it: what was red, what
+# passed, and both attempts, so the card is the record and no second card is opened for the same leg.
+flake_passed_body() {
+    local job="$1" run_url="$2" event="$3" attempt="$4"
+    local previous=$((attempt - 1))
+    printf 'The %s `ci.yml` run failed in **%s** at attempt %s and passed when its failed jobs were rerun once, so no card is filed for it.
+
+First red run: %s/attempts/%s
+Rerun: %s/attempts/%s
+
+If it fails again, the next red run files the card with both attempts in it.' \
+        "$(event_phrase "$event")" "$job" "$previous" "$run_url" "$previous" "$run_url" "$attempt"
+}
+
+# The legs the rerun cleared: no card is opened for them, the open card for each is commented on when one
+# exists, and the run's summary names them -- a red that a rerun proved to be a flake is still visible.
+report_flaked() {
+    local jobs_json="$1" repo="$2" run_url="$3" event="$4" attempt="$5"
+    local flaked job_id job title existing cleared=()
+    flaked="$(python3 "$TRIAGE" --flaked-json "$jobs_json" --attempt "$attempt")"
+    [ -n "$flaked" ] || return 0
+    while IFS=$'\t' read -r job_id job; do
+        [ -n "$job" ] || continue
+        cleared+=("$job")
+        title="$(issue_title "$job")"
+        existing="$(existing_issue "$repo" "$title")"
+        if [ -z "$existing" ]; then
+            echo "nightly-issue: ${job}: passed on the rerun; no card is open for it" >&2
+            continue
+        fi
+        echo "nightly-issue: ${job}: passed on the rerun; commenting on #${existing}" >&2
+        gh issue comment "$existing" --repo "$repo" --body "$(flake_passed_body "$job" "$run_url" "$event" "$attempt")"
+    done <<<"$flaked"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+        {
+            printf '### The rerun cleared these jobs: no card is filed\n\n'
+            printf 'These jobs were red in attempt %s and passed when the run'"'"'s failed jobs were rerun:\n\n' "$((attempt - 1))"
+            for job in "${cleared[@]}"; do
+                printf -- '- `%s`\n' "$job"
+            done
+            printf '\nRun: %s\n' "$run_url"
+        } >>"$GITHUB_STEP_SUMMARY"
+    fi
+}
+
 # A capacity red is named in the run, never in an issue (#922, #923). The abandoned legs never ran, so
 # there is no step to triage and no change in this repository acquires a hosted runner. The reporter
 # writes the legs into the run's job summary, calls nothing else, and fails while the retry budget is
@@ -286,7 +396,7 @@ name_abandoned_legs() {
 defer_capacity_red() {
     local jobs_json="$1" run_url="$2" attempt="$3"
     local abandoned job_id job
-    abandoned="$(python3 "$TRIAGE" --abandoned-json "$jobs_json")"
+    abandoned="$(python3 "$TRIAGE" --abandoned-json "$jobs_json" --attempt "$attempt")"
     while IFS=$'\t' read -r job_id job; do
         [ -n "$job" ] || continue
         echo "nightly-issue: ${job}: no hosted runner was acquired; no card is filed for it; run ${run_url}" >&2

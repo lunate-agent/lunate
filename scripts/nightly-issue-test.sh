@@ -17,8 +17,14 @@
 # the abandoned legs in the run summary and defers to the retry
 # (`.github/workflows/ci-capacity-retry.yml`), and the attempt the retry budget does not cover says the
 # rerun is the remedy and exits clean. The aggregate `ci-ok` and this reporter are derived results and
-# are never named as abandoned legs. A job that ran keeps the ordinary path, so no executed failure is
-# ever retried away.
+# are never named as abandoned legs.
+#
+# The flake cases (#1072) cover the other half: a red job that ran is rerun once before anything is
+# filed. Attempt one files no card, names the red jobs in the summary and defers to
+# `.github/workflows/ci-flake-retry.yml`; at the rerun a leg that is still red files one card whose body
+# names both attempts, and a leg the rerun cleared files no card and comments on the open card for it
+# when one exists. The two attempts are told apart by `run_attempt`, and a document without one is read
+# as a single attempt.
 
 set -euo pipefail
 
@@ -164,6 +170,9 @@ _defaults() {
     CASE_MILESTONES="$tmp/milestones.json"
     CASE_LOGS="$tmp/logs"
     CASE_LABELS="$tmp/labels.txt"
+    # The reporter files only after the rerun, so the filing cases run at the second attempt; a case
+    # that exercises the deferral or the capacity path sets it back to 1.
+    CASE_ATTEMPT=2
 }
 
 _run() {
@@ -182,7 +191,7 @@ _run() {
         GITHUB_STEP_SUMMARY="$tmp/summary.md" \
         bash "$REPORTER" --jobs-json "$tmp/jobs.json" --repo lunate-agent/lunate \
             --run-url https://example.test/runs/1 --commit abc123 --event "$CASE_EVENT" \
-            --attempt "${CASE_ATTEMPT:-1}" \
+            --attempt "${CASE_ATTEMPT:-2}" \
             >/dev/null 2>"$tmp/err.log" || status=$?
     CASES=$((CASES + 1))
     if [ "$status" -ne "$expected_exit" ]; then
@@ -207,6 +216,18 @@ _expect_no_gh() {
     CASES=$((CASES + 1))
     if grep -Fq -- "$pattern" "$tmp/gh.log"; then
         echo "self-test: FAIL: ${name}: gh was called with '${pattern}'" >&2
+        sed 's/^/    /' "$tmp/gh.log" >&2
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
+_expect_gh_count() {
+    local name="$1" pattern="$2" expected="$3"
+    local count
+    count="$(grep -Fc -- "$pattern" "$tmp/gh.log" || true)"
+    CASES=$((CASES + 1))
+    if [ "$count" -ne "$expected" ]; then
+        echo "self-test: FAIL: ${name}: expected ${expected} '"'"'${pattern}'"'"' call(s), got ${count}" >&2
         sed 's/^/    /' "$tmp/gh.log" >&2
         FAILURES=$((FAILURES + 1))
     fi
@@ -398,7 +419,7 @@ _expect_gh "a cancelled job is reported" "CI failed: red-main-issue"
 # above stays red. The leg is never filed beside a red that ran, and the run's summary names it with the
 # run link anyway: the card for the job that ran does not speak for the leg that never started.
 _defaults
-CASE_ATTEMPT=1
+CASE_ATTEMPT=2
 _run "a leg that never started is not filed beside a red that ran" 0 \
     '{"jobs":[{"id":"301","name":"verify (macos-latest, 1/2)","conclusion":"cancelled","runner_id":0,"steps":[]},{"id":"302","name":"verify (ubuntu-latest, 2/4)","conclusion":"failure","runner_id":1000009117,"steps":[{"name":"Verify (bash)","conclusion":"failure"}]},{"id":"303","name":"ci-ok","conclusion":"failure","runner_id":1000009118,"steps":[{"name":"Every required job succeeded","conclusion":"failure"}]}]}'
 _expect_gh "a run with a red leg that ran still files its cards" "CI failed: verify (ubuntu-latest, 2/4)"
@@ -408,7 +429,6 @@ _expect_summary "the summary names the leg that never started beside the card th
 _expect_summary "the summary carries the run link" "Run: https://example.test/runs/1"
 _expect_no_summary "the leg that ran is not named as an abandoned leg" "verify (ubuntu-latest, 2/4)"
 _expect_no_summary "the aggregate is not named as an abandoned leg" "ci-ok"
-_expect_no_summary "an ordinary red is not retried" "retried once"
 _expect_no_stderr "a run with a red leg that ran is not deferred" "deferring to the capacity retry"
 
 # The aggregate and the reporter restate the other jobs' results (#1002): `ci-ok` fails because a required
@@ -417,7 +437,7 @@ _expect_no_stderr "a run with a red leg that ran is not deferred" "deferring to 
 # the reporter read the jobs; the rule must not depend on that race.
 _defaults
 CASE_EVENT="push"
-CASE_ATTEMPT=1
+CASE_ATTEMPT=2
 _run "an aggregate beside a red leg that ran is not filed" 0 \
     '{"jobs":[{"id":"601","name":"verify-powershell (windows)","conclusion":"failure","runner_id":1000009121,"steps":[{"name":"Verify (PowerShell)","conclusion":"failure"}]},{"id":"602","name":"ci-ok","conclusion":"failure","runner_id":1000009122,"steps":[{"name":"Every required job succeeded","conclusion":"failure"}]}]}'
 _expect_gh "the leg that failed is filed" "CI failed: verify-powershell (windows)"
@@ -429,7 +449,7 @@ _expect_stderr "the aggregate line carries the run link" "ci-ok: only restates t
 # the whole finding and must still be filed.
 _defaults
 CASE_EVENT="push"
-CASE_ATTEMPT=1
+CASE_ATTEMPT=2
 _run "an aggregate that is the run's only red still files" 0 \
     '{"jobs":[{"id":"701","name":"verify (ubuntu-latest, 1/4)","conclusion":"success","runner_id":1000009123,"steps":[{"name":"Verify (bash)","conclusion":"success"}]},{"id":"702","name":"ci-ok","conclusion":"failure","runner_id":1000009124,"steps":[{"name":"Every required job succeeded","conclusion":"failure"}]}]}'
 _expect_gh "the aggregate is filed when nothing else explains the red" "CI failed: ci-ok"
@@ -437,7 +457,7 @@ _expect_no_stderr "a filed aggregate is not named as unfiled" "ci-ok: only resta
 
 # The run 43904858046 shape (#923): two legs GitHub never gave a runner, the aggregate that failed
 # because they did not succeed, the reporter that deferred them, and everything that ran green.
-CAPACITY_JOBS='{"jobs":[{"id":"101","name":"verify (macos-latest, 1/2)","conclusion":"cancelled","runner_id":0,"steps":[]},{"id":"102","name":"perf (macos-latest)","conclusion":"cancelled","runner_id":0,"steps":[]},{"id":"103","name":"verify (macos-latest, 2/2)","conclusion":"success","runner_id":1000009114,"steps":[{"name":"Verify (bash)","conclusion":"success"}]},{"id":"104","name":"ci-ok","conclusion":"failure","runner_id":1000009115,"steps":[{"name":"Every required job succeeded","conclusion":"failure"}]},{"id":"105","name":"red-main-issue","conclusion":"failure","runner_id":1000009116,"steps":[{"name":"File one card per failing job","conclusion":"failure"}]}]}'
+CAPACITY_JOBS='{"jobs":[{"id":"101","name":"verify (macos-latest, 1/2)","conclusion":"cancelled","runner_id":0,"steps":[]},{"id":"102","name":"perf (macos-latest)","conclusion":"cancelled","runner_id":0,"steps":[]},{"id":"103","name":"verify (macos-latest, 2/2)","conclusion":"success","runner_id":1000009114,"steps":[{"name":"Verify (bash)","conclusion":"success"}]},{"id":"104","name":"ci-ok","conclusion":"failure","runner_id":1000009115,"steps":[{"name":"Every required job succeeded","conclusion":"failure"}]},{"id":"105","name":"red-main-issue","conclusion":"failure","runner_id":1000009116,"steps":[{"name":"File the rerun cards, or defer to the retry","conclusion":"failure"}]}]}'
 
 _defaults
 CASE_ATTEMPT=1
@@ -459,6 +479,9 @@ _expect_summary "the summary says the run is retried" "retried once"
 _expect_no_summary "the aggregate is not named as an abandoned leg" "ci-ok"
 _expect_no_summary "the reporter is not named as an abandoned leg" "red-main-issue"
 _expect_no_summary "a green leg is not named in the summary" "verify (macos-latest, 2/2)"
+# The capacity path is its own: the flake retry never touches a red no runner reached.
+_expect_no_summary "a capacity red is not deferred to the flake retry" "ci-flake-retry.yml"
+_expect_no_stderr "a capacity red is not deferred to the flake rerun" "deferring to the flake rerun"
 
 # An open card for such a leg gets no comment either: a leg that never started is not an event a card
 # reports on, and the retry is already the answer (#922).
@@ -490,7 +513,7 @@ _expect_no_gh "the aggregate is never filed as an abandoned leg" "issue create"
 _expect_summary "the summary says the reds only restate the others" "only restates the other jobs"
 
 _defaults
-CASE_ATTEMPT=1
+CASE_ATTEMPT=2
 _run "a job that ran is never a capacity red" 0 \
     '{"jobs":[{"id":"201","name":"verify (macos-latest, 1/2)","conclusion":"cancelled","runner_id":1000009114,"steps":[{"name":"Verify (bash)","conclusion":"cancelled"}]},{"id":"202","name":"perf (macos-latest)","conclusion":"cancelled","runner_id":0,"steps":[]}]}'
 _expect_gh "a started job is filed, not deferred" "CI failed: verify (macos-latest, 1/2)"
@@ -546,6 +569,98 @@ _run "a real failure beside an unstarted job files exactly one card" 0 \
 _expect_gh "the real failure is filed" "CI failed: verify (windows-latest, 2/4)"
 _expect_no_gh "the unstarted job is not filed" "CI failed: verify (macos-latest, 1/2)"
 _expect_stderr "the mixed run links the unstarted job" "verify (macos-latest, 1/2): never started (no runner was acquired); no card is filed for it; rerun https://example.test/runs/1"
+
+
+# A red run is rerun once before anything is filed (#1072): `perf (macos-latest)` failable at 376 ms on a
+# busy pool was filed as #1069 although the same job passed on a retry. At the first attempt the reporter
+# files nothing, says in the run summary that the rerun decides, and fails — `rerun-failed-jobs` reruns
+# only failed jobs, so the reporter has to be one of them to see the rerun.
+_defaults
+CASE_EVENT="push"
+CASE_ATTEMPT=1
+FLAKE_JOBS_FIRST='{"jobs":[{"id":"801","name":"perf (macos-latest)","conclusion":"failure","runner_id":1000009801,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"failure"}]}]}'
+_run "a red that ran defers to the flake rerun at the first attempt" 1 "$FLAKE_JOBS_FIRST"
+_expect_no_gh "the first attempt opens no card" "issue create"
+_expect_no_gh "the first attempt comments on nothing" "issue comment"
+_expect_no_gh "the first attempt reads no job log" "/actions/jobs/"
+_expect_stderr "the first attempt defers to the flake rerun" "deferring to the flake rerun"
+_expect_stderr "the first attempt names the red job" "perf (macos-latest): red in attempt 1; no card is filed until its rerun is red too"
+_expect_no_stderr "a red that ran is not deferred to the capacity retry" "deferring to the capacity retry"
+_expect_summary "the summary says no card is filed yet" "no card is filed yet"
+_expect_summary "the summary names the red job" "perf (macos-latest)"
+_expect_summary "the summary names the flake retry" "ci-flake-retry.yml"
+_expect_summary "the summary carries the run link" "Run: https://example.test/runs/1"
+
+# The rerun is red again: one card, and its body names both runs — the first red attempt and the rerun.
+# The first attempt's `verify` passed the rerun, so nothing is done for it on this run.
+_defaults
+CASE_EVENT="push"
+CASE_ATTEMPT=2
+FLAKE_JOBS_PERSISTS='{"jobs":[
+  {"id":"901","name":"perf (macos-latest)","conclusion":"failure","run_attempt":1,"runner_id":1000009811,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"failure"}]},
+  {"id":"902","name":"verify (ubuntu-latest, 1/4)","conclusion":"success","run_attempt":1,"runner_id":1000009812,"steps":[{"name":"Verify (bash)","conclusion":"success"}]},
+  {"id":"903","name":"perf (macos-latest)","conclusion":"failure","run_attempt":2,"runner_id":1000009813,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"failure"}]},
+  {"id":"904","name":"verify (ubuntu-latest, 1/4)","conclusion":"success","run_attempt":2,"runner_id":1000009814,"steps":[{"name":"Verify (bash)","conclusion":"success"}]}]}'
+_run "a flake that persists files one card naming both runs" 0 "$FLAKE_JOBS_PERSISTS"
+_expect_gh_count "one card is filed" "issue create" 1
+_expect_gh "the card names the leg" "CI failed: perf (macos-latest)"
+_expect_gh "the card names the first red attempt" "https://example.test/runs/1/attempts/1"
+_expect_gh "the card names the rerun" "https://example.test/runs/1/attempts/2"
+_expect_gh "the card says the run was red in both attempts" "red at attempt 1 and again in the rerun at attempt 2"
+_expect_gh "the card names the step of the rerun" 'The failing step is **`Startup budget (dedicated measurement)`**'
+_expect_no_gh "a persisted flake is not commented on" "issue comment"
+_expect_no_gh "the green leg files nothing" "CI failed: verify (ubuntu-latest, 1/4)"
+
+# The rerun cleared the leg: no card, and the open card for it carries what happened at both attempts.
+_defaults
+CASE_EVENT="push"
+CASE_ATTEMPT=2
+FLAKE_JOBS_CLEARED='{"jobs":[
+  {"id":"921","name":"perf (macos-latest)","conclusion":"failure","run_attempt":1,"runner_id":1000009821,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"failure"}]},
+  {"id":"922","name":"perf (macos-latest)","conclusion":"success","run_attempt":2,"runner_id":1000009822,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"success"}]}]}'
+_run "a flake that passes comments on the open card" 0 "$FLAKE_JOBS_CLEARED" "42"
+_expect_gh "the open card receives the outcome" "issue comment 42"
+_expect_no_gh "a cleared flake files no card" "issue create"
+_expect_gh "the comment names the first red attempt" "https://example.test/runs/1/attempts/1"
+_expect_gh "the comment names the rerun" "https://example.test/runs/1/attempts/2"
+_expect_gh "the comment says the rerun passed" "passed when its failed jobs were rerun once"
+_expect_stderr "the run says the leg passed on the rerun" "perf (macos-latest): passed on the rerun; commenting on #42"
+_expect_summary "the summary says the rerun cleared the leg" "The rerun cleared these jobs"
+
+# No card is open for it: the rerun's pass still files nothing, and the run names the leg.
+_defaults
+CASE_EVENT="push"
+CASE_ATTEMPT=2
+_run "a flake that passes with no open card files nothing" 0 "$FLAKE_JOBS_CLEARED"
+_expect_no_gh "a cleared flake with no open card files no card" "issue create"
+_expect_no_gh "a cleared flake with no open card comments on nothing" "issue comment"
+_expect_stderr "the run says the leg passed and no card is open" "perf (macos-latest): passed on the rerun; no card is open for it"
+_expect_summary "the summary names the cleared leg" "perf (macos-latest)"
+
+# The two attempts are read apart: a leg red only in the first attempt is not filed, and a leg red only in
+# the rerun is — the run is red at both attempts, which is what the card's body records.
+_defaults
+CASE_EVENT="push"
+CASE_ATTEMPT=2
+_run "a rerun's new red is filed while the first attempt's cleared red is not" 0 \
+    '{"jobs":[
+      {"id":"931","name":"perf (macos-latest)","conclusion":"failure","run_attempt":1,"runner_id":1000009831,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"failure"}]},
+      {"id":"932","name":"verify (macos-latest, 1/2)","conclusion":"success","run_attempt":1,"runner_id":1000009832,"steps":[{"name":"Verify (bash)","conclusion":"success"}]},
+      {"id":"933","name":"perf (macos-latest)","conclusion":"success","run_attempt":2,"runner_id":1000009833,"steps":[{"name":"Startup budget (dedicated measurement)","conclusion":"success"}]},
+      {"id":"934","name":"verify (macos-latest, 1/2)","conclusion":"failure","run_attempt":2,"runner_id":1000009834,"steps":[{"name":"Verify (bash)","conclusion":"failure"}]}]}'
+_expect_gh_count "only the rerun's red files a card" "issue create" 1
+_expect_gh "the rerun's red is filed" "CI failed: verify (macos-latest, 1/2)"
+_expect_no_gh "the first attempt's cleared red is not filed" "--title CI failed: perf (macos-latest)"
+_expect_stderr "the cleared leg is named in the log" "perf (macos-latest): passed on the rerun; no card is open for it"
+
+# A document without attempt information is one attempt, so a fixture or a `filter=latest` read keeps its
+# old answers: the rerun's red is the whole document.
+_defaults
+CASE_EVENT="push"
+CASE_ATTEMPT=2
+_run "a jobs document with no attempt field is read as one attempt" 0 \
+    '{"jobs":[{"id":"941","name":"verify (ubuntu-latest, 2/4)","conclusion":"failure","runner_id":1000009841,"steps":[{"name":"Verify (bash)","conclusion":"failure"}]}]}'
+_expect_gh "the attempt-less document files its red" "CI failed: verify (ubuntu-latest, 2/4)"
 
 
 if [ "$FAILURES" -ne 0 ]; then

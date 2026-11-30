@@ -6,6 +6,9 @@ through the GitHub API and owns the `gh` calls; this file owns what the reporter
 documents, so the decision is pure and its self-test needs no network. It mirrors
 `scripts/ci-ok-state`.
 
+- `--attempt N` scopes the red-job decisions to one attempt of a run. `ci.yml` reads the run's jobs with
+  `filter=all`, so the document holds the first attempt and the rerun; a document that carries no
+  `run_attempt` on any job (the `filter=latest` shape, and every fixture) is read as one attempt.
 - `--jobs-json FILE --run-url URL` prints `id<TAB>name` for every red job. A job that did not run
   (skipped) is not a failure; only a conclusion that means the job ran and did not pass is. A job that
   never started is not a red job either: GitHub concludes a job it never acquired a runner for as
@@ -29,6 +32,14 @@ documents, so the decision is pure and its self-test needs no network. It mirror
 - `--capacity-json FILE` prints `capacity` when every red job of the run was cancelled before it reached a
   machine, and nothing otherwise. That is the red no code can fix, so the pipeline retries it instead of
   reporting it. One red job that ran makes the run an ordinary red.
+- `--flake-json FILE` prints `flake` for a red run that is not a capacity red, and nothing for a green run
+  or a capacity red. It is the capacity decision's complement, so the flake retry and the capacity retry
+  can never both act on one run: a red whose legs never reached a machine is the capacity retry's, and
+  every other red is the flake retry's.
+- `--flaked-json FILE --attempt N` prints `id<TAB>name` for every job that was red in attempt `N-1` and
+  concluded `success` in attempt `N`: the legs the rerun cleared, which file no card and comment on the
+  open card for the leg when there is one. A job that never started, a derived job, and a job that is red
+  again or absent in the rerun are not printed.
 - `--milestones-json FILE` prints the lowest open milestone whose title is a version
   (`MAJOR.MINOR.PATCH`), compared numerically. `backlog` and any other title never match, and a release
   that closes its milestone removes it from the open list, so no constant names a version here. The list
@@ -96,9 +107,29 @@ def _load(path):
         return json.load(handle)
 
 
-def red_jobs(path, run_url):
+def _attempt_of(job):
+    """The `run_attempt` a job ran in, when the document carries it."""
+    attempt = job.get("run_attempt")
+    # A bool is an int in Python, and an attempt is never a bool.
+    return attempt if isinstance(attempt, int) and not isinstance(attempt, bool) else None
+
+
+def _attempt_jobs(records, attempt):
+    """The records of one run attempt.
+
+    A document where no record carries a `run_attempt` is one attempt: `filter=latest`, a synthetic
+    fixture and an older reader all arrive that way, so the whole document is that attempt.
+    """
+    if attempt is None:
+        return list(records)
+    if not any(_attempt_of(job) is not None for job in records):
+        return list(records)
+    return [job for job in records if _attempt_of(job) == attempt]
+
+
+def red_jobs(path, run_url, attempt=None):
     """One `id<TAB>name` line per red job, in the order the run lists them, without duplicates."""
-    jobs = _red_jobs(path)
+    jobs = _red_jobs(path, attempt)
     # A derived job restates the result of a red job that ran, so beside one its card would name no
     # failure of its own. When nothing else of the run is red, it is the finding and still files.
     restated = any(not _derived(job) and not _never_acquired(job) for job in jobs)
@@ -125,10 +156,10 @@ def red_jobs(path, run_url):
         print(f"{job.get('id') or ''}\t{name}")
 
 
-def abandoned_jobs(path):
+def abandoned_jobs(path, attempt=None):
     """One `id<TAB>name` line per red job that never acquired a runner, minus the two derived jobs."""
     seen = set()
-    for job in _red_jobs(path):
+    for job in _red_jobs(path, attempt):
         name = str(job.get("name") or "").strip()
         if not name or name in seen or _derived(job) or not _never_acquired(job):
             continue
@@ -136,13 +167,13 @@ def abandoned_jobs(path):
         print(f"{job.get('id') or ''}\t{name}")
 
 
-def _red_jobs(path):
-    """The red job records of the run, in the order the payload lists them."""
-    return [job for job in _records(_load(path), "jobs") if str(job.get("conclusion") or "") in RED]
+def _red_jobs(path, attempt=None):
+    """The red job records of one run attempt, in the order the payload lists them."""
+    return _red_jobs_of(_attempt_jobs(_records(_load(path), "jobs"), attempt))
 
 
 # The two jobs whose result is derived from the others': the aggregate gate fails because a required leg
-# did not succeed, and the reporter fails because it deferred a capacity red to the retry. Neither carries
+# did not succeed, and the reporter fails because it deferred a red to the retry. Neither carries
 # coverage of its own, so they never make a run an ordinary red beside the abandoned legs, and neither is
 # named as an abandoned leg (#923).
 DERIVED_JOBS = {"ci-ok", "red-main-issue"}
@@ -166,15 +197,60 @@ def _derived(job):
     return str(job.get("name") or "").strip() in DERIVED_JOBS
 
 
-def capacity_red(path):
-    """`capacity` when the run is red only because no runner was acquired, so a retry is the report."""
-    reds = _red_jobs(path)
+def _capacity(path, attempt):
+    """Whether the run is red only because no runner was acquired, so a retry is the report."""
+    reds = _red_jobs(path, attempt)
     if not reds:
-        return
+        return False
     if not any(_never_acquired(job) for job in reds):
-        return
-    if all(_never_acquired(job) or _derived(job) for job in reds):
+        return False
+    return all(_never_acquired(job) or _derived(job) for job in reds)
+
+
+def capacity_red(path, attempt=None):
+    """`capacity` when the run is red only because no runner was acquired, so a retry is the report."""
+    if _capacity(path, attempt):
         print("capacity")
+
+
+def flake_red(path, attempt=None):
+    """`flake` when the run is red and not a capacity red, so a rerun decides whether it is reportable.
+
+    The complement of `capacity_red`: the flake retry acts exactly where the capacity retry does not,
+    so one run is retried at most once.
+    """
+    if not _red_jobs(path, attempt):
+        return
+    if _capacity(path, attempt):
+        return
+    print("flake")
+
+
+def flaked_jobs(path, attempt):
+    """One `id<TAB>name` line per job the rerun cleared: red in the attempt before, `success` now."""
+    records = _records(_load(path), "jobs")
+    previous = _attempt_jobs(records, attempt - 1)
+    current = {}
+    for job in _attempt_jobs(records, attempt):
+        name = str(job.get("name") or "").strip()
+        if name:
+            current[name] = job
+    seen = set()
+    for job in _red_jobs_of(previous):
+        name = str(job.get("name") or "").strip()
+        if not name or name in seen or _derived(job) or _never_acquired(job):
+            continue
+        seen.add(name)
+        now = current.get(name)
+        # Still red, absent from the rerun, or not concluded a success: the rerun did not clear it.
+        if now is None or str(now.get("conclusion") or "") != "success":
+            continue
+        print(f"{job.get('id') or ''}\t{name}")
+
+
+def _red_jobs_of(records):
+    """The red job records of a record list, in order."""
+    return [job for job in records if str(job.get("conclusion") or "") in RED]
 
 
 def lowest_version_milestone(path):
@@ -292,6 +368,9 @@ def main(argv):
     parser.add_argument("--run-url")
     parser.add_argument("--abandoned-json")
     parser.add_argument("--capacity-json")
+    parser.add_argument("--flake-json")
+    parser.add_argument("--flaked-json")
+    parser.add_argument("--attempt", type=int)
     parser.add_argument("--milestones-json")
     parser.add_argument("--failed-step-json")
     parser.add_argument("--job-id")
@@ -300,16 +379,26 @@ def main(argv):
     parser.add_argument("--source-root")
     args = parser.parse_args(argv)
 
+    if args.attempt is not None and args.attempt < 1:
+        parser.error(f"--attempt must be a positive integer, got {args.attempt}")
     if args.jobs_json:
         if not args.run_url:
             parser.error("--jobs-json needs --run-url")
-        red_jobs(args.jobs_json, args.run_url)
+        red_jobs(args.jobs_json, args.run_url, args.attempt)
         return 0
     if args.abandoned_json:
-        abandoned_jobs(args.abandoned_json)
+        abandoned_jobs(args.abandoned_json, args.attempt)
         return 0
     if args.capacity_json:
-        capacity_red(args.capacity_json)
+        capacity_red(args.capacity_json, args.attempt)
+        return 0
+    if args.flake_json:
+        flake_red(args.flake_json, args.attempt)
+        return 0
+    if args.flaked_json:
+        if args.attempt is None:
+            parser.error("--flaked-json needs --attempt")
+        flaked_jobs(args.flaked_json, args.attempt)
         return 0
     if args.milestones_json:
         lowest_version_milestone(args.milestones_json)
@@ -331,8 +420,8 @@ def main(argv):
         area_label(args.log_file, Path(args.source_root))
         return 0
     parser.error(
-        "one of --jobs-json, --abandoned-json, --capacity-json, --milestones-json, "
-        "--failed-step-json, --failed-tests-file or --log-file is required"
+        "one of --jobs-json, --abandoned-json, --capacity-json, --flake-json, --flaked-json, "
+        "--milestones-json, --failed-step-json, --failed-tests-file or --log-file is required"
     )
 
 
