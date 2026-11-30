@@ -190,20 +190,23 @@ class TransientFetchTests(unittest.TestCase):
 
     def test_a_spent_budget_names_the_attempts_and_the_last_error(self) -> None:
         stderr = io.StringIO()
+        opened: list[str] = []
+
+        def open_url(url: str, timeout: float | None = None) -> _Response:
+            opened.append(url)
+            raise ConnectionResetError("reset by peer")
+
         with self.assertRaises(published_release.ReleaseUnavailable) as raised:
             with contextlib.redirect_stderr(stderr):
                 published_release.fetch_sums(
-                    "v0.8.0",
-                    sleep=lambda wait: None,
-                    open_url=lambda url, timeout=None: (_ for _ in ()).throw(
-                        ConnectionResetError("reset by peer")
-                    ),
+                    "v0.8.0", sleep=lambda wait: None, open_url=open_url
                 )
 
         message = str(raised.exception)
         self.assertIn("v0.8.0/SHA256SUMS", message)
         self.assertIn("4 attempts", message)
         self.assertIn("reset by peer", message)
+        self.assertEqual(len(opened), published_release.RETRY_ATTEMPTS)
 
     def test_a_missing_release_is_not_retried(self) -> None:
         waits: list[float] = []
