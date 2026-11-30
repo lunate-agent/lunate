@@ -6,14 +6,25 @@
 # first into the least-loaded shard. The process-bound half of the Coding suite is its own project,
 # Lunate.Coding.Process.Tests, so a shard never carries the whole slow suite (#789).
 #
+# A row may name the lane it was recorded on: `<project>@<rid>` or `#primary@<rid>`. A lane partitions
+# from its own rows where the table has them and from the lane-agnostic rows otherwise, so one lane's
+# measurement never plans another lane (#1064). The rows without `@<rid>` below are the reference run's
+# numbers - one machine, osx-arm64 - and they are what the Ubuntu and macOS lanes still partition from;
+# the `@win-x64` rows are the Windows lane's own recorded pre-load and project times, folded from the
+# push run that carried #1043.
+#
 # A project with no row here is partitioned at the default weight (VERIFY_SHARD_DEFAULT_WEIGHT), so
 # adding a test project does not fail the gate; a row naming a project lunate.slnx no longer has fails
 # scripts/gate-tests.sh, so a rename or a deletion is what asks for a refresh.
 #
 # Refresh from a real run's artifacts - the per-project records a gate run writes beside its shard
-# record - rather than by estimating:
+# record - rather than by estimating. The fold writes the rows of the lane its records name, so it
+# moves that lane and no other:
 #   scripts/shard-weights.sh weights --from <dir holding verify-timing artifacts> \
 #     --out scripts/verify-shard-weights.tsv
+# A Windows leg that ran the recorder before #1064 wrote the module's absolute dll path twice
+# (`<...>\X.dll/<...>\X.dll.csproj`); the fold maps that shape back to the `lunate.slnx` project, and
+# `record` now writes the checkout-relative project on every platform.
 #
 # Recorded from a real run's own per-project records: the four shards of
 # `bash scripts/verify.sh --shard i/4` on 2026-11-28 (osx-arm64, macOS 26.3.1, Mac mini M4, 10 cores),
@@ -30,29 +41,65 @@
 # `Lunate.Coding.Process.Tests`, whose 116 s and `Lunate.Coding.Tests`' 300 s are the split above.
 # The Windows lane's own record for one pass of the old suite is about 390 s. `#primary` is the
 # reference run's 110 s: a full local gate run is not measurable on this machine (the sandbox kills
-# it), and the same fold refreshes it from a run's `verify-<rid>-<shard>-of-<n>.json`.
+# it), and the same fold refreshes a lane's row from that lane's `verify-<rid>-<shard>-of-<n>.json`.
+#
+# The Windows lane's rows are the push run that carried #1043 (`46242361928`, commit 903acb9d, all four
+# Windows shards green). Its `verify-timing-win-x64-1-of-4` artifact records 796 s of wall time for
+# shard 1 and 221 s of tests, so the leg spends 575 s on tools, build, publish, the budgets and the
+# roundtrips - 5x the reference run's 110 s - which is `#primary@win-x64`. Shard 1's pre-load cannot be
+# spread over the other shards, so the Windows lane plans it instead of inheriting the macOS number.
+# Its project rows are that run's `verify-timing-win-x64-<shard>-of-4-<pass>-projects.jsonl` artifacts,
+# folded with `weights --from` as the slower of a project's two culture passes. On these rows the
+# Windows four-shard loads are 645 / 646 / 646 / 644 s of 2581 s, a pole of 646 s (25.0 %) where a
+# third is 860 s; the reference project rows with the Windows pre-load planned 861 / 960 / 860 / 856 s
+# of 3537 s.
+#primary@win-x64	575
 #primary	110
 extensions/lsp-diagnostics/LspDiagnosticsExtension.Tests/LspDiagnosticsExtension.Tests.csproj	16
+extensions/lsp-diagnostics/LspDiagnosticsExtension.Tests/LspDiagnosticsExtension.Tests.csproj@win-x64	16
 extensions/permission-gate/PermissionGateExtension.Tests/PermissionGateExtension.Tests.csproj	4
+extensions/permission-gate/PermissionGateExtension.Tests/PermissionGateExtension.Tests.csproj@win-x64	3
 extensions/subagents/SubagentsExtension.Tests/SubagentsExtension.Tests.csproj	6
+extensions/subagents/SubagentsExtension.Tests/SubagentsExtension.Tests.csproj@win-x64	4
 samples/extensions/code-mode/CodeModeExtension.Tests/CodeModeExtension.Tests.csproj	29
+samples/extensions/code-mode/CodeModeExtension.Tests/CodeModeExtension.Tests.csproj@win-x64	40
 samples/extensions/mcp-from-extension/McpFromExtensionExtension.Tests/McpFromExtensionExtension.Tests.csproj	26
+samples/extensions/mcp-from-extension/McpFromExtensionExtension.Tests/McpFromExtensionExtension.Tests.csproj@win-x64	26
 samples/extensions/memory-provider/MemoryProviderExtension.Tests/MemoryProviderExtension.Tests.csproj	6
+samples/extensions/memory-provider/MemoryProviderExtension.Tests/MemoryProviderExtension.Tests.csproj@win-x64	4
 samples/extensions/model-router/ModelRouterExtension.Tests/ModelRouterExtension.Tests.csproj	5
+samples/extensions/model-router/ModelRouterExtension.Tests/ModelRouterExtension.Tests.csproj@win-x64	3
 samples/extensions/node-remote/NodeRemoteExtension.Tests/NodeRemoteExtension.Tests.csproj	6
+samples/extensions/node-remote/NodeRemoteExtension.Tests/NodeRemoteExtension.Tests.csproj@win-x64	9
 samples/extensions/ui-showcase/UiShowcaseExtension.Tests/UiShowcaseExtension.Tests.csproj	4
+samples/extensions/ui-showcase/UiShowcaseExtension.Tests/UiShowcaseExtension.Tests.csproj@win-x64	3
 samples/extensions/worktree-tasks/WorktreeTasksExtension.Tests/WorktreeTasksExtension.Tests.csproj	17
+samples/extensions/worktree-tasks/WorktreeTasksExtension.Tests/WorktreeTasksExtension.Tests.csproj@win-x64	17
 templates/extension/TemplateExtension.Tests/TemplateExtension.Tests.csproj	4
+templates/extension/TemplateExtension.Tests/TemplateExtension.Tests.csproj@win-x64	2
 tests/Lunate.Agent.Tests/Lunate.Agent.Tests.csproj	22
+tests/Lunate.Agent.Tests/Lunate.Agent.Tests.csproj@win-x64	39
 tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj	7
-tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj	300
+tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj@win-x64	10
 tests/Lunate.Coding.Process.Tests/Lunate.Coding.Process.Tests.csproj	116
+tests/Lunate.Coding.Process.Tests/Lunate.Coding.Process.Tests.csproj@win-x64	63
+tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj	300
+tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj@win-x64	295
 tests/Lunate.Extensibility.Compile.Tests/Lunate.Extensibility.Compile.Tests.csproj	29
+tests/Lunate.Extensibility.Compile.Tests/Lunate.Extensibility.Compile.Tests.csproj@win-x64	49
 tests/Lunate.Extensibility.Remote.Tests/Lunate.Extensibility.Remote.Tests.csproj	5
+tests/Lunate.Extensibility.Remote.Tests/Lunate.Extensibility.Remote.Tests.csproj@win-x64	5
 tests/Lunate.Extensibility.Restore.Tests/Lunate.Extensibility.Restore.Tests.csproj	54
+tests/Lunate.Extensibility.Restore.Tests/Lunate.Extensibility.Restore.Tests.csproj@win-x64	42
 tests/Lunate.Extensibility.Testing.Tests/Lunate.Extensibility.Testing.Tests.csproj	480
+tests/Lunate.Extensibility.Testing.Tests/Lunate.Extensibility.Testing.Tests.csproj@win-x64	47
 tests/Lunate.Extensibility.Tests/Lunate.Extensibility.Tests.csproj	23
+tests/Lunate.Extensibility.Tests/Lunate.Extensibility.Tests.csproj@win-x64	17
 tests/Lunate.Protocols.Tests/Lunate.Protocols.Tests.csproj	196
+tests/Lunate.Protocols.Tests/Lunate.Protocols.Tests.csproj@win-x64	187
 tests/Lunate.Roslyn.Tests/Lunate.Roslyn.Tests.csproj	119
+tests/Lunate.Roslyn.Tests/Lunate.Roslyn.Tests.csproj@win-x64	114
 tests/Lunate.Tui.Tests/Lunate.Tui.Tests.csproj	4
+tests/Lunate.Tui.Tests/Lunate.Tui.Tests.csproj@win-x64	6
 tests/Mermaid.Terminal.Tests/Mermaid.Terminal.Tests.csproj	3
+tests/Mermaid.Terminal.Tests/Mermaid.Terminal.Tests.csproj@win-x64	2

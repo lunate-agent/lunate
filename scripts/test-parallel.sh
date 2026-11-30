@@ -52,15 +52,21 @@ verify_test_projects() {
 #
 # The partition is computed inside every shard from the committed table alone, so
 # the legs of a lane agree without talking to each other, and it is a pure
-# function of (table, shard count): the same input prints the same plan on every
-# platform. Weights never decide correctness - every project is placed exactly
-# once whatever the table says.
+# function of (table, lane, shard count): the same input prints the same plan on
+# every platform. Weights never decide correctness - every project is placed
+# exactly once whatever the table says.
+#
+# A recorded weight is a measurement of one lane, so a row may name the lane it
+# was recorded on (`<key>@<rid>`). Each lane partitions from its own rows and
+# falls back to the lane-agnostic ones, which is what keeps one lane's
+# measurement - or one lane's absence of one - from moving another lane (#1064).
 
 # The recorded weight table: one row per `lunate.slnx` test project with the
 # wall time in seconds of ONE culture pass, plus a `#primary` row with the wall
-# time shard 1 spends on its non-test steps. A project's load is twice its row
-# because both culture passes run in the same shard. Overridable so the gate
-# self-test can partition a fixture table.
+# time shard 1 spends on its non-test steps. Either kind of row may carry
+# `@<rid>` and then holds that lane's recorded value. A project's load is twice
+# its row because both culture passes run in the same shard. Overridable so the
+# gate self-test can partition a fixture table.
 VERIFY_SHARD_WEIGHTS_FILE="${VERIFY_SHARD_WEIGHTS_FILE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/verify-shard-weights.tsv}"
 
 # The weight of a project the table does not name yet: one recorded culture pass
@@ -72,6 +78,15 @@ VERIFY_SHARD_DEFAULT_WEIGHT="${VERIFY_SHARD_DEFAULT_WEIGHT:-60}"
 VERIFY_SHARD_PASSES="default de-at"
 
 VERIFY_SHARD_TAB="$(printf '\t')"
+
+# The lane whose rows this partition reads. A recorded weight is a measurement of one lane, and the
+# table lets a row say which lane recorded it (`<key>@<rid>`), so the Windows leg is not planned with
+# the macOS reference times (#1064). CI exports RID per verify leg; VERIFY_SHARD_RID names another
+# lane (the gate self-test and gate-tests.sh check every lane the table records), and an empty value
+# reads the lane-agnostic rows. It is resolved per call because verify.sh assigns RID after sourcing.
+verify_shard_rid() {
+  printf '%s\n' "${VERIFY_SHARD_RID-${RID:-}}"
+}
 
 verify_shard_pass_valid() {
   case " ${VERIFY_SHARD_PASSES} " in
@@ -89,47 +104,128 @@ verify_shard_table() {
   grep -v '^[[:space:]]*$' "$VERIFY_SHARD_WEIGHTS_FILE" || true
 }
 
-# The recorded weight of one culture pass of a project, in seconds.
-verify_shard_weight() {
-  local project="$1" key value
+# The value of one table row, by its whole key (`<project>`, `<project>@<rid>`, `#primary` or
+# `#primary@<rid>`), nothing when the table does not carry it.
+verify_shard_row() {
+  local want="$1" key value
   while IFS="$VERIFY_SHARD_TAB" read -r key value; do
-    case "$key" in
-      '' | '#'*) continue ;;
-    esac
-    if [ "$key" = "$project" ]; then
+    if [ "$key" = "$want" ]; then
       printf '%s\n' "$value"
       return 0
     fi
   done <<EOF
 $(verify_shard_table)
 EOF
-  printf '%s\n' "$VERIFY_SHARD_DEFAULT_WEIGHT"
 }
 
-# The recorded wall time of shard 1's non-test steps, in seconds (0 when untold).
-verify_shard_primary_weight() {
-  local key value
-  while IFS="$VERIFY_SHARD_TAB" read -r key value; do
-    if [ "$key" = "#primary" ]; then
+# The recorded weight of one culture pass of a project in this lane, in seconds: the lane's own row
+# when the table records one, the lane-agnostic row otherwise, the default when there is neither. That
+# order is why a lane can carry its own measurement without any other lane's partition moving.
+verify_shard_weight() {
+  local project="$1" lane value
+  lane="$(verify_shard_rid)"
+  if [ -n "$lane" ]; then
+    value="$(verify_shard_row "${project}@${lane}")"
+    if [ -n "$value" ]; then
       printf '%s\n' "$value"
       return 0
     fi
+  fi
+  value="$(verify_shard_row "$project")"
+  printf '%s\n' "${value:-$VERIFY_SHARD_DEFAULT_WEIGHT}"
+}
+
+# The recorded wall time of shard 1's non-test steps in this lane, in seconds (0 when untold): the
+# lane's own row, else the lane-agnostic one. Shard 1's pre-load is the one weight that cannot be
+# spread over the other shards, so a lane that measured a heavier pre-load has to be planned with it.
+verify_shard_primary_weight() {
+  local lane value
+  lane="$(verify_shard_rid)"
+  if [ -n "$lane" ]; then
+    value="$(verify_shard_row "#primary@${lane}")"
+    if [ -n "$value" ]; then
+      printf '%s\n' "$value"
+      return 0
+    fi
+  fi
+  value="$(verify_shard_row '#primary')"
+  printf '%s\n' "${value:-0}"
+}
+
+# The lanes the table records rows for, one per line, unsorted: the `<rid>` half of every `@<rid>` row.
+# Comment lines mention the scope in prose (`<project>@<rid>`), so a lane is only read from a row whose
+# key ends in a rid-shaped suffix and whose value is a number. A suffix that is not rid-shaped names no
+# lane a partition can read, so this reader keeps it out and `verify_shard_lane_problems` reports it to
+# the gate instead of letting it sit in the table unread.
+verify_shard_lanes() {
+  local key lane
+  while IFS="$VERIFY_SHARD_TAB" read -r key _; do
+    case "$key" in
+      *@*) ;;
+      *) continue ;;
+    esac
+    lane="${key##*@}"
+    case "$lane" in
+      '' | *[!A-Za-z0-9._-]*) continue ;;
+    esac
+    printf '%s\n' "$lane"
+  done <<EOF
+$(verify_shard_rows_by_value)
+EOF
+}
+
+# Lane-scoped rows whose lane is not one of the given lanes, as `<key><TAB><lane>`, one per line:
+# both a malformed suffix (`@win/x64`) and a rid-shaped lane no leg runs are reported, because no
+# partition can ever read either row. Empty when every scoped row names one of those lanes.
+# gate-tests.sh fails on a non-empty answer, so a scoped row no workflow lane reads cannot pass.
+verify_shard_lane_problems() {
+  local lanes="$1" key lane
+  while IFS="$VERIFY_SHARD_TAB" read -r key _; do
+    case "$key" in
+      *@*) ;;
+      *) continue ;;
+    esac
+    lane="${key##*@}"
+    case "$lane" in
+      '' | *[!A-Za-z0-9._-]*) ;;
+      *)
+        if printf '%s\n' "$lanes" | grep -Fqx -- "$lane"; then
+          continue
+        fi
+        ;;
+    esac
+    printf '%s\t%s\n' "$key" "$lane"
+  done <<EOF
+$(verify_shard_rows_by_value)
+EOF
+}
+
+# The table's rows that carry a numeric value: `<key><TAB><seconds>`. Comment lines are prose and never
+# match, so a lane or a project is only ever read from a recorded row.
+verify_shard_rows_by_value() {
+  local key value
+  while IFS="$VERIFY_SHARD_TAB" read -r key value; do
+    case "$value" in
+      '' | *[!0-9]*) continue ;;
+    esac
+    printf '%s\t%s\n' "$key" "$value"
   done <<EOF
 $(verify_shard_table)
 EOF
-  printf '0\n'
 }
 
 # Weight rows naming a project lunate.slnx does not have: a rename or a deletion
-# the table has not followed. gate-tests.sh fails on a non-empty answer.
+# the table has not followed. A lane-scoped row is checked on its project, and reported as written, so
+# the reader sees which lane the stale row belongs to. gate-tests.sh fails on a non-empty answer.
 verify_shard_stale_rows() {
-  local projects key value
+  local projects key value project
   projects="$(verify_test_projects)"
   while IFS="$VERIFY_SHARD_TAB" read -r key value; do
     case "$key" in
       '' | '#'*) continue ;;
     esac
-    if ! printf '%s\n' "$projects" | grep -Fqx -- "$key"; then
+    project="${key%@*}"
+    if ! printf '%s\n' "$projects" | grep -Fqx -- "$project"; then
       printf '%s\n' "$key"
     fi
   done <<EOF

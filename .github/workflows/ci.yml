@@ -406,7 +406,10 @@ jobs:
       # The test phase is sharded per OS (#696, building on #390): verify.sh's --shard i/n partitions
       # the solution's test projects by recorded weight (#789) - one project per unit, both culture
       # passes together, largest recorded weight first from scripts/verify-shard-weights.tsv - so
-      # every test project is in exactly one shard. The process-bound half of the Coding suite is its
+      # every test project is in exactly one shard. The table's rows may name the lane that measured
+      # them (`<project>@<rid>`, `#primary@<rid>`), so this leg plans with its own RID's times where
+      # they are recorded and the lane-agnostic reference rows otherwise (#1064). The process-bound
+      # half of the Coding suite is its
       # own test project, Lunate.Coding.Process.Tests, so a shard never carries the whole slow suite.
       # Shard 1 also owns every non-test step (publish, budgets, roundtrips, format, docs checks,
       # public API); a shard > 1 runs only the build it needs plus its test slice. The ruleset

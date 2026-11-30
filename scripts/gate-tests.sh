@@ -711,51 +711,93 @@ ${stale_rows}
 Refresh it with: scripts/shard-weights.sh weights --from <dir of verify-timing artifacts> --out scripts/verify-shard-weights.tsv"
 fi
 
-gate_check "the weight table must record shard 1's non-test pre-load"
+# The lanes this gate checks: the lane-agnostic scope plus every lane the table records rows for, on
+# whatever machine the gate runs on. A Windows shard can only be judged by a check that evaluates the
+# Windows rows, and the gate runs on every lane's shard 1, so each leg proves every lane (#1064). `-`
+# stands for the lane-agnostic scope because an empty word disappears from a `for` list.
+SHARD_CHECK_LANES="-"
+while IFS= read -r shard_lane_one; do
+  [ -n "$shard_lane_one" ] || continue
+  SHARD_CHECK_LANES="${SHARD_CHECK_LANES} ${shard_lane_one}"
+done <<EOF
+$(verify_shard_lanes | LC_ALL=C sort -u)
+EOF
+
+# Names the lane a failure is about: `the lane-agnostic scope`, or the RID the rows belong to. `-` is
+# the sentinel `shard_lane_scope` maps to the lane-agnostic scope, so it reads as that scope here too.
+shard_lane_label() {
+  if [ -n "$1" ] && [ "$1" != "-" ]; then printf '%s lane' "$1"; else printf 'the lane-agnostic scope'; fi
+}
+
+# Sets the partition's lane; `-` reads the lane-agnostic rows.
+shard_lane_scope() {
+  if [ "$1" = "-" ]; then
+    VERIFY_SHARD_RID=""
+  else
+    VERIFY_SHARD_RID="$1"
+  fi
+}
+
+gate_check "every lane the table records must carry a recorded non-test pre-load"
 if ! grep -Eq '^#primary[[:space:]]+[0-9]+$' "${SCRIPT_DIR}/verify-shard-weights.tsv"; then
-  gate_fail "scripts/verify-shard-weights.tsv has no #primary row; shard 1's publish, budgets and roundtrips would be planned as free"
+  gate_fail "scripts/verify-shard-weights.tsv has no #primary row; shard 1's publish, budgets and roundtrips would be planned as free on every lane that has no row of its own"
 fi
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  if [ "$(verify_shard_primary_weight)" -le 0 ]; then
+    gate_fail "$(shard_lane_label "$shard_lane") has no recorded non-test pre-load; its shard 1 would plan the publish, budgets and roundtrips as free"
+  fi
+done
 
 gate_check "every culture pass must be partitioned, and every shard must own a unit, at 1 to 4 shards"
-for shard_count in 1 2 3 4; do
-  for shard_pass in default de-at; do
-    shard_units_all=""
-    for shard_index in $(shard_indices "$shard_count"); do
-      shard_slice_one="$(shard_slice "$shard_index" "$shard_count" "$shard_pass")"
-      if [ -z "$shard_slice_one" ]; then
-        gate_fail "shard ${shard_index}/${shard_count} owns zero test projects in the ${shard_pass} pass"
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  for shard_count in 1 2 3 4; do
+    for shard_pass in default de-at; do
+      shard_units_all=""
+      for shard_index in $(shard_indices "$shard_count"); do
+        shard_slice_one="$(shard_slice "$shard_index" "$shard_count" "$shard_pass")"
+        if [ -z "$shard_slice_one" ]; then
+          gate_fail "shard ${shard_index}/${shard_count} owns zero test projects in the ${shard_pass} pass on $(shard_lane_label "$shard_lane")"
+        fi
+        shard_units_all="${shard_units_all}${shard_slice_one}"$'\n'
+      done
+      shard_union="$(printf '%s' "$shard_units_all" | grep -v '^$' | LC_ALL=C sort)"
+      if [ "$shard_union" != "$partition_all" ]; then
+        diff <(printf '%s\n' "$shard_union") <(printf '%s\n' "$partition_all") | head -20 >&2 || true
+        gate_fail "shards 1/${shard_count}..${shard_count}/${shard_count} of the ${shard_pass} pass do not partition the test projects on $(shard_lane_label "$shard_lane")"
       fi
-      shard_units_all="${shard_units_all}${shard_slice_one}"$'\n'
+      # Equal multisets: the sorted union has exactly one line per project, so no project is in two
+      # shards and none is missing.
+      if [ "$(printf '%s\n' "$shard_union" | grep -c .)" -ne "$partition_count" ]; then
+        gate_fail "shards 1/${shard_count} of the ${shard_pass} pass assign a project twice on $(shard_lane_label "$shard_lane")"
+      fi
     done
-    shard_union="$(printf '%s' "$shard_units_all" | grep -v '^$' | LC_ALL=C sort)"
-    if [ "$shard_union" != "$partition_all" ]; then
-      diff <(printf '%s\n' "$shard_union") <(printf '%s\n' "$partition_all") | head -20 >&2 || true
-      gate_fail "shards 1/${shard_count}..${shard_count}/${shard_count} of the ${shard_pass} pass do not partition the test projects"
-    fi
-    # Equal multisets: the sorted union has exactly one line per project, so no project is in two
-    # shards and none is missing.
-    if [ "$(printf '%s\n' "$shard_union" | grep -c .)" -ne "$partition_count" ]; then
-      gate_fail "shards 1/${shard_count} of the ${shard_pass} pass assign a project twice"
-    fi
   done
 done
 
 gate_check "every test project must be in exactly one shard, with both culture passes together"
-for shard_count in 1 2 3 4; do
-  split_projects="$(SHARD_I=1 SHARD_N="$shard_count" verify_shard_plan | awk -F'\t' '
-    { if (!($2 in first)) { first[$2] = $3 } else if (first[$2] != $3) { print $2 } }
-  ')"
-  if [ -n "$split_projects" ]; then
-    gate_fail "at ${shard_count} shards these projects are not in exactly one shard: $(printf '%s' "$split_projects" | tr '\n' ' ')"
-  fi
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  for shard_count in 1 2 3 4; do
+    split_projects="$(SHARD_I=1 SHARD_N="$shard_count" verify_shard_plan | awk -F'\t' '
+      { if (!($2 in first)) { first[$2] = $3 } else if (first[$2] != $3) { print $2 } }
+    ')"
+    if [ -n "$split_projects" ]; then
+      gate_fail "at ${shard_count} shards these projects are not in exactly one shard on $(shard_lane_label "$shard_lane"): $(printf '%s' "$split_projects" | tr '\n' ' ')"
+    fi
+  done
 done
 
 gate_check "the partition must be byte-identical across calls"
-shard_plan_once="$(SHARD_I=1 SHARD_N=4 verify_shard_plan)"
-shard_plan_twice="$(SHARD_I=1 SHARD_N=4 verify_shard_plan)"
-if [ "$shard_plan_once" != "$shard_plan_twice" ]; then
-  gate_fail "the four-shard plan is not deterministic"
-fi
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  shard_plan_once="$(SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+  shard_plan_twice="$(SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+  if [ "$shard_plan_once" != "$shard_plan_twice" ]; then
+    gate_fail "the four-shard plan is not deterministic on $(shard_lane_label "$shard_lane")"
+  fi
+done
 
 # The third is the Ubuntu and Windows lanes' rule: they run the dispatch's shard count. macOS keeps
 # the card's two-shard cap, where no partition can hold the third (two shards always leave one
@@ -782,26 +824,55 @@ fi
 
 # Fails when the Ubuntu and Windows lanes' own count cannot meet the card's third: two shards always
 # leave one carrying half the lane, and only the count the matrix runs is worth checking, because a
-# manual dispatch that picks a smaller count is a baseline measurement.
+# manual dispatch that picks a smaller count is a baseline measurement. Each checked scope is the lane
+# it is named after, so the Windows rows are held to the third with the Windows pre-load in shard 1
+# rather than to the lane-agnostic projection (#1064). The macOS lane is not held to the third: it runs
+# two shards, where no partition can meet it, and its own comparison below is its acceptance.
 gate_check "no shard may carry more than a third of its lane's recorded weight on the Ubuntu and Windows lanes' count (${lane_shard_count})"
-lane_total=0
-shard_loads=""
-for shard_index in $(shard_indices "$lane_shard_count"); do
-  shard_load_one="$(shard_load "$shard_index" "$lane_shard_count")"
-  shard_loads="${shard_loads}${shard_index}:${shard_load_one}s "
-  lane_total=$((lane_total + shard_load_one))
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  if [ "$shard_lane" = "osx-arm64" ]; then
+    printf 'gate-tests: the osx-arm64 lane records its own rows; its acceptance is the two-shard comparison below, not the third\n'
+    continue
+  fi
+  lane_total=0
+  shard_loads=""
+  for shard_index in $(shard_indices "$lane_shard_count"); do
+    shard_load_one="$(shard_load "$shard_index" "$lane_shard_count")"
+    shard_loads="${shard_loads}${shard_index}:${shard_load_one}s "
+    lane_total=$((lane_total + shard_load_one))
+  done
+  if [ "$lane_total" -le 0 ]; then
+    gate_fail "the recorded weight of $(shard_lane_label "$shard_lane") is $lane_total s - scripts/verify-shard-weights.tsv carries no weights for it"
+  fi
+  printf 'gate-tests: %s at %s shards: %spole %ss of %ss; wall pole %ss, position wall pole %ss\n' \
+    "$(shard_lane_label "$shard_lane")" "$lane_shard_count" "$shard_loads" \
+    "$(shard_pole shard_load "$lane_shard_count")" "$lane_total" \
+    "$(shard_pole shard_wall "$lane_shard_count")" "$(shard_pole shard_position_wall "$lane_shard_count")"
+  shard_over="$(shard_over_a_third "$lane_shard_count")"
+  if [ -n "$shard_over" ]; then
+    lane_label="$(shard_lane_label "$shard_lane")"
+    gate_fail "shard $(printf '%s' "$shard_over" | cut -d' ' -f1)/${lane_shard_count} carries $(printf '%s' "$shard_over" | cut -d' ' -f2)s of ${lane_label}'s $(printf '%s' "$shard_over" | cut -d' ' -f3)s, over a third (${shard_loads})"
+  fi
 done
-if [ "$lane_total" -le 0 ]; then
-  gate_fail "the lane's recorded weight is $lane_total s - scripts/verify-shard-weights.tsv carries no weights"
-fi
-printf 'gate-tests: Ubuntu and Windows at %s shards: %spole %ss of %ss; wall pole %ss, position wall pole %ss\n' \
-  "$lane_shard_count" "$shard_loads" \
-  "$(shard_pole shard_load "$lane_shard_count")" "$lane_total" \
-  "$(shard_pole shard_wall "$lane_shard_count")" "$(shard_pole shard_position_wall "$lane_shard_count")"
-shard_over="$(shard_over_a_third "$lane_shard_count")"
-if [ -n "$shard_over" ]; then
-  gate_fail "shard $(printf '%s' "$shard_over" | cut -d' ' -f1)/${lane_shard_count} carries $(printf '%s' "$shard_over" | cut -d' ' -f2)s of the lane's $(printf '%s' "$shard_over" | cut -d' ' -f3)s, over a third (${shard_loads})"
-fi
+
+# A lane-scoped row is only meaningful for a lane the matrix runs: a renamed RID's rows would otherwise
+# sit in the table unread while the lane they belonged to partitions from the fallback. The check reads
+# the table's scoped rows, not the lanes `verify_shard_lanes` reports, because that reader keeps only
+# rid-shaped suffixes: a row written `@win/x64` names no lane, no partition consumes it, and it has to
+# fail here rather than be skipped as prose (#1064).
+gate_check "every lane-scoped row must name a lane the workflow runs"
+workflow_rids="$(grep -E '^ +leg [a-z-]+-latest ' "$WORKFLOW" | awk '{ print $3 }' | LC_ALL=C sort -u)"
+while IFS="$VERIFY_SHARD_TAB" read -r shard_row_key shard_row_lane; do
+  [ -n "$shard_row_key" ] || continue
+  gate_fail "scripts/verify-shard-weights.tsv records the row '${shard_row_key}', whose lane '${shard_row_lane}' is not a lane a verify leg of .github/workflows/ci.yml runs (the legs run: $(printf '%s' "$workflow_rids" | tr '\n' ' ')); a lane-scoped row is <project>@<rid> or #primary@<rid>, and no partition reads this row"
+done <<EOF
+$(verify_shard_lane_problems "$workflow_rids")
+EOF
+
+# The lane-agnostic rows are the recorded reference measurement the macOS comparison is made against, so
+# that section reads them whatever lane this leg partitions for.
+shard_lane_scope "-"
 
 # macOS keeps the card's two-shard cap. Its acceptance is the best wall time within two shards, so the
 # gate reports the recorded before/after and requires the weight partition to be no heavier than the
@@ -836,54 +907,64 @@ fi
 # LPT's guarantee is relative to the optimum, and no partition can beat the heavier of the lane's
 # fair share and its heaviest project. At four shards the recorded table has such a project
 # (Lunate.Extensibility.Testing.Tests alone is heavier than a quarter of the lane), so the bound uses
-# that lower bound instead of pretending the fair share is attainable.
+# that lower bound instead of pretending the fair share is attainable. Every lane is held to it: its
+# own pre-load and its own rows decide the largest job, and the bound is a property of the partition
+# rule, not of one lane's numbers.
 gate_check "every shard count must stay within the longest-processing-time bound"
-for shard_count in 1 2 3 4; do
-  lane_total=0
-  for shard_index in $(shard_indices "$shard_count"); do
-    lane_total=$((lane_total + $(shard_load "$shard_index" "$shard_count")))
-  done
-  largest_job="$(verify_shard_primary_weight)"
-  while IFS= read -r shard_project; do
-    shard_weight_one="$(verify_shard_weight "$shard_project")"
-    shard_job=$((2 * shard_weight_one))
-    if [ "$shard_job" -gt "$largest_job" ]; then
-      largest_job="$shard_job"
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  for shard_count in 1 2 3 4; do
+    lane_total=0
+    for shard_index in $(shard_indices "$shard_count"); do
+      lane_total=$((lane_total + $(shard_load "$shard_index" "$shard_count")))
+    done
+    largest_job="$(verify_shard_primary_weight)"
+    while IFS= read -r shard_project; do
+      shard_weight_one="$(verify_shard_weight "$shard_project")"
+      shard_job=$((2 * shard_weight_one))
+      if [ "$shard_job" -gt "$largest_job" ]; then
+        largest_job="$shard_job"
+      fi
+    done < <(verify_test_projects)
+    fair_share=$(((lane_total + shard_count - 1) / shard_count))
+    if [ "$fair_share" -gt "$largest_job" ]; then
+      largest_job="$fair_share"
     fi
-  done < <(verify_test_projects)
-  fair_share=$(((lane_total + shard_count - 1) / shard_count))
-  if [ "$fair_share" -gt "$largest_job" ]; then
-    largest_job="$fair_share"
-  fi
-  for shard_index in $(shard_indices "$shard_count"); do
-    shard_load_one="$(shard_load "$shard_index" "$shard_count")"
-    if [ $((shard_load_one * 3 * shard_count)) -gt $((largest_job * (4 * shard_count - 1))) ]; then
-      gate_fail "shard ${shard_index}/${shard_count} carries ${shard_load_one}s of a ${lane_total}s lane, beyond the longest-processing-time bound (${largest_job}s lower bound on the optimum)"
-    fi
+    for shard_index in $(shard_indices "$shard_count"); do
+      shard_load_one="$(shard_load "$shard_index" "$shard_count")"
+      if [ $((shard_load_one * 3 * shard_count)) -gt $((largest_job * (4 * shard_count - 1))) ]; then
+        lane_label="$(shard_lane_label "$shard_lane")"
+        gate_fail "shard ${shard_index}/${shard_count} carries ${shard_load_one}s of ${lane_label}'s ${lane_total}s, beyond the longest-processing-time bound (${largest_job}s lower bound on the optimum)"
+      fi
+    done
   done
 done
 
 gate_check "the heaviest project must be planned as one project, not one unit per culture pass"
-heaviest_project=""
-heaviest_weight=0
-while IFS= read -r shard_project; do
-  shard_weight_one="$(verify_shard_weight "$shard_project")"
-  if [ "$shard_weight_one" -gt "$heaviest_weight" ]; then
-    heaviest_weight="$shard_weight_one"
-    heaviest_project="$shard_project"
+for shard_lane in $SHARD_CHECK_LANES; do
+  shard_lane_scope "$shard_lane"
+  heaviest_project=""
+  heaviest_weight=0
+  while IFS= read -r shard_project; do
+    shard_weight_one="$(verify_shard_weight "$shard_project")"
+    if [ "$shard_weight_one" -gt "$heaviest_weight" ]; then
+      heaviest_weight="$shard_weight_one"
+      heaviest_project="$shard_project"
+    fi
+  done < <(verify_test_projects)
+  if [ -n "$heaviest_project" ]; then
+    heaviest_units="$(SHARD_I=1 SHARD_N="$lane_shard_count" verify_shard_plan |
+      awk -F'\t' -v project="$heaviest_project" '$2 == project { print }' | grep -c . || true)"
+    heaviest_shards="$(SHARD_I=1 SHARD_N="$lane_shard_count" verify_shard_plan |
+      awk -F'\t' -v project="$heaviest_project" '$2 == project { print $3 }' | LC_ALL=C sort -u | grep -c . || true)"
+    if [ "$heaviest_units" -ne 2 ] || [ "$heaviest_shards" -ne 1 ]; then
+      gate_fail "the heaviest project $heaviest_project (${heaviest_weight}s a pass) has ${heaviest_units} unit(s) in ${heaviest_shards} shard(s) at ${lane_shard_count} shards on $(shard_lane_label "$shard_lane"), not one project in one shard"
+    fi
   fi
-done < <(verify_test_projects)
-if [ -n "$heaviest_project" ]; then
-  heaviest_units="$(SHARD_I=1 SHARD_N="$lane_shard_count" verify_shard_plan |
-    awk -F'\t' -v project="$heaviest_project" '$2 == project { print }' | grep -c . || true)"
-  heaviest_shards="$(SHARD_I=1 SHARD_N="$lane_shard_count" verify_shard_plan |
-    awk -F'\t' -v project="$heaviest_project" '$2 == project { print $3 }' | LC_ALL=C sort -u | grep -c . || true)"
-  if [ "$heaviest_units" -ne 2 ] || [ "$heaviest_shards" -ne 1 ]; then
-    gate_fail "the heaviest project $heaviest_project (${heaviest_weight}s a pass) has ${heaviest_units} unit(s) in ${heaviest_shards} shard(s) at ${lane_shard_count} shards, not one project in one shard"
-  fi
-fi
+done
 
 gate_check "a project with no weight row must be partitioned at the default weight, not dropped"
+shard_lane_scope "-"
 SHARD_DIR="$(mktemp -d "${SCRIPT_DIR}/../.gate-shard.XXXXXX")"
 printf '#primary\t0\ntests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj\t7\n' >"${SHARD_DIR}/partial.tsv"
 defaulted_weight="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/partial.tsv" verify_shard_weight tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj)"
@@ -899,9 +980,49 @@ if [ ! -f "${SCRIPT_DIR}/verify-shard-weights.tsv" ]; then
 fi
 
 gate_check "a weight row naming a project the solution does not have is reported as stale"
-printf '#primary\t0\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj\t42\n' >"${SHARD_DIR}/stale.tsv"
-if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" verify_shard_stale_rows)" ]; then
-  gate_fail "a weight row naming a project lunate.slnx does not have was not reported as stale"
+printf '#primary\t0\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj\t42\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj@win-x64\t42\n' \
+  >"${SHARD_DIR}/stale.tsv"
+for stale_lane in "" win-x64; do
+  if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" VERIFY_SHARD_RID="$stale_lane" verify_shard_stale_rows)" ]; then
+    gate_fail "a weight row naming a project lunate.slnx does not have was not reported as stale on $(shard_lane_label "$stale_lane")"
+  fi
+done
+if ! VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" verify_shard_stale_rows | grep -Fq 'Lunate.Gone.Tests.csproj@win-x64'; then
+  gate_fail "a lane-scoped stale row was not reported as written, so the reader cannot see which lane's row to drop"
+fi
+
+# A scoped row whose lane is malformed names no lane a partition reads, and a row for a rid-shaped lane no
+# leg runs is just as unread. Both pass the project check above - the project exists - so the lane check has
+# to report them from the row, not from the lanes `verify_shard_lanes` is willing to name (#1064).
+gate_check "a lane-scoped row naming no workflow lane must be reported, not skipped"
+printf '#primary\t0\ntests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj@win/x64\t7\n' \
+  >"${SHARD_DIR}/malformed-lane.tsv"
+if [ -n "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/malformed-lane.tsv" verify_shard_stale_rows)" ]; then
+  gate_fail "the malformed-lane fixture was reported stale, so it does not prove the lane check reads a known project"
+fi
+malformed_lane_rows="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/malformed-lane.tsv" verify_shard_lane_problems "$workflow_rids")"
+if ! printf '%s\n' "$malformed_lane_rows" | grep -Fq 'Lunate.Ai.Tests.csproj@win/x64'; then
+  gate_fail "a lane-scoped row written 'tests/Lunate.Ai.Tests/Lunate.Ai.Tests.csproj@win/x64' was not reported, so a row naming no workflow lane could pass the gate unread"
+fi
+printf '#primary\t0\n#primary@win-arm64\t575\n' >"${SHARD_DIR}/unrun-lane.tsv"
+if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/unrun-lane.tsv" verify_shard_lane_problems "$workflow_rids")" ]; then
+  gate_fail "a lane-scoped row for 'win-arm64' was not reported although no verify leg runs that lane"
+fi
+printf '#primary\t0\n#primary@win-x64\t575\n' >"${SHARD_DIR}/run-lane.tsv"
+if [ -n "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/run-lane.tsv" verify_shard_lane_problems "$workflow_rids")" ]; then
+  gate_fail "a lane-scoped row for 'win-x64' was reported although a verify leg runs that lane"
+fi
+
+# A lane with no rows of its own has to partition exactly as the lane-agnostic scope does: that is what
+# keeps the Ubuntu and macOS assignments where they were when the Windows lane gets its own rows (#1064).
+gate_check "a lane with no rows of its own partitions exactly as the lane-agnostic scope does"
+plan_unrecorded_lane="$(VERIFY_SHARD_RID=linux-x64 SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+plan_lane_agnostic="$(VERIFY_SHARD_RID= SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+if [ -e "${SCRIPT_DIR}/verify-shard-weights.tsv" ] &&
+  grep -q '^[^#].*@linux-x64' "${SCRIPT_DIR}/verify-shard-weights.tsv"; then
+  gate_fail "scripts/verify-shard-weights.tsv records linux-x64 rows now, so this check no longer proves the fallback; point it at a lane the table does not name"
+elif [ "$plan_unrecorded_lane" != "$plan_lane_agnostic" ]; then
+  gate_fail "the linux-x64 lane, which the table records no rows for, planned differently from the lane-agnostic scope"
 fi
 
 gate_check "the balance check must reject a lane whose pole is a third of it, not wave it through"
@@ -934,6 +1055,50 @@ gate_check "the third is a four-shard property, which is why macOS keeps its two
 if [ -z "$(shard_over_a_third 2)" ]; then
   gate_fail "the balance check accepted two shards on the recorded table, so the third cannot be why macOS is capped"
 fi
+
+gate_check "a lane's own pre-load must be planned on that lane and leave the other lanes byte-identical"
+# The recorded table is inside the third with its own pre-load; the same table with a heavier lane-scoped
+# pre-load for one lane must fail that lane and only that lane. This is the property the change exists
+# for: #1043's table was one lane's measurement and the Windows leg planned 110 s where it spends 575 s,
+# which is what left its shard 1 33 s over a third (#1064).
+{
+  printf '#primary\t0\n'
+  printf '#primary@win-x64\t300\n'
+  while IFS= read -r shard_project; do
+    printf '%s\t1\n' "$shard_project"
+  done < <(verify_test_projects)
+} >"${SHARD_DIR}/lane.tsv"
+lane_over="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/lane.tsv" VERIFY_SHARD_RID=win-x64 shard_over_a_third 4)"
+if [ -z "$lane_over" ]; then
+  gate_fail "a lane whose own #primary row is 300 s of a 348 s lane was not reported as over the third, so a lane's own pre-load is not what the check reads"
+fi
+lane_shared_over="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/lane.tsv" VERIFY_SHARD_RID= shard_over_a_third 4)"
+if [ -n "$lane_shared_over" ]; then
+  gate_fail "a lane-scoped pre-load leaked into the lane-agnostic partition: shard $(printf '%s' "$lane_shared_over" | cut -d' ' -f1) is over the third of a lane whose own rows are balanced"
+fi
+# The lane that owns the row must plan with it, and the lane-agnostic plan must be byte-identical to the
+# plan of the table without any lane-scoped row: adding a row for one lane moves that lane and no other.
+{
+  printf '#primary\t0\n'
+  printf '#primary@win-x64\t300\n'
+  while IFS= read -r shard_project; do
+    if [ "$shard_project" = "tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj" ]; then
+      printf 'tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj@win-x64\t900\n'
+    fi
+    printf '%s\t1\n' "$shard_project"
+  done < <(verify_test_projects)
+} >"${SHARD_DIR}/lane-rows.tsv"
+plan_shared_plain="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/lane.tsv" VERIFY_SHARD_RID= SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+plan_shared_with_lane="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/lane-rows.tsv" VERIFY_SHARD_RID= SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+if [ "$plan_shared_plain" != "$plan_shared_with_lane" ]; then
+  gate_fail "a lane-scoped project row moved the lane-agnostic partition, which must be byte-identical to the plan of a table without it"
+fi
+plan_lane_plain="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/lane.tsv" VERIFY_SHARD_RID=win-x64 SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+plan_lane_own="$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/lane-rows.tsv" VERIFY_SHARD_RID=win-x64 SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+if [ "$plan_lane_plain" = "$plan_lane_own" ]; then
+  gate_fail "a lane-scoped project row did not move the lane it belongs to, so a lane's own measurement is not what its partition reads"
+fi
+shard_lane_scope "-"
 
 gate_check "the lane-count reader must resolve both count variables and reject a lane it cannot read"
 lane_counts_real="$(shard_lane_counts "$WORKFLOW")"
