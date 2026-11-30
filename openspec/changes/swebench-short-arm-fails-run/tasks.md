@@ -8,6 +8,8 @@
       failed with its attempted and sample counts.
 - [x] 1.3 Add a test that a run whose arms attempt every selected instance exits 0 and records no
       failed arm.
+- [x] 1.4 Add a test that a `--limit` run is complete when every arm attempts the selected subset,
+      because the sample is the selection.
 
 ## 2. Aggregated counts
 

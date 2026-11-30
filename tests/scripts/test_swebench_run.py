@@ -1535,29 +1535,30 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
         )
         return config
 
-    def run_with(self, root: Path, config: Path, lunate, baseline) -> int:
+    def run_with(self, root: Path, config: Path, lunate, baseline, limit: int | None = None) -> int:
+        arguments = [
+            "--config",
+            str(config),
+            "--work-dir",
+            str(root / "work"),
+            "--summary-dir",
+            str(root),
+            "--run-id",
+            "run-1",
+            "--arm",
+            "all",
+            "--lunate-bin",
+            str(root / "lunate"),
+            "--mini-extra",
+            "mini-extra",
+            "--keep-images",
+        ]
+        if limit is not None:
+            arguments += ["--limit", str(limit)]
         with mock.patch.object(
             swebench_run, "run_lunate_instance", side_effect=lunate
         ), mock.patch.object(swebench_run, "run_baseline_instance", side_effect=baseline):
-            return swebench_run.main(
-                [
-                    "--config",
-                    str(config),
-                    "--work-dir",
-                    str(root / "work"),
-                    "--summary-dir",
-                    str(root),
-                    "--run-id",
-                    "run-1",
-                    "--arm",
-                    "all",
-                    "--lunate-bin",
-                    str(root / "lunate"),
-                    "--mini-extra",
-                    "mini-extra",
-                    "--keep-images",
-                ]
-            )
+            return swebench_run.main(arguments)
 
     def row(self, instance_id: str, spend: object) -> dict:
         return {"instanceId": instance_id, "resolved": False, "spendUsd": spend, "failure": None}
@@ -1616,6 +1617,27 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
         self.assertEqual([], summary["shortArms"])
         self.assertEqual([3, 3], [item["attempted"] for item in summary["arms"]])
         self.assertNotIn("failed (", markdown)
+
+    def test_a_smoke_run_is_complete_when_every_arm_attempts_its_selection(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            return self.row(instance_id, 0.1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+
+            result = self.run_with(root, config, runner, runner, limit=2)
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+
+        # The sample is the selected subset, so a --limit run is complete when every arm ran it.
+        self.assertEqual(0, result)
+        self.assertEqual(2, summary["total"])
+        self.assertFalse(summary["failed"])
+        self.assertEqual([2, 2], [item["attempted"] for item in summary["arms"]])
+        self.assertEqual([2, 2], [item["sampleSize"] for item in summary["arms"]])
 
 
 class SwebenchRunRowTests(unittest.TestCase):
