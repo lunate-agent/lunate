@@ -84,16 +84,17 @@ measure_startup() {
   ' "$RESULTS_ABS"
 }
 
-# Names the measurement in the run's check run and its job summary: `level` is the workflow command the
-# outcome deserves -- `error` for a red step, `warning` for a miss the retry absorbed, `notice` for a
-# measurement that cleared the budget. Every outcome goes through here, because both halves of the
-# triage below are read from the check run or nowhere: GitHub answers "Must have admin rights" on a
-# public job's log to anyone without a session, while `::error::`, `::warning::` and `::notice::` lines
-# are in the check run's annotations, which the API returns anonymously.
-report_measurement() {
-  local level="$1" detail="$2"
+# Names a failing measurement in the run's check run and its job summary, for the reader a red
+# `perf (macos-latest)` sends to the run rather than to the log: GitHub answers "Must have admin
+# rights" on a job's log for anyone without a session, while every `::error::` line of a step is in
+# the check run's annotations. `perf (macos-latest)` of run 44466042157 failed with nothing but
+# "Process completed with exit code 1", so its card could not say whether the floor was 305 ms (the
+# shared macOS runner's known noise) or a doubled startup (#950). The measurement is the only thing that
+# knows, and `perf.sh` printed it into that log alone.
+report_failure() {
+  local detail="$1"
 
-  printf '::%s::perf: %s\n' "$level" "$detail"
+  printf '::error::perf: %s\n' "$detail"
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf -- '- perf: %s\n' "$detail" >> "$GITHUB_STEP_SUMMARY"
   fi
@@ -102,24 +103,17 @@ report_measurement() {
 # Every failure the gate knows about — a breached budget and an unreadable measurement alike — is named
 # through here. `STARTUP_BUDGET_ENFORCE=0` is a leg that prints the measurement without failing on it
 # (ci.yml's verify matrix, where the shared macOS runner's floor is bimodal); its exit status is not the
-# leg's verdict, so the failure is a notice that still carries the sentence and never an error annotation
-# on a green job. `unenforced` is the tail a breach adds on such a leg — that the number was measured and
-# not enforced — which a broken measurement has nothing to say.
+# leg's verdict, so it must leave no error annotation on a green job.
 annotate_failure() {
-  local detail="$1" unenforced="${2:-}"
-
   if [ "${STARTUP_BUDGET_ENFORCE:-1}" != "0" ]; then
-    report_measurement error "$detail"
-  elif [ -n "$unenforced" ]; then
-    report_measurement notice "$detail; $unenforced"
-  else
-    report_measurement notice "$detail"
+    report_failure "$1"
   fi
 }
 
 # One measurement, its floor into FLOOR_MS and its median into MEDIAN_MS. `label` names the attempt in
-# the printed line. A measurement that cannot be read fails the step — never a silent pass — and is named
-# in the check run on every leg too, because an unread measurement is as unattributable as a breach.
+# the printed line. A measurement that cannot be read fails the step — never a silent pass — and on a leg
+# that enforces the budget is named in the annotation too, because an unread measurement is as
+# unattributable as a breach.
 measure_once() {
   local label="${1:-}" floor median
 
@@ -162,20 +156,6 @@ if [ "$FLOOR_MS" -gt "$BUDGET_MS" ]; then
   fi
   breach="${breach})"
   echo "${breach}" >&2
-  annotate_failure "${breach}" "measured but not enforced on this leg"
+  annotate_failure "${breach}"
   exit 1
-fi
-
-# A passing measurement is named too, and it is half of the triage CONTRIBUTING asks for: a red
-# `perf (macos-latest)` is read against the same job's most recent push run on `main`, which measured
-# the startup path at another moment. That leg's floor used to be in its job log alone, so run
-# 46380909002's card (#1069) could only compare it against a local publish. A retry that cleared a
-# breach is a `warning` rather than a `notice`: the step passed, but the miss it absorbed is exactly
-# what tells the next card whether the machine had been missing too.
-measurement="startup floor ${FLOOR_MS} ms (median ${MEDIAN_MS} ms, budget ${BUDGET_MS} ms)"
-if [ -n "$FIRST_FLOOR_MS" ]; then
-  report_measurement warning \
-    "${measurement}; the first attempt read ${FIRST_FLOOR_MS} ms and missed the budget"
-else
-  report_measurement notice "${measurement}"
 fi

@@ -1,4 +1,4 @@
-"""Pins the startup budget gate naming its measurement, whether it passes or fails.
+"""Pins the startup budget gate naming its measurement when it fails.
 
 A red `perf (macos-latest)` on `main` is triaged from the run's check run, not from its log: the job
 page of a public run answers "Must have admin rights" to anyone without a session, while GitHub keeps
@@ -11,14 +11,9 @@ could not tell the shared macOS runner's known 300-330 ms noise from a doubled s
 The gate's own numbers are what the annotation now carries, beside the job summary that renders on the
 run page: the failing floor, the median, the budget and, when the noise policy retried, the first
 attempt's floor, which is the value a re-calibration reads (ADR-0005). A failure on a leg that prints
-the measurement without failing on it (`STARTUP_BUDGET_ENFORCE=0` in ci.yml's verify matrix) is a
-notice, not an error — that leg is green, so the measurement is named without the accusation.
-
-The other half of that triage is the *green* leg it is compared against — the same job's most recent
-push run on `main` — and it was in the job log alone, which needs a session, so run 46380909002's card
-(#1069) was triaged against a local publish instead. A measurement that cleared the budget is therefore
-a `::notice::` and one the noise policy's retry cleared is a `::warning::` that names both attempts, so
-the comparison is readable from the run.
+the measurement without failing on it (`STARTUP_BUDGET_ENFORCE=0` in ci.yml's verify matrix) annotates
+nothing — a breach and an unreadable measurement alike — because that leg is green and the annotation
+would accuse it.
 
 `hyperfine` and the binary are stubs, so the tests need neither a published build nor a measurement.
 """
@@ -160,28 +155,8 @@ class PerfReportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("fastest of 2 runs 10 ms > 5 ms", written)
 
-    def test_a_pass_names_its_measurement_in_a_notice(self) -> None:
-        """The green leg is the half a red card is triaged against, so its floor is an annotation too."""
-        self.hyperfine(MEASURE_ONCE.format(payload=self.stage("pass.json", timing(0.002, 0.003))))
-
-        result = self.run_perf("5")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("::notice::perf: startup floor 2 ms (median 3 ms, budget 5 ms)", result.stdout)
-        self.assertNotIn("::error::", result.stdout)
-
-    def test_the_run_summary_carries_a_pass_too(self) -> None:
-        """The job summary renders on the public run page, so a green leg's number is there as well."""
-        self.hyperfine(MEASURE_ONCE.format(payload=self.stage("pass.json", timing(0.002, 0.003))))
-
-        result = self.run_perf("5", summary=True)
-        written = self.summary.read_text(encoding="utf-8")
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("startup floor 2 ms (median 3 ms, budget 5 ms)", written)
-
-    def test_a_breach_the_retry_clears_names_the_flake(self) -> None:
-        """The verdict is the retry's, but the miss it absorbed is what the next triage needs to see."""
+    def test_a_breach_the_retry_clears_annotates_nothing(self) -> None:
+        """The noise policy's second measurement is the verdict; a cleared breach is not a red run."""
         self.hyperfine(
             MEASURE_TWICE.format(
                 counter=self.directory / "measured",
@@ -194,14 +169,9 @@ class PerfReportTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("::error::", result.stdout)
-        self.assertIn(
-            "::warning::perf: startup floor 1 ms (median 2 ms, budget 5 ms); "
-            "the first attempt read 10 ms and missed the budget",
-            result.stdout,
-        )
 
-    def test_a_measuring_but_not_enforcing_leg_names_the_measurement_without_an_error(self) -> None:
-        """`STARTUP_BUDGET_ENFORCE=0` keeps the step green, so the breach is named as a notice."""
+    def test_a_measuring_but_not_enforcing_leg_annotates_nothing(self) -> None:
+        """`STARTUP_BUDGET_ENFORCE=0` keeps the step green, so an error annotation would accuse it."""
         self.hyperfine(MEASURE_ONCE.format(payload=self.stage("breach.json", timing(0.010, 0.012))))
 
         result = self.run_perf("5", enforce="0")
@@ -209,14 +179,9 @@ class PerfReportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("startup budget exceeded", result.stderr)
         self.assertNotIn("::error::", result.stdout)
-        self.assertIn(
-            "::notice::perf: startup budget exceeded: fastest of 2 runs 10 ms > 5 ms "
-            "(median 12 ms; first attempt 10 ms); measured but not enforced on this leg",
-            result.stdout,
-        )
 
-    def test_a_broken_measurement_is_a_notice_on_a_non_enforcing_leg(self) -> None:
-        """A leg that cannot read its number says so where the check run shows it, without accusing."""
+    def test_an_unreadable_measurement_annotates_nothing_on_a_non_enforcing_leg(self) -> None:
+        """The broken measurement fails `perf.sh`, but `verify.sh` keeps that leg green: no annotation."""
         self.hyperfine(
             MEASURE_ONCE.format(
                 payload=self.stage("unreadable.json", '{"results": [{"command": "x"}]}')
@@ -228,7 +193,6 @@ class PerfReportTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn("could not read the startup measurement", result.stderr)
         self.assertNotIn("::error::", result.stdout)
-        self.assertIn("::notice::perf: could not read the startup measurement", result.stdout)
 
     def test_an_unreadable_measurement_is_annotated(self) -> None:
         """A gate that cannot read its own number fails, and says so where the check run shows it."""
