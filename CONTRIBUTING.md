@@ -281,23 +281,26 @@ the budget once the machine is out of the picture is the other thing — a chang
 path, which is a card against that path rather than a rerun, and never a re-calibration of the
 budget.
 
-Both halves of that comparison are readable from the run: `scripts/perf.sh` names the measurement in the
-check run's annotations and its job summary at every outcome — an `::error::` for the step it failed, a
-`::notice::` for a floor that cleared the budget, and a `::warning::` for a miss the noise policy's retry
-absorbed, which is what tells the next card that the machine had been missing too. Run 46380909002's
-`perf (macos-latest)` (#1069) read 405 ms on its first attempt and 376 ms on the retry, with a 467 ms
-median against the 300 ms budget, on the head that chunks Markdown for `semantic_search` (#1063, nothing
-on the `--version` path in `src/Lunate.Coding/Cli/Cli.cs`), while the push ten minutes earlier
-(`36454910`, run 46379373899) passed the same job and the head floors at 138 ms on a quiet machine in an
-`osx-arm64` publish of the release shape ([S-9](docs/dev/spikes/S-9/report.md) records 139-177 ms for
-it) — the shared runner, not the tree. A local publish — the
-`bash scripts/perf.sh artifacts/publish/<rid>/lunate` line above, over the `osx-arm64` release shape —
-measures the tree rather than one run, which is how run 45795920557 (#1039) was read: its head (#1038)
-changes prose and `perf.sh` comments only and floored at 132-133 ms, while the run read 386 ms on the
+Only the red half of that comparison is readable from the run: `scripts/perf.sh` puts the measured
+floor in the check run's annotations when it fails and nowhere else, while a green leg leaves its
+number in the job log, which needs a session. A session without an account takes the machine from a
+local publish instead — the `bash scripts/perf.sh artifacts/publish/<rid>/lunate` line above, over the
+`osx-arm64` release shape — which is how run 45795920557 (#1039) was read: its head (#1038) changes
+prose and `perf.sh` comments only and floors at 132-133 ms locally, while the run read 386 ms on the
 first attempt, 350 ms on the retry and 430 ms median. The job had missed the same way twice in the
 four days before it — 386 ms first and 343 ms on the retry on 2026-11-22, 362 and 305 ms on the push
 two hours earlier — against the 139-177 ms [S-9](docs/dev/spikes/S-9/report.md) records for that
 path.
+
+Run 46380909002's `perf (macos-latest)` (#1069) was read from that red half alone: its annotation
+carried the whole measurement — 376 ms fastest of 20 runs against the 300 ms budget, a 467 ms median
+and a 405 ms first attempt the noise policy's retry did not clear — on the head that chunks Markdown
+for `semantic_search` (#1063), which touches nothing on the `--version` path in
+`src/Lunate.Coding/Cli/Cli.cs`. The push ten minutes earlier (`36454910`, run 46379373899) passed the
+same job on the same runner class — a green leg's number sits behind the session above, so it dates
+the machine rather than this reading — while the same published head floors at 136-139 ms here
+([S-9](docs/dev/spikes/S-9/report.md) records 139-177 ms for it): the machine, not the tree, and the
+remedy is the rerun, with a comment on the run saying what the rerun measured.
 
 A red test step is read against the legs that ran the same commit before a test or its subject is
 edited, because the gate's own flake budget has already been spent: `scripts/verify.sh` retries a
