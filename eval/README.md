@@ -279,7 +279,17 @@ count, spend, steps, wall time and cost per resolved instance, and each instance
 verdict, spend, steps, tokens, search calls and `seconds`. When an instance's spend cannot be priced in either arm,
 the run stops and the summary reports that instance as unpriced and the run total as unknown —
 never the cap or a number above it. A mini-swe-agent trajectory whose `instance_cost` is missing or
-non-positive is unpriced, not zero spend. The committed `eval/swebench/summary.json` and
+non-positive is unpriced, not zero spend. Every arm's total is the number of instances it
+attempted — one summary row per attempt — and the runner compares each arm's attempt count with the
+sample it selected. mini-swe-agent runs one instance per invocation, so the official harness writes
+one `*.<run-id>.json` per instance with `dataset_instances: 1`; the baseline arm sums those reports
+across the arm instead of reading one of them, because a single report can only ever say one. When
+any arm attempted fewer instances than the sample — a cost or unpriced-instance stop leaves an arm
+short — the runner exits 1, `summary.json` records `failed: true` with the `shortArms`, each arm
+carries `attempted`, `sampleSize`, `failed` and its `shortfall`, and `summary.md` marks the row
+`failed (n of N)` and names the failed arms. A run where every arm attempted every selected
+instance exits 0; the sample is the selected subset, so a `--limit` smoke run is complete when every
+arm attempts those instances. The committed `eval/swebench/summary.json` and
 `summary.md` are the evidence, and each instance row's `workDir` points at the committed evidence
 under `eval/swebench/runs/<run-id>/`: that instance's `predictions.jsonl` and, when it submitted a
 patch, the official `report.json`. The orchestrator's default `--work-dir` is

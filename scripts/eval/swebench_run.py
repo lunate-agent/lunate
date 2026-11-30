@@ -45,6 +45,7 @@ from swebench_run_support import (
     render_markdown,
     semantic_search_enabled,
     semantic_search_home_files,
+    short_sample,
     summarize_arm,
     trajectory_totals,
 )
@@ -307,7 +308,14 @@ def run_arm(
             # beside it so the arm's two models travel with its numbers.
             arm_summary["decisionModel"] = decision_model_id(model)
             arm_summary["decisionLayer"] = model.get("decisionLayer")
+        # The arm's own attempt count against the sample, so a run cannot present an arm that
+        # stopped after one instance as a complete arm of the comparison.
+        arm_summary["sampleSize"] = len(subset)
+        shortfall = short_sample(arm_summary, len(subset))
+        arm_summary["failed"] = shortfall is not None
+        arm_summary["shortfall"] = shortfall
         arms.append(arm_summary)
+    short_arms = [arm.get("armId") or arm["tier"] for arm in arms if arm.get("failed")]
     return {
         "runId": definition["_run_id"],
         "arm": arm,
@@ -321,17 +329,31 @@ def run_arm(
         "total": len(subset),
         "totalSpendUsd": None if unknown_spend else round(spent, 6),
         "capReached": cap_reached,
+        "failed": bool(short_arms),
+        "shortArms": short_arms,
         "hostArchitecture": platform.machine(),
     }
 
 
-def merge(summary_dir: Path, run_id: str) -> Path:
+def merge(summary_dir: Path, run_id: str) -> dict:
     lunate = json.loads((summary_dir / f"{run_id}.lunate.json").read_text(encoding="utf-8"))
     baseline_path = summary_dir / f"{run_id}.baseline.json"
     baseline = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.is_file() else None
     arms = list(lunate["arms"])
     if baseline:
         arms += baseline["arms"]
+    # The merged summary re-derives each arm's shortfall against the run's sample, so a merge over
+    # arm files written before the marking existed still records a short arm as failed.
+    sample = int(lunate["total"])
+    short_arms = []
+    for arm in arms:
+        arm["attempted"] = int(arm.get("attempted") or arm.get("total") or 0)
+        arm["sampleSize"] = sample
+        shortfall = short_sample(arm, sample)
+        arm["failed"] = shortfall is not None
+        arm["shortfall"] = shortfall
+        if shortfall:
+            short_arms.append(arm.get("armId") or arm["tier"])
     totals = [lunate["totalSpendUsd"]]
     if baseline:
         totals.append(baseline["totalSpendUsd"])
@@ -346,6 +368,8 @@ def merge(summary_dir: Path, run_id: str) -> Path:
         "maxCostUsd": lunate["maxCostUsd"],
         "totalSpendUsd": total_spend,
         "capReached": lunate["capReached"] or bool(baseline and baseline.get("capReached")),
+        "failed": bool(short_arms),
+        "shortArms": short_arms,
         "arms": arms,
         "lunate": {"startedAt": lunate["startedAt"], "finishedAt": lunate["finishedAt"]},
         "baseline": (
@@ -357,7 +381,7 @@ def merge(summary_dir: Path, run_id: str) -> Path:
     summary_path = summary_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8", newline="\n")
     (summary_dir / "summary.md").write_text(render_markdown(summary), encoding="utf-8", newline="\n")
-    return summary_path
+    return summary
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -389,12 +413,14 @@ def main(argv: list[str] | None = None) -> int:
     work_root.mkdir(parents=True, exist_ok=True)
     summary_dir = Path(args.summary_dir).resolve()
     summary_dir.mkdir(parents=True, exist_ok=True)
+    failed = False
     if args.arm in ("lunate", "all"):
         arm = run_arm(definition, subset, "lunate", work_root)
         (summary_dir / f"{args.run_id}.lunate.json").write_text(
             json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
         )
         previous_spent = arm["totalSpendUsd"]
+        failed = failed or bool(arm.get("failed"))
     else:
         lunate_path = summary_dir / f"{args.run_id}.lunate.json"
         if lunate_path.is_file():
@@ -414,8 +440,18 @@ def main(argv: list[str] | None = None) -> int:
             (summary_dir / f"{args.run_id}.baseline.json").write_text(
                 json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
+            failed = failed or bool(arm.get("failed"))
     if args.arm in ("merge", "all"):
-        merge(summary_dir, args.run_id)
+        summary = merge(summary_dir, args.run_id)
+        failed = failed or bool(summary.get("failed"))
+    if failed:
+        # A short arm is a completed-but-failed run: exit 1, not the usage error 2.
+        print(
+            "swebench-run: an arm attempted fewer instances than the run's sample, so the run is "
+            "not a complete comparison; the summary records it as failed",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

@@ -489,6 +489,23 @@ def official_counts(run_root: Path) -> dict | None:
     }
 
 
+def short_sample(arm: dict, sample: int) -> str | None:
+    """Why the arm attempted fewer instances than the run's sample, or None when it ran them all.
+
+    The count is the arm's own attempt count — one summary row per instance it ran — never the
+    ``dataset_instances`` of one per-instance official report: mini-swe-agent runs one instance per
+    invocation and writes one such report each, so a report read alone would call a whole arm one
+    instance. An arm file written before ``attempted`` existed falls back to its ``total``, which
+    already counted its rows.
+    """
+    attempted = arm.get("attempted")
+    if not isinstance(attempted, int) or isinstance(attempted, bool):
+        attempted = int(arm.get("total") or 0)
+    if attempted < sample:
+        return f"{attempted} of {sample} instances"
+    return None
+
+
 def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     spend_values = [row["spendUsd"] for row in rows if row.get("spendUsd") is not None]
     priced_rows = [row for row in rows if row.get("spendUsd") is not None]
@@ -502,6 +519,9 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         "model": model,
         "instances": rows,
         "resolved": resolved,
+        # The arm's own attempt count: one row per instance it ran, whatever a per-instance
+        # official report says about its own single instance.
+        "attempted": len(rows),
         "total": len(rows),
         "spendUsd": spend,
         "steps": sum(int(row.get("steps") or 0) for row in rows),
@@ -542,8 +562,8 @@ def render_markdown(summary: dict) -> str:
         f"Cost cap: ${summary['maxCostUsd']:.2f}; reported spend: {total}.",
         "",
         "| Arm | Model | Decision model | Tier | Resolved | Spend | Steps | Search calls "
-        "| Wall time | $/resolved | Failures |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Wall time | $/resolved | Failures | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -554,13 +574,25 @@ def render_markdown(summary: dict) -> str:
         # summary as well as in summary.json.
         decision_model = arm.get("decisionModel")
         decision = f"`{decision_model}`" if decision_model else "—"
+        # An arm short of the sample is marked here, not only in summary.json: a short arm must not
+        # read as a complete row of the comparison.
+        status = "complete"
+        if arm.get("failed"):
+            status = f"failed ({arm['shortfall']})" if arm.get("shortfall") else "failed"
         lines.append(
             f"| {name} | `{arm['model']}` | {decision} | {arm['tier']} | "
             f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
             f"{arm.get('semanticSearchCalls', 0)} | "
             f"{format_seconds(arm.get('seconds'))} | "
-            f"{format_usd(arm.get('costPerResolvedUsd'))} | {len(arm['failures'])} |"
+            f"{format_usd(arm.get('costPerResolvedUsd'))} | {len(arm['failures'])} | {status} |"
         )
+    if summary.get("failed"):
+        short = ", ".join(summary.get("shortArms") or []) or "an arm"
+        lines += [
+            "",
+            f"The run failed: {short} attempted fewer instances than the sample of "
+            f"{summary['total']}. This is not a complete comparison.",
+        ]
     if summary.get("capReached"):
         lines += ["", "The run reached its cost cap; later instances were not started."]
     lines.append("")
