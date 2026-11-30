@@ -108,11 +108,18 @@ The failing step is **\`${step}\`**."
 
 ${tests}"
     fi
+    # The standing paragraph comes last, and the flake instruction is a section of its own rather than the
+    # paragraph's last sentence: a worker in a lane has no GitHub credentials, so `rerun the run and comment`
+    # is an acceptance item it cannot meet, and a card that ends its prose on it parks on a person (#1069,
+    # #1064). The prose keeps the triage line, which is the worker's.
     body="${body}
 
 This job carries the full matrix, the PowerShell twin or the perf measurement that runs on \`main\` and
-the nightly rather than on every pull request (#831). Triage the failing step. If it is a runner flake,
-rerun the run and comment what you saw instead of opening a second card."
+the nightly rather than on every pull request (#831). Triage the failing step.
+
+## Maintainer steps
+
+If it is a runner flake, rerun the run and comment what you saw instead of opening a second card."
     printf '%s' "$body"
 }
 

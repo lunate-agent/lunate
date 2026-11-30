@@ -237,7 +237,10 @@ card takes the lowest open version milestone (`0.5.0` rather than `backlog`; a r
 milestone, so the next version becomes the target), read from the GitHub API, and an `area/tui` or
 `area/core` label only when the failing test's project decides it: a `Lunate.Tui` test is `area/tui`, a
 `Lunate.Coding` test is `area/tui` when its own source names `Lunate.Tui` and `area/core` otherwise, and a
-job that fails without a failing test in those projects carries no area label. A card that names the job
+job that fails without a failing test in those projects carries no area label. A card's body asks for
+what its worker can carry out and puts the rest under `## Maintainer steps`: the triage line stays in the
+prose, and the instruction to rerun a flake and comment what was seen is a section of its own, because a
+sandboxed worker can neither rerun a run nor comment on one (#1071). A card that names the job
 still needs the step inside it, and a job's log on a public run needs an account while its check run's
 annotations do not: `scripts/verify.sh` reports the step it stopped in, with its exit status and
 duration, as an `::error::` annotation and in the job summary, so a red leg can be triaged from the run
