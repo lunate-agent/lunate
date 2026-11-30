@@ -31,8 +31,15 @@ its workspace-relative path, its 1-based start line, its 1-based end line and a 
 result SHALL name the query. The result SHALL be bounded by `max_results` and by total UTF-8 output
 bytes (8 KiB), with a marker stating the cap when a cap cut the result. A workspace with nothing to
 index SHALL return a readable "no files to search" result rather than an error. An embeddings call
-that fails SHALL produce an error naming the model, the profile and the provider's reason, with the
-next step, never an unhandled exception.
+that fails SHALL produce an error naming the model, the profile and the provider's own reason, with
+the next step, never an unhandled exception. When the provider sent a message in its response body,
+that message SHALL be the reason the error states, not the transport's status-only text.
+
+A single chunk that cannot be embedded SHALL NOT fail the whole search. The index SHALL split the
+request and retry when the provider answers with a 400 that names the input length, and a chunk that
+still fails SHALL be reported in the result with its workspace-relative path, its line range and the
+provider's reason, while the other chunks are still searched and ranked. A search whose only
+outcome is skipped chunks SHALL return those skip lines, not an empty result.
 
 #### Scenario: Disabled by default
 
@@ -73,13 +80,31 @@ next step, never an unhandled exception.
 - **THEN** it returns an error naming the accepted arguments or the missing query, and embeds
   nothing
 
+#### Scenario: A chunk that cannot be embedded is reported as a skip
+
+- **GIVEN** an index with one chunk the provider answers with a 400 input-length failure even after
+  the request is split, and one chunk it embeds normally
+- **WHEN** `semantic_search` runs
+- **THEN** the result returns the embedded chunk's hit and one skip line naming the failed chunk's
+  path, line range and the provider's reason, instead of failing the whole search
+
+#### Scenario: The provider's own message is surfaced
+
+- **GIVEN** an embeddings call that fails with `HTTP 400` and a response body carrying
+  `Invalid 'input[55]': maximum input length is 8192 tokens`
+- **WHEN** `semantic_search` reports the failure
+- **THEN** the error contains that provider message and names the model, the profile and the next
+  step, not `HTTP 400 (: )`
+
 ### Requirement: The workspace index is a rebuildable cache
 
 The index SHALL be a cache of chunks and their embedding vectors, stored under the Lunate state
-root's `cache` directory, keyed by the workspace root and the resolved embeddings model. It SHALL
-NOT be written inside the workspace and SHALL NOT be written into a session file, so deleting it
-loses nothing but the time needed to embed the workspace again. A missing, unreadable or malformed
-cache SHALL be treated as empty and rebuilt, never as an error the model sees.
+root's `cache` directory, keyed by the workspace root, the resolved embeddings model and the model's
+input token limit. It SHALL NOT be written inside the workspace and SHALL NOT be written into a
+session file, so deleting it loses nothing but the time needed to embed the workspace again. A
+missing, unreadable or malformed cache SHALL be treated as empty and rebuilt, never as an error the
+model sees. The cache SHALL record the input token limit it was built with, and a cache built with a
+different limit SHALL be rebuilt as if no cache existed.
 
 The index SHALL cover the workspace files `grep` and `find` may see: the `.gitignore` chain
 honoured, `.git` and directory symlinks excluded, binary files skipped, files above 256 KiB
@@ -87,14 +112,21 @@ skipped. Files other than Markdown SHALL be split into line chunks of at most 40
 file (`.md`) SHALL be split by ATX heading into sections: a section starts at a heading of level 1
 to 3 — indented by at most three spaces, which is what Markdown allows a heading; four spaces make
 the line an indented code block — and runs to the line before the next such heading, so a deeper
-heading and a fenced code block never start a section, a section is never split, and the
-document's sections cover it whole, including any text before its first heading. A chunk SHALL
-carry its path, its 1-based start and end lines, the digest of its text and its vector. A chunk
-whose text digest and path are unchanged SHALL be reused instead of being embedded again. The
-index SHALL be capped at 2,000 chunks for files other than Markdown and at 20,000 chunks for
-Markdown files, both in deterministic path order; a file whose own budget is exhausted SHALL be
-skipped without stopping the walk, and the cap SHALL be stated in the search result when it was
-reached.
+heading and a fenced code block never start a section, a section within the input token limit is
+never split, and the document's sections cover it whole, including any text before its first
+heading.
+
+Every chunk SHALL be bounded by the resolved embedding model's input token limit — the catalog's
+context window for that model, lowered by the profile's `contextWindow` when one is set — estimated
+from its UTF-8 bytes so that a chunk never knowingly exceeds the limit. A line chunk whose 40 lines
+would exceed the limit, or a Markdown section that exceeds it, SHALL be split at line boundaries
+into consecutive chunks; a single line that still exceeds the limit SHALL be split at character
+boundaries into consecutive chunks that each fit. A chunk SHALL carry its path, its 1-based start
+and end lines, the digest of its text and its vector. A chunk whose text digest and path are
+unchanged SHALL be reused instead of being embedded again. The index SHALL be capped at 2,000
+chunks for files other than Markdown and at 20,000 chunks for Markdown files, both in deterministic
+path order; a file whose own budget is exhausted SHALL be skipped without stopping the walk, and the
+cap SHALL be stated in the search result when it was reached.
 
 Building and updating the index SHALL happen on the first search call, never at startup, and SHALL
 batch the embedding requests (at most 64 inputs per request). A failed rebuild SHALL leave the
@@ -135,8 +167,8 @@ previous cache usable.
 
 #### Scenario: A Markdown section is never split
 
-- **GIVEN** a Markdown file whose requirement section runs past 40 lines and is followed by a
-  scenario heading
+- **GIVEN** a Markdown file whose requirement section runs past 40 lines but within the embedding
+  model's input token limit, and is followed by a scenario heading
 - **WHEN** the index builds
 - **THEN** one chunk runs from the requirement's heading to the last line before the next heading,
   and no chunk boundary falls inside the section
@@ -162,3 +194,25 @@ previous cache usable.
 - **WHEN** the index builds
 - **THEN** every Markdown section within the Markdown budget is indexed, the other files are capped
   at 2,000, and the search result states that the cap was reached
+
+#### Scenario: A chunk over the input limit is split and searchable
+
+- **GIVEN** a workspace file whose 40-line chunk would exceed the embedding model's input token
+  limit
+- **WHEN** the index builds and `semantic_search` runs
+- **THEN** the file is embedded as consecutive chunks that each fit the limit, and the region past
+  the first chunk's boundary is returned as a searchable hit
+
+#### Scenario: A single line over the input limit is split
+
+- **GIVEN** a workspace file with one line longer than the embedding model's input token limit
+- **WHEN** the index builds
+- **THEN** the line is split into consecutive chunks that each fit the limit, and no chunk is sent
+  over it
+
+#### Scenario: A changed input token limit rebuilds the index
+
+- **GIVEN** a built index
+- **WHEN** `semantic_search` runs with the same workspace and model but a different input token
+  limit
+- **THEN** the cache is not reused and every chunk is embedded again with the new limit
