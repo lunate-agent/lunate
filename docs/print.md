@@ -27,10 +27,19 @@ The marker does not supply a prompt by itself: `lunate -p --` with nothing after
 missing-prompt usage error.
 
 `--json` writes every event of the run as one JSON line instead of the answer;
-[the JSON event stream](json-events.md) owns that shape. A missing prompt, an unknown flag, an
-unknown `--model` or a print-mode session selection that does not resolve is a usage error: exit 2, a
-message on stderr and nothing on stdout. `--resume` is refused for the same reason — the session
-picker cannot be drawn — so name the session with `--session` or `--continue` instead.
+[the JSON event stream](json-events.md) owns that shape. With `--json`, a warning raised while the
+run is composed — before its first event — is written to stderr and to the stream as a `warning`
+line, so a script that keeps only stdout still records what a person would have read. A missing
+prompt, an unknown flag, an unknown `--model` or a print-mode session selection that does not resolve
+is a usage error: exit 2, a message on stderr and nothing on stdout. `--resume` is refused for the
+same reason — the session picker cannot be drawn — so name the session with `--session` or
+`--continue` instead.
+
+A tool named explicitly in `tools.extra` (or `LUNATE_EXTRA_TOOLS` / `--extra-tools`) that cannot be
+offered fails the startup rather than a run that silently lacks it: `semantic_search` without a
+bindable `usages.embeddings` profile exits 2 with the profile's message on stderr (and, with
+`--json`, in the stream), before any model request. The interactive session shows the same message as
+an error notice and keeps running.
 
 A run can also be named before it starts: `--session-id <id>` creates `<id>.jsonl` in the working
 directory's session directory when that file does not exist and continues it when it does. The id is
@@ -50,7 +59,7 @@ stdin never prompts, and `TERM=dumb` without a terminal is print mode only
 | --- | --- |
 | 0 | the run finished with the `stop` reason |
 | 1 | a run error, or a failure before a clean finish |
-| 2 | a `length` or `step_limit` finish, and every usage error |
+| 2 | a `length` or `step_limit` finish, every usage error, and a startup refusal (an explicitly enabled tool that cannot be offered) |
 | 3 | a `cost_limit` finish |
 | 4 | a `time_limit` finish |
 | 130 | the run was cancelled |

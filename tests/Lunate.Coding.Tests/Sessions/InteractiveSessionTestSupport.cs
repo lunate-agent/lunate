@@ -669,7 +669,31 @@ internal sealed class InteractiveSessionHost : IDisposable
         };
         Session = new InteractiveSession(Options);
         Session.ObserveNotices(Notices.Record);
+        Session.NoticeObserver = notice =>
+        {
+            lock (_userNotices)
+            {
+                _userNotices.Add(notice);
+            }
+        };
     }
+
+    /// <summary>
+    /// Every notice the session raised, with its level, in arrival order. A snapshot: the session
+    /// raises notices on its own threads.
+    /// </summary>
+    public IReadOnlyList<UserNotice> UserNotices
+    {
+        get
+        {
+            lock (_userNotices)
+            {
+                return [.. _userNotices];
+            }
+        }
+    }
+
+    private readonly List<UserNotice> _userNotices = [];
 
     public TempDirectory Temp { get; } = new();
 

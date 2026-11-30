@@ -94,7 +94,8 @@ internal static class PrintMode
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(errors);
-        var interaction = new PrintUserInteraction(errors);
+        var startupWarnings = new PrintStartupWarnings(options.Json ? output : null);
+        var interaction = new PrintUserInteraction(errors, startupWarnings);
 
         // The one flag that removes the panel says so before anything runs: with no panel there is
         // no approval boundary, and the trust boundary it carries is gone with it.
@@ -380,6 +381,14 @@ internal static class PrintMode
                 interaction.Notify(new UserNotice(NoticeLevel.Error, exception.Message));
                 return 2;
             }
+            catch (OptionalToolUnavailableException exception)
+            {
+                // A tool the user named explicitly cannot be offered: the startup fails with the
+                // reason rather than running without it. The level stays Warning so a --json
+                // stream carries the same message as its `warning` line beside the stderr line.
+                interaction.Notify(new UserNotice(NoticeLevel.Warning, exception.Message));
+                return 2;
+            }
             catch (Exception exception)
             {
                 interaction.Notify(new UserNotice(NoticeLevel.Error, exception.Message));
@@ -387,6 +396,9 @@ internal static class PrintMode
             }
 
             var summary = new PrintRunSummary(settings.Approval);
+            // The run starts here: from now on a notice's own event already travels the stream, so
+            // a warning emitted from here on stays a stderr line and never a second line.
+            startupWarnings.Close();
             bool cancelled = false;
             bool spillFailureNoticed = false;
             try
@@ -872,17 +884,7 @@ internal static class PrintMode
             bashGuardEnabled: settings.BashGuard,
             environment: environment,
             bashJobs: bashJobs,
-            embeddings: () =>
-                EmbeddingsUsage.TryResolve(
-                    settings,
-                    providers,
-                    catalog,
-                    auth,
-                    options.Environment ?? Environment.GetEnvironmentVariable,
-                    factory,
-                    SessionContext(session),
-                    message => warn(new UserNotice(NoticeLevel.Warning, message))
-                ),
+            embeddings: ResolveEmbeddings,
             imageGeneration: () =>
                 ImageGenerationUsage.TryResolve(
                     settings,
@@ -1020,17 +1022,7 @@ internal static class PrintMode
                 bashGuardEnabled: settings.BashGuard,
                 environment: environment,
                 bashJobs: bashJobs,
-                embeddings: () =>
-                    EmbeddingsUsage.TryResolve(
-                        settings,
-                        providers,
-                        catalog,
-                        auth,
-                        options.Environment ?? Environment.GetEnvironmentVariable,
-                        factory,
-                        SessionContext(session),
-                        message => warn(new UserNotice(NoticeLevel.Warning, message))
-                    ),
+                embeddings: ResolveEmbeddings,
                 imageGeneration: () =>
                     ImageGenerationUsage.TryResolve(
                         settings,
@@ -1063,6 +1055,20 @@ internal static class PrintMode
         /// </summary>
         RequestContext SessionContext(Session? session) =>
             new(session?.SessionId ?? RequestContext.EphemeralSessionId);
+
+        // semantic_search is offered only when its embeddings usage resolves; the name was an
+        // explicit request, so a failure is this run's startup refusal (a warning notice, which
+        // --json also puts in the stream, and exit 2) rather than a tool silently dropped.
+        EmbeddingsBinding? ResolveEmbeddings() =>
+            EmbeddingsUsage.Resolve(
+                settings,
+                providers,
+                catalog,
+                auth,
+                options.Environment ?? Environment.GetEnvironmentVariable,
+                factory,
+                SessionContext(session)
+            );
 
         // The profile clients load the stores only when routing is on, like the interactive
         // session's per-build resolution.

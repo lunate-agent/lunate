@@ -149,21 +149,45 @@ internal sealed partial class InteractiveSession
         );
 
     /// <summary>
-    /// The embeddings binding the optional semantic search tool carries, or null with one notice
-    /// naming the settings key. The tool factory asks for it only when the tool name is enabled,
-    /// so a run that does not use the tool resolves no embeddings profile.
+    /// The embeddings binding the optional semantic search tool carries. The tool factory asks for
+    /// it only when the tool name is enabled, so a run that does not use the tool resolves no
+    /// embeddings profile. The name was an explicit request: a resolution failure is reported once
+    /// as an error notice — the profile is a settings problem the user can fix — and the session
+    /// keeps running without the tool rather than tearing the transcript down at composition.
     /// </summary>
-    private EmbeddingsBinding? ResolveEmbeddingsBinding() =>
-        EmbeddingsUsage.TryResolve(
-            _settings,
-            _providerEntries,
-            _catalog,
-            _auth,
-            _environment,
-            _factory,
-            SessionRequestContext(),
-            message => Notify(message, NoticeLevel.Warning)
-        );
+    private EmbeddingsBinding? ResolveEmbeddingsBinding()
+    {
+        if (_embeddingsResolved)
+        {
+            return _embeddingsBinding;
+        }
+
+        _embeddingsResolved = true;
+        try
+        {
+            _embeddingsBinding = EmbeddingsUsage.Resolve(
+                _settings,
+                _providerEntries,
+                _catalog,
+                _auth,
+                _environment,
+                _factory,
+                SessionRequestContext()
+            );
+        }
+        catch (OptionalToolUnavailableException exception)
+        {
+            // The message names the reason and both fixes; one notice covers the session's base
+            // and workspace tool compositions, which both ask this seam.
+            Notify(exception.Message, NoticeLevel.Error);
+            _embeddingsBinding = null;
+        }
+
+        return _embeddingsBinding;
+    }
+
+    private bool _embeddingsResolved;
+    private EmbeddingsBinding? _embeddingsBinding;
 
     /// <summary>
     /// The image binding the <c>generate_image</c> tool carries, or null. An unset usage is the
