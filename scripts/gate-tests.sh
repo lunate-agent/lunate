@@ -885,9 +885,27 @@ if [ ! -f "${SCRIPT_DIR}/verify-shard-weights.tsv" ]; then
 fi
 
 gate_check "a weight row naming a project the solution does not have is reported as stale"
-printf '#primary\t0\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj\t42\n' >"${SHARD_DIR}/stale.tsv"
-if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" verify_shard_stale_rows)" ]; then
-  gate_fail "a weight row naming a project lunate.slnx does not have was not reported as stale"
+printf '#primary\t0\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj\t42\ntests/Lunate.Gone.Tests/Lunate.Gone.Tests.csproj@win-x64\t42\n' \
+  >"${SHARD_DIR}/stale.tsv"
+for stale_lane in "" win-x64; do
+  if [ -z "$(VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" VERIFY_SHARD_RID="$stale_lane" verify_shard_stale_rows)" ]; then
+    gate_fail "a weight row naming a project lunate.slnx does not have was not reported as stale on $(shard_lane_label "$stale_lane")"
+  fi
+done
+if ! VERIFY_SHARD_WEIGHTS_FILE="${SHARD_DIR}/stale.tsv" verify_shard_stale_rows | grep -Fq 'Lunate.Gone.Tests.csproj@win-x64'; then
+  gate_fail "a lane-scoped stale row was not reported as written, so the reader cannot see which lane's row to drop"
+fi
+
+# A lane with no rows of its own has to partition exactly as the lane-agnostic scope does: that is what
+# keeps the Ubuntu and macOS assignments where they were when the Windows lane gets its own rows (#1064).
+gate_check "a lane with no rows of its own partitions exactly as the lane-agnostic scope does"
+plan_unrecorded_lane="$(VERIFY_SHARD_RID=linux-x64 SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+plan_lane_agnostic="$(VERIFY_SHARD_RID= SHARD_I=1 SHARD_N=4 verify_shard_plan)"
+if [ -e "${SCRIPT_DIR}/verify-shard-weights.tsv" ] &&
+  grep -q '^[^#].*@linux-x64' "${SCRIPT_DIR}/verify-shard-weights.tsv"; then
+  gate_fail "scripts/verify-shard-weights.tsv records linux-x64 rows now, so this check no longer proves the fallback; point it at a lane the table does not name"
+elif [ "$plan_unrecorded_lane" != "$plan_lane_agnostic" ]; then
+  gate_fail "the linux-x64 lane, which the table records no rows for, planned differently from the lane-agnostic scope"
 fi
 
 gate_check "the balance check must reject a lane whose pole is a third of it, not wave it through"

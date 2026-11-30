@@ -1,52 +1,57 @@
 ## 1. Lane-scoped weight lookup
 
-- [ ] 1.1 `scripts/test-parallel.sh`: add `VERIFY_SHARD_RID` (default `${RID:-}`) and make the project
-      and `#primary` lookups read `<key>@<rid>` first, then the lane-agnostic `<key>`, then the default
-      weight; keep `#primary` required for the lane-agnostic scope.
-- [ ] 1.2 `scripts/test-parallel.sh`: report a lane-scoped row naming a project `lunate.slnx` no longer
-      has as stale, and keep `@<rid>` rows out of the project match.
-- [ ] 1.3 Gate self-test: a lane whose own `#primary` row differs from the lane-agnostic one pre-loads
-      its own shard 1, and a lane with no rows of its own partitions exactly as before.
+- [x] 1.1 `scripts/test-parallel.sh`: `VERIFY_SHARD_RID` (default `${RID:-}`) with
+      `verify_shard_row` / `verify_shard_weight` / `verify_shard_primary_weight` reading
+      `<key>@<rid>` first, then the lane-agnostic `<key>`, then the default weight.
+- [x] 1.2 `scripts/test-parallel.sh`: `verify_shard_stale_rows` checks a lane-scoped row on its
+      project and reports it as written; `verify_shard_lanes` lists the lanes the table records for,
+      reading only rows whose value is a number so the header's prose names no lane.
+- [x] 1.3 Gate self-test: a lane with no rows of its own partitions exactly as the lane-agnostic
+      scope, and a lane-scoped project row moves its own lane and no other.
 
 ## 2. Recorded Windows pre-load
 
-- [ ] 2.1 `scripts/verify-shard-weights.tsv`: header text describing the row scopes and the measured
-      Windows pre-load, plus `#primary@win-x64	575` quoted from run 46242361928's
-      `verify-timing-win-x64-1-of-4` artifact (796 s wall − 221 s of tests).
-- [ ] 2.2 `scripts/verify-shard-weights.tsv`: record the provenance of that number and the fact that the
-      Windows project rows still come from the reference run until a Windows run is folded.
+- [x] 2.1 `scripts/verify-shard-weights.tsv`: header text describing the row scopes, plus
+      `#primary@win-x64	575` quoted from run 46242361928's `verify-timing-win-x64-1-of-4` artifact
+      (796 s wall time − 221 s of tests).
+- [x] 2.2 `scripts/verify-shard-weights.tsv`: record the number's provenance and that the Windows
+      project rows stay the reference run's until a Windows run's records are folded.
 
 ## 3. The fold writes its lane's rows
 
-- [ ] 3.1 `scripts/shard-weights.sh weights --from`: write `<project>@<rid>` and `#primary@<rid>` for the
-      lane the records name, keep the rows the run did not cover in their scope, and name the lane in the
-      preamble and in the summary line.
-- [ ] 3.2 `scripts/shard-weights.sh weights --from`: refuse a directory whose project records name more
-      than one lane, naming the lanes it found.
-- [ ] 3.3 `scripts/shard-weights.sh --self-test`: cover the lane-scoped fold, the untouched
-      lane-agnostic rows, and the mixed-lane refusal.
+- [x] 3.1 `scripts/shard-weights.sh weights --from`: writes `<project>@<rid>` and `#primary@<rid>` for
+      the lane its records name, keeps every row the fold did not write in the scope it was in, and
+      names the lane in the preamble and the summary line.
+- [x] 3.2 `scripts/shard-weights.sh weights --from`: refuses a directory whose project records name
+      more than one lane, naming the lanes it found.
+- [x] 3.3 `scripts/shard-weights.sh --self-test`: covers the lane-scoped fold, another lane's and the
+      lane-agnostic rows surviving it, and the mixed-lane refusal.
 
 ## 4. The gate checks every lane
 
-- [ ] 4.1 `scripts/gate-tests.sh`: iterate the lane-agnostic scope plus every RID the table names, and
-      run completeness, non-overlap, determinism, the `#primary` requirement, the longest-processing-time
+- [x] 4.1 `scripts/gate-tests.sh`: iterates the lane-agnostic scope plus every RID the table names and
+      runs completeness, non-overlap, determinism, the `#primary` requirement, the longest-processing-time
       bound and the third at the Ubuntu and Windows count against each, naming the lane in every failure.
-- [ ] 4.2 `scripts/gate-tests.sh`: keep the macOS two-shard comparison and the pole report on the
-      lane-agnostic rows, and report each lane's planned loads.
-- [ ] 4.3 `scripts/gate-tests.sh` self-tests: a fixture lane whose own rows put one shard over the third
-      fails naming that lane, and the lane-agnostic partition stays inside it.
+- [x] 4.2 `scripts/gate-tests.sh`: the macOS two-shard comparison and the pole report stay on the
+      lane-agnostic rows, and each lane's planned loads are printed (the Windows lane reports
+      861/960/860/856 s of 3537 s, a 27.1 % pole).
+- [x] 4.3 `scripts/gate-tests.sh` self-tests: a lane whose own `#primary` row puts one shard over the
+      third fails naming that lane while the lane-agnostic scope stays inside it; a stale lane-scoped
+      row is reported; a row for a lane the workflow does not run fails the gate.
 
 ## 5. Documentation
 
-- [ ] 5.1 `.github/workflows/ci.yml`: the verify matrix's comment describes lane-scoped rows.
-- [ ] 5.2 `CONTRIBUTING.md` and `docs/dev/guide.md`: the description of the table names the row scopes
-      and the per-lane fold.
-- [ ] 5.3 `changes/1067.md`: the changelog fragment, with the recorded before numbers and what the
-      pull request can and cannot measure.
+- [x] 5.1 `.github/workflows/ci.yml`: the verify matrix's comment describes lane-scoped rows.
+- [x] 5.2 `CONTRIBUTING.md`: the table's description names the row scopes and the per-lane fallback.
+      `docs/dev/guide.md` describes no shard weights, so it carries no change.
+- [x] 5.3 `changes/1067.md`: the changelog fragment, with the recorded before numbers, the planned
+      Windows loads, and the one thing this pull request cannot measure (a push run on `main`).
 
 ## 6. Verification
 
-- [ ] 6.1 `bash scripts/shard-weights.sh --self-test`, `bash scripts/shard-timing.sh --self-test`,
-      `bash scripts/gate-tests.sh` and the python tests that pin them.
-- [ ] 6.2 `openspec validate per-lane-verify-shard-weights --type change --strict`.
-- [ ] 6.3 Archive as the branch's last commit.
+- [x] 6.1 `bash scripts/shard-weights.sh --self-test`, `bash scripts/shard-timing.sh --self-test`,
+      `bash scripts/gate-tests.sh`, and the python tests pinning them
+      (`test_shard_weights.py`, `test_verify_project_recording.py`, `test_gate_self_test_report.py`,
+      `test_verify_step_report.py`).
+- [x] 6.2 `openspec validate per-lane-verify-shard-weights --type change --strict`.
+- [x] 6.3 Archive as the branch's last commit.
