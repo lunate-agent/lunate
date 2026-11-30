@@ -29,4 +29,4 @@
 
 - [x] 4.1 Document the arm-attempted count and the short-sample failure in `eval/README.md`.
 - [x] 4.2 Run the touched test classes and `openspec validate swebench-short-arm-fails-run --strict`.
-- [x] 4.3 Add the change line to `changes/<pr>.md` and archive the change as the last commit.
+- [ ] 4.3 Add the change line to `changes/<pr>.md` and archive the change as the last commit.
