@@ -7,7 +7,10 @@ User-facing interaction beyond approvals, stated once for every mode: transient 
 
 ### Requirement: User interaction across modes
 
-Every mode SHALL present ambient user interaction through one seam with per-mode implementations: transient notices (`Notify`), status data (`UpdateStatus`) and extension-contributed blocks (`RenderExtension`). The interactive mode SHALL show notices in the live area, status in the footer and extension blocks as styled output; print mode (text and JSON) SHALL write notices to stderr and treat status and extension blocks as no-ops, keeping stdout pure (the answer, or the event stream); ACP mode SHALL write them to the host log — the protocol has no notice frame. Notices carry a level (info, warning, error); every mode currently presents the levels uniformly — print and JSON write one `lunate: <message>` line per notice to stderr, ACP logs the message, and the live area shows the message — and level-specific presentation is deliberately deferred. Extension blocks SHALL render as plain styled text: their visible text SHALL be identical under the `NO_COLOR` and ASCII fallbacks, with only colour attributes dropped and no non-ASCII glyphs added. A failing extension contribution SHALL be omitted for that update and reported through the host log, never breaking the run, and SHALL be retried on the next update. Approvals SHALL keep their existing per-mode chain; the seam carries output only.
+Every mode SHALL present ambient user interaction through one seam with per-mode implementations: transient notices (`Notify`), status data (`UpdateStatus`) and extension-contributed blocks (`RenderExtension`). The interactive mode SHALL show notices in the live area, status in the footer and extension blocks as styled output; print mode (text and JSON) SHALL write notices to stderr and treat status and extension blocks as no-ops, keeping stdout pure (the answer, or the event stream); ACP mode SHALL write them to the host log — the protocol has no notice frame. Notices carry a level (info, warning, error); every mode currently presents the levels uniformly — print and JSON write one `lunate: <message>` line per notice to stderr, ACP logs the message, and the live area shows the message — and level-specific presentation is deliberately deferred, with one exception: a warning
+notice print mode emits before the run starts is also written to the JSON stream as that
+stream's `warning` line, so a machine consumer sees every warning a person sees; every other
+notice stays stderr-only. Extension blocks SHALL render as plain styled text: their visible text SHALL be identical under the `NO_COLOR` and ASCII fallbacks, with only colour attributes dropped and no non-ASCII glyphs added. A failing extension contribution SHALL be omitted for that update and reported through the host log, never breaking the run, and SHALL be retried on the next update. Approvals SHALL keep their existing per-mode chain; the seam carries output only.
 
 #### Scenario: A notice reaches each mode the stated way
 
@@ -38,3 +41,9 @@ Every mode SHALL present ambient user interaction through one seam with per-mode
 - **GIVEN** a status widget or renderer that throws
 - **WHEN** it is invoked
 - **THEN** the contribution is omitted for that update, the failure is reported through the host log, the run continues, and the next update invokes it again
+
+#### Scenario: A startup warning is the one notice that also joins the JSON stream
+
+- **GIVEN** a JSON print run that emits a warning notice before the run starts
+- **WHEN** the notice is presented
+- **THEN** JSON print mode writes the `lunate: <message>` line to stderr and the `warning` line to stdout, while a notice emitted during the run stays stderr-only

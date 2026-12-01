@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Lunate.Agent;
 using Lunate.Ai;
 using Lunate.Extensibility.Remote;
@@ -26,6 +28,20 @@ internal static class PrintEventJson
         ModelCatalog? catalog = null,
         string? fallbackModelId = null
     ) => RemoteEventJson.Serialize(agentEvent, usage => CostUsd(usage, catalog, fallbackModelId));
+
+    /// <summary>
+    /// The one stream line that is not a run event: a startup warning print mode also writes to
+    /// stderr, as <c>{"type":"warning","message":"…"}</c>. It carries no <c>runId</c> because no
+    /// run has started, and it stays outside the event vocabulary on purpose, so the closed
+    /// <see cref="AgentEvent"/> set and the extension event kinds are untouched.
+    /// </summary>
+    internal static string SerializeStartupWarning(string message) =>
+        new JsonObject { ["type"] = "warning", ["message"] = message }.ToJsonString(Options);
+
+    private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = false,
+    };
 
     private static decimal? CostUsd(
         UsageUpdated usage,

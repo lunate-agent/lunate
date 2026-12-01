@@ -72,29 +72,29 @@ public sealed class EmbeddingsUsageTests
     }
 
     [Fact]
-    public void An_unset_usage_is_not_resolved_and_names_the_settings_key()
+    public void An_unset_usage_refuses_the_startup_and_names_the_settings_key()
     {
         using var temp = new TempDirectory();
         AgentSettings settings = SettingsStore.Resolve(temp.File("missing.json"), _ => null);
-        List<string> warnings = [];
 
-        EmbeddingsBinding? binding = EmbeddingsUsage.TryResolve(
-            settings,
-            [],
-            ModelCatalog.Load(temp.File("missing-models.json")),
-            AuthStore.Load(temp.File("missing-auth.json"), _ => null),
-            _ => null,
-            new ChatClientFactory(
-                Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance
-            ),
-            context: null,
-            warnings.Add
-        );
+        OptionalToolUnavailableException exception =
+            Assert.Throws<OptionalToolUnavailableException>(() =>
+                EmbeddingsUsage.Resolve(
+                    settings,
+                    [],
+                    ModelCatalog.Load(temp.File("missing-models.json")),
+                    AuthStore.Load(temp.File("missing-auth.json"), _ => null),
+                    _ => null,
+                    new ChatClientFactory(
+                        Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance
+                    ),
+                    context: null
+                )
+            );
 
-        Assert.Null(binding);
-        string warning = Assert.Single(warnings);
-        Assert.Contains("usages.embeddings", warning, StringComparison.Ordinal);
-        Assert.Contains("semantic_search", warning, StringComparison.Ordinal);
+        Assert.Contains("usages.embeddings", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("semantic_search", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("tools.extra", exception.Message, StringComparison.Ordinal);
     }
 
     private static ResolvedModelProfile Profile(

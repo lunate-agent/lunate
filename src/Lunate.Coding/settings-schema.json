@@ -479,7 +479,7 @@
       "type": "string",
       "default": "unset",
       "scope": "user, project",
-      "description": "The embeddings profile: indexed and queried by the optional `semantic_search` tool. It must resolve to an `openai-chat` model that declares the `embeddings` API; otherwise the tool is not offered."
+      "description": "The embeddings profile: indexed and queried by the optional `semantic_search` tool. It must resolve to an `openai-chat` model that declares the `embeddings` API; when `semantic_search` is enabled and no such profile resolves, the startup fails with the reason instead of running without the tool."
     },
     {
       "name": "usages.fast",

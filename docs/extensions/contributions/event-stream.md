@@ -78,7 +78,9 @@ project it:
 ```
 
 `["*"]` means every event; it is declared alone. The names are the `--json` event kinds
-documented in [`docs/json-events.md`](../../json-events.md) — the same records, the same names.
+documented in [`docs/json-events.md`](../../json-events.md) — the same records, the same names. The
+startup `warning` line documented there is a host notice rather than a record, so it has no kind to
+declare and never reaches an extension.
 The declaration is **information, not a permission** in-process: a subscription receives every
 event regardless of what the manifest lists, and the declaration is never a trust gate. `/extensions`
 shows it as `watches …`. For an out-of-process extension the same list becomes the wire's projection
