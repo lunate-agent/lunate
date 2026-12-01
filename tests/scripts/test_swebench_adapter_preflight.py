@@ -14,6 +14,24 @@ from swebench_adapter_support import (
 
 
 class SwebenchAdapterPreflightTests(AdapterTestCase):
+    def on_home(self) -> Path:
+        home = self.tmp / f"home-{self._testMethodName}"
+        home.mkdir()
+        (home / "settings.json").write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 2,
+                    "usages": {"embeddings": "embeddings"},
+                    "tools": {"extra": ["semantic_search"]},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (home / "providers.json").write_text(
+            json.dumps({"schemaVersion": 1, "providers": []}), encoding="utf-8"
+        )
+        return home
+
     def test_help_lists_the_documented_flags(self) -> None:
         result = self.run_adapter("--help")
 
@@ -35,6 +53,7 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
             "--max-time",
             "--max-workers",
             "--lunate-home",
+            "--preflight",
         ):
             self.assertIn(flag, result.stdout)
         self.assertIn("ProgramBench", result.stdout)
@@ -67,6 +86,245 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         self.assertIn("settings.json", result.stderr)
         self.assertFalse(self.output.exists())
         self.assertFalse(self.docker_args.exists())
+
+    def test_a_preflight_the_startup_refuses_fails_before_the_sample(self) -> None:
+        home = self.tmp / "home-on"
+        home.mkdir()
+        (home / "settings.json").write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 2,
+                    "usages": {"embeddings": "embeddings"},
+                    "tools": {"extra": ["semantic_search"]},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (home / "providers.json").write_text(
+            json.dumps({"schemaVersion": 1, "providers": []}), encoding="utf-8"
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_PREFLIGHT_LOG=(
+                    "lunate: semantic_search is enabled in 'tools.extra' but the embeddings "
+                    "profile 'embeddings' is unavailable (provider 'bench-openrouter' declares "
+                    "no URL for family 'openai-chat'); fix the profile or remove "
+                    "'semantic_search' from 'tools.extra'.\n"
+                )
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("semantic_search preflight failed", result.stderr)
+        self.assertIn("tools.extra", result.stderr)
+        self.assertFalse((self.run_root("run-preflight") / "predictions.jsonl").exists())
+
+    def test_a_clean_or_limit_stopped_preflight_passes(self) -> None:
+        home = self.tmp / "home-on"
+        home.mkdir()
+        (home / "settings.json").write_text(
+            json.dumps(
+                {
+                    "schemaVersion": 2,
+                    "usages": {"embeddings": "embeddings"},
+                    "tools": {"extra": ["semantic_search"]},
+                }
+            ),
+            encoding="utf-8",
+        )
+        (home / "providers.json").write_text(
+            json.dumps({"schemaVersion": 1, "providers": []}), encoding="utf-8"
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-ok",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(FAKE_PREFLIGHT_EXIT="4"),
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("preflight passed", result.stderr)
+        self.assertFalse((self.run_root("run-preflight-ok") / "predictions.jsonl").exists())
+        self.assertTrue(
+            (
+                self.run_root("run-preflight-ok")
+                / "preflight"
+                / "alpha__one-1"
+                / "lunate-home"
+                / "settings.json"
+            ).is_file()
+        )
+
+    def test_the_preflight_composes_the_home_tool_set_without_forcing_the_tool(self) -> None:
+        home = self.on_home()
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-home",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            )
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        script = (
+            self.run_root("run-preflight-home") / "preflight" / "alpha__one-1" / "preflight.sh"
+        ).read_text(encoding="utf-8")
+        # --extra-tools would replace the home's tools.extra list and add the tool itself.
+        self.assertNotIn("--extra-tools", script)
+        self.assertNotIn("--tools read", script)
+        self.assertIn("--tools __semantic_search_preflight_probe__", script)
+
+    def test_a_tool_list_without_semantic_search_fails_before_the_sample(self) -> None:
+        home = self.on_home()
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-tools",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_PREFLIGHT_TOOLS_LOG=(
+                    "lunate: --tools names unknown tools: "
+                    "'__semantic_search_preflight_probe__'; available: read, write\n"
+                )
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("not in the first session's tool list", result.stderr)
+        self.assertFalse((self.run_root("run-preflight-tools") / "predictions.jsonl").exists())
+
+    def test_a_search_error_fails_with_the_calls_own_message(self) -> None:
+        home = self.on_home()
+        error = (
+            "semantic_search could not embed 'semantic search preflight' with the embeddings "
+            "profile 'embeddings': HTTP 400 bad request"
+        )
+        search = (
+            json.dumps(dict(type="tool_call_start", callId="p1", toolName="semantic_search"))
+            + "\n"
+            + json.dumps(
+                dict(type="tool_call_result", callId="p1", output=error, isError=True)
+            )
+            + "\n"
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-search-error",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(FAKE_PREFLIGHT_SEARCH=search),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("HTTP 400", result.stderr)
+        self.assertFalse(
+            (self.run_root("run-preflight-search-error") / "predictions.jsonl").exists()
+        )
+
+    def test_an_empty_search_result_fails_before_the_sample(self) -> None:
+        home = self.on_home()
+        search = (
+            json.dumps(dict(type="tool_call_start", callId="p1", toolName="semantic_search"))
+            + "\n"
+            + json.dumps(
+                dict(
+                    type="tool_call_result",
+                    callId="p1",
+                    output="No indexed files match 'semantic search preflight'",
+                    isError=False,
+                )
+            )
+            + "\n"
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-search-empty",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(FAKE_PREFLIGHT_SEARCH=search),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("No indexed files match", result.stderr)
+        self.assertFalse(
+            (self.run_root("run-preflight-search-empty") / "predictions.jsonl").exists()
+        )
+
+    def test_a_probe_that_never_calls_the_tool_fails_before_the_sample(self) -> None:
+        home = self.on_home()
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-no-call",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(FAKE_PREFLIGHT_SEARCH=""),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("did not call semantic_search", result.stderr)
+        self.assertFalse(
+            (self.run_root("run-preflight-no-call") / "predictions.jsonl").exists()
+        )
 
     def test_a_non_elf_binary_is_refused_before_docker(self) -> None:
         text_binary = self.tmp / "text-binary"

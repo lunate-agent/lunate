@@ -1,11 +1,13 @@
 using Lunate.Ai;
+using Lunate.TestSupport;
 
 namespace Lunate.Coding.Tests;
 
 /// <summary>
 /// The <c>embeddings</c> usage's declared requirement: a known API set without the embeddings API
-/// is refused, an unknown set stays accepted, only the openai-chat wire is served, and an unset
-/// usage leaves the optional tool off with a notice naming the settings key.
+/// is refused, an unknown set stays accepted, only the openai-chat wire is served, an unset usage
+/// refuses the startup by naming the settings key, and a generated on home binds only when its
+/// provider entry carries every family URL the profile's model needs.
 /// </summary>
 public sealed class EmbeddingsUsageTests
 {
@@ -94,6 +96,110 @@ public sealed class EmbeddingsUsageTests
 
         Assert.Contains("usages.embeddings", exception.Message, StringComparison.Ordinal);
         Assert.Contains("semantic_search", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("tools.extra", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_generated_benchmark_on_home_binds_the_embeddings_profile()
+    {
+        using var temp = new TempDirectory();
+        string fixture = Path.Combine(
+            RepositoryRoot.Find(),
+            "tests",
+            "fixtures",
+            "eval",
+            "semantic-search-on"
+        );
+        foreach (string name in new[] { "settings.json", "providers.json", "models.json" })
+        {
+            File.Copy(Path.Combine(fixture, name), temp.File(name));
+        }
+
+        Func<string, string?> environment = name =>
+            name == "OPENROUTER_API_KEY" ? "sk-or-fixture" : null;
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), environment);
+        AuthStore auth = AuthStore.Load(temp.File("auth.json"), environment);
+        ProviderStore providers = ProviderStore.Load(temp.File("providers.json"), auth, []);
+        ModelCatalog catalog = ModelCatalog.Load(temp.File("models.json"));
+
+        EmbeddingsBinding resolved = EmbeddingsUsage.Resolve(
+            settings,
+            providers.Entries,
+            catalog,
+            auth,
+            environment,
+            new ChatClientFactory(
+                Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance
+            ),
+            context: null
+        );
+
+        Assert.Equal("embeddings", resolved.ProfileName);
+        Assert.Equal("openrouter", resolved.ProviderKind);
+        Assert.Equal("openrouter/openai/text-embedding-3-small", resolved.ModelId);
+    }
+
+    [Fact]
+    public void A_benchmark_home_without_the_chat_family_url_cannot_bind()
+    {
+        using var temp = new TempDirectory();
+        string fixture = Path.Combine(
+            RepositoryRoot.Find(),
+            "tests",
+            "fixtures",
+            "eval",
+            "semantic-search-on"
+        );
+        // The home the run had before the family URLs came from the preset: openrouter's preset
+        // declares its default family only through 'baseUrl' beside 'baseUrls.systemone', and an
+        // entry with a 'baseUrls' map never resolves the shorthand's family.
+        File.WriteAllText(
+            temp.File("providers.json"),
+            """
+            {
+              "schemaVersion": 1,
+              "providers": [
+                {
+                  "name": "bench-openrouter",
+                  "kind": "openrouter",
+                  "credentialReference": "env:OPENROUTER_API_KEY",
+                  "baseUrl": "https://openrouter.ai/api/v1",
+                  "baseUrls": {
+                    "systemone": "https://openrouter.ai/api/v1/systemone"
+                  }
+                }
+              ]
+            }
+            """
+        );
+        foreach (string name in new[] { "settings.json", "models.json" })
+        {
+            File.Copy(Path.Combine(fixture, name), temp.File(name));
+        }
+
+        Func<string, string?> environment = name =>
+            name == "OPENROUTER_API_KEY" ? "sk-or-fixture" : null;
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), environment);
+        AuthStore auth = AuthStore.Load(temp.File("auth.json"), environment);
+        ProviderStore providerStore = ProviderStore.Load(temp.File("providers.json"), auth, []);
+
+        OptionalToolUnavailableException exception =
+            Assert.Throws<OptionalToolUnavailableException>(() =>
+                EmbeddingsUsage.Resolve(
+                    settings,
+                    providerStore.Entries,
+                    ModelCatalog.Load(temp.File("models.json")),
+                    auth,
+                    environment,
+                    new ChatClientFactory(
+                        Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance
+                    ),
+                    context: null
+                )
+            );
+
+        Assert.Contains("embeddings profile", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("openai-chat", exception.Message, StringComparison.Ordinal);
         Assert.Contains("tools.extra", exception.Message, StringComparison.Ordinal);
     }
 

@@ -58,6 +58,42 @@ CATALOG = REPOSITORY / "src" / "Lunate.Ai" / "models.json"
 SWEBENCH_DIR = REPOSITORY / "eval" / "swebench"
 
 
+class PreflightError(RuntimeError):
+    """An on arm that cannot offer semantic_search; no sample instance may start."""
+
+
+def preflight_semantic_search(
+    definition: dict, model: dict, instance_id: str, work_root: Path
+) -> None:
+    """Compose one session in the first instance image before spending the sample."""
+    prepared = definition.get("_lunate_home")
+    if not prepared:
+        prepared = str(arm_home(work_root, model))
+    run_root = work_root / "preflight"
+    run_root.mkdir(parents=True, exist_ok=True)
+    command = adapter_command(
+        definition,
+        instance_id,
+        model,
+        max(float(definition["limits"]["maxCostUsd"]), 0.01),
+        run_root,
+        prepared,
+    )
+    command.append("--preflight")
+    env = os.environ.copy()
+    if platform.machine() not in ("x86_64", "AMD64"):
+        env["DOTNET_EnableWriteXorExecute"] = "0"
+    log = work_root / "logs" / f"preflight-{arm_id(model)}-{safe(instance_id)}.log"
+    result = run_command(command, cwd=REPOSITORY, env=env, log=log)
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip().splitlines()
+        reason = detail[-1] if detail else f"the adapter exited {result.returncode}"
+        raise PreflightError(
+            f"semantic-search preflight failed for arm '{arm_id(model)}' on '{instance_id}': "
+            f"{reason}"
+        )
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default=str(SWEBENCH_DIR / "run.json"))
@@ -241,6 +277,10 @@ def run_arm(
     # The arms are data: the run executes exactly the entries whose tool this arm runs, so two
     # budget arms and one baseline are three independent rows rather than a tier grid.
     models = [model for model in definition["models"] if arm_tool(model) == tool]
+    if subset:
+        for model in models:
+            if semantic_search_enabled(model):
+                preflight_semantic_search(definition, model, subset[0], work_root)
     cap = float(definition["limits"]["maxCostUsd"])
     spent = initial_spent
     arms = []
@@ -416,7 +456,11 @@ def main(argv: list[str] | None = None) -> int:
     summary_dir.mkdir(parents=True, exist_ok=True)
     failed = False
     if args.arm in ("lunate", "all"):
-        arm = run_arm(definition, subset, "lunate", work_root)
+        try:
+            arm = run_arm(definition, subset, "lunate", work_root)
+        except PreflightError as error:
+            print(f"swebench-run: {error}", file=sys.stderr)
+            return 1
         (summary_dir / f"{args.run_id}.lunate.json").write_text(
             json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
         )

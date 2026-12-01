@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,6 +28,8 @@ PROVIDER_ENV = (
     "XAI_API_KEY",
     "AZURE_OPENAI_API_KEY",
 )
+HOME_FILES = ("settings.json", "providers.json", "models.json")
+SEMANTIC_SEARCH_REFUSAL = "semantic_search is enabled in 'tools.extra' but"
 PUBLISH_COMMAND = (
     "dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true "
     "-p:PublishSingleFile=true -o artifacts/linux-x64"
@@ -45,6 +48,91 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def semantic_search_refusal(text: str) -> str | None:
+    """The product's startup refusal for an un-bindable on arm, or None when it composed.
+
+    An enabled ``semantic_search`` whose ``usages.embeddings`` cannot bind refuses the startup
+    (#1080/#1082): print mode exits 2 with one line naming ``tools.extra`` and the profile's own
+    reason, and composes no session. The line's tail carries the provider's resolution error, so
+    only its stable prefix is matched.
+    """
+    for line in text.splitlines():
+        if SEMANTIC_SEARCH_REFUSAL in line:
+            return line.strip()
+    return None
+
+
+def semantic_search_available_tools(text: str) -> list[str] | None:
+    """The composed tool names after the product refuses an unknown ``--tools`` name."""
+    marker = "available: "
+    for line in text.splitlines():
+        if "--tools names unknown tools:" in line and marker in line:
+            listed = line.split(marker, 1)[1].strip()
+            return [name.strip() for name in listed.split(",") if name.strip()]
+    return None
+
+
+def semantic_search_tool_list_failure(text: str) -> str | None:
+    """Why the first session's composed tool list cannot serve the on arm, or None."""
+    refusal = semantic_search_refusal(text)
+    if refusal:
+        return refusal
+    tools = semantic_search_available_tools(text)
+    if tools is None:
+        return "the preflight session did not report its composed tool list"
+    if "semantic_search" not in tools:
+        return "semantic_search is not in the first session's tool list: " + ", ".join(tools)
+    return None
+
+
+def semantic_search_hit_count(output: str) -> int:
+    """The rendered ``path:start-end`` hits in one semantic_search result."""
+    return sum(
+        1 for line in output.splitlines() if re.match(r"^\d+\. .+:\d+-\d+", line)
+    )
+
+
+def semantic_search_probe_failure(trajectory: str) -> str | None:
+    """Why the JSON probe did not prove one real search with a hit, or None when it did.
+
+    A probe with no ``semantic_search`` call fails: the tool list alone does not prove that the
+    tool can answer. The first call that returns at least one hit passes. An error or an empty
+    result is reported with the tool's own output, so an HTTP 400 or #1081's chunk failure reaches
+    the operator verbatim instead of costing the sample.
+    """
+    calls: dict[str, dict] = {}
+    results: list[dict] = []
+    for line in trajectory.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        kind = event.get("type")
+        if kind == "tool_call_start" and event.get("toolName") == "semantic_search":
+            calls[str(event.get("callId"))] = event
+        elif kind == "tool_call_result" and str(event.get("callId")) in calls:
+            results.append(event)
+    if not calls:
+        return (
+            "the preflight session did not call semantic_search, so a real search was not "
+            "demonstrated"
+        )
+    if not results:
+        return "the preflight session's semantic_search call produced no tool result"
+    failures: list[str] = []
+    for result in results:
+        output = str(result.get("output") or "").strip()
+        if result.get("isError") is True:
+            failures.append(output or "semantic_search returned an error with no output")
+            continue
+        if semantic_search_hit_count(output) > 0:
+            return None
+        failures.append(output or "semantic_search returned an empty result set")
+    return failures[0]
+
+
 def run_command(command: list[str], **kwargs) -> subprocess.CompletedProcess:
     try:
         return subprocess.run(command, capture_output=True, text=True, check=False, **kwargs)
@@ -57,6 +145,8 @@ def check_usage(args: argparse.Namespace) -> None:
         fail("usage: --instance <id> or --dry-run <id> is required")
     if args.dry_run and len(args.instance) != 1:
         fail("usage: --dry-run runs exactly one --instance")
+    if args.preflight and len(args.instance) != 1:
+        fail("usage: --preflight runs exactly one --instance")
     if not args.model:
         fail("usage: --model <exact-model-id> is required")
     if not args.lunate_bin:
@@ -76,15 +166,17 @@ def check_usage(args: argparse.Namespace) -> None:
 
 
 def copy_lunate_home(source: Path, run_root: Path) -> None:
-    """Copy exactly the settings and provider store into the run's LUNATE_HOME.
+    """Copy the prepared home files into the run's LUNATE_HOME.
 
-    The in-image script exports ``LUNATE_HOME=/lunate-run/lunate-home``, so the two files are
-    what an arm needs to carry profiles and a ``usages.embeddings`` binding. Nothing else from
-    the directory is copied: credentials stay forwarded by environment variable name.
+    The in-image script exports ``LUNATE_HOME=/lunate-run/lunate-home``, so settings and the
+    provider store carry profiles and a ``usages.embeddings`` binding; an optional
+    ``models.json`` carries a user catalog entry for a model the embedded snapshot lacks.
+    Nothing else from the directory is copied: credentials stay forwarded by environment
+    variable name.
     """
     destination = run_root / "lunate-home"
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ("settings.json", "providers.json"):
+    for name in HOME_FILES:
         candidate = source / name
         if candidate.is_file():
             (destination / name).write_bytes(candidate.read_bytes())
@@ -94,12 +186,12 @@ def home_credentials(source: Path) -> list[str]:
     """Every ``env:NAME`` credential reference the prepared home names, sorted, deduplicated.
 
     A home that binds ``usages.embeddings`` names its own provider's credential, and that provider
-    is not the chat model's. Forwarding only the chat model's variable left the optional tool the
-    arm exists to test unresolvable inside the container, and silently: the tool is not offered, so
-    the "tool on" arm is a second copy of the "tool off" arm (#1035).
+    is not the chat model's. Forwarding only the chat model's variable leaves the profile the arm
+    exists to test unresolvable inside the container — before the startup refused an un-bindable
+    tool, that made the "tool on" arm a second copy of the "tool off" arm (#1035).
     """
     names: set[str] = set()
-    for name in ("settings.json", "providers.json"):
+    for name in HOME_FILES:
         path = source / name
         if not path.is_file():
             continue

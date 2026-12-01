@@ -33,7 +33,12 @@ as data:
 | `tool-on-hint` | on | The same home, plus a prompt hint to locate the answer with `semantic_search` first. |
 
 The on arms bind `openrouter/openai/text-embedding-3-small` over OpenRouter — the route the #1028
-code comparison used — so the two runs are comparable and no Google key is needed.
+code comparison used — so the two runs are comparable and no Google key is needed. The generated
+provider entry takes every family URL from the repository preset, including `openai-chat` when the
+preset's default URL lives in its `baseUrl` shorthand beside System One. Because the embedded
+models.dev catalog does not list OpenRouter's embedding route, the home also carries a schema-2 user
+`models.json` overlay under the OpenRouter provider; the product resolves the profile from those
+three files exactly as it would from a user's own home.
 
 All three arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
 set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
@@ -41,6 +46,22 @@ harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) p
 arm's declared chat model as `--model`, refuses a definition with a missing arm, a duplicate arm,
 an on arm without an embeddings model, an off arm with one, or no positive cap, and refuses to
 start when a credential variable its arms name is not set.
+
+Before any question runs, each on arm gets three probes with its prepared home. The binding probe
+uses a short wall-clock limit and plain print: a home whose `usages.embeddings` cannot bind makes the
+product refuse the startup (`semantic_search is enabled in 'tools.extra' but ...`, exit 2) rather
+than run without the tool, and the probe reports that line. The refusal line, or a nonzero exit that
+composed no session, stops the harness before the first question, naming the arm and the reason and
+writing no question artifacts. The tool-list probe composes the same session and reads the product's
+available tool names before any model call; `semantic_search` must be in that list. The search probe
+runs through the JSON path and must make one real `semantic_search` call in this repository that
+returns at least one hit. Neither probe passes a tool-selection flag: no `--tools` list and no
+`--extra-tools`, because the launch flag replaces the home's `tools.extra` list, so both see the
+prepared home's own composition — the one the questions run with. A home that binds embeddings but
+does not enable the tool therefore fails the preflight. A missing tool, a call that never happens,
+the tool's own error or an empty result stops the harness before the first question with that
+message. A binding probe that composed its tool set and then ended by its limit still advances to the
+other two probes, and the off arm runs no probe. The preflight is not a question row.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release

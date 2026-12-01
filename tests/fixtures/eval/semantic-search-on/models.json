@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 2,
+  "models": [
+    {
+      "id": "openrouter/openai/text-embedding-3-small",
+      "provider": "openrouter",
+      "wireId": "openai/text-embedding-3-small",
+      "contextWindow": 8191,
+      "supportsTools": false,
+      "apiFamily": "openai-chat",
+      "capabilities": {
+        "apis": [
+          "embeddings"
+        ]
+      },
+      "maxOutput": 1536,
+      "pricing": {
+        "input": 0.02,
+        "output": 0
+      }
+    }
+  ]
+}
