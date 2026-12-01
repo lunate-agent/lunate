@@ -292,6 +292,12 @@ public sealed class PrintModeTests
         Assert.Equal(0, exitCode);
         Assert.Equal($"lunate: {PrintMode.YoloWarning}\n", errors);
         List<JsonElement> lines = PrintModeTestSupport.ParseLines(output);
+        // The yolo warning is a startup warning: it precedes the run as the stream's `warning`
+        // line (no run id), and the run's own events follow unchanged.
+        Assert.Equal("warning", PrintModeTestSupport.TypeOf(lines[0]));
+        Assert.Equal(PrintMode.YoloWarning, lines[0].GetProperty("message").GetString());
+        Assert.False(lines[0].TryGetProperty("runId", out _));
+        lines = lines[1..];
         Assert.Equal(
             [
                 "run_started",

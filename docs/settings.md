@@ -87,7 +87,7 @@ shown are the documented defaults the store applies when a key is missing.
 | `updateCheck` | boolean | true | user | Checks GitHub Releases at most once a day and links a newer release's changelog. `LUNATE_UPDATE_CHECK` overrides it. |
 | `usages.chat` | string | unset | user, project | The chat profile; the usage every other usage falls back to when unassigned. |
 | `usages.compaction` | string | unset | user, project | The profile used to compact a session; used only when assigned. |
-| `usages.embeddings` | string | unset | user, project | The embeddings profile: indexed and queried by the optional `semantic_search` tool. It must resolve to an `openai-chat` model that declares the `embeddings` API; otherwise the tool is not offered. |
+| `usages.embeddings` | string | unset | user, project | The embeddings profile: indexed and queried by the optional `semantic_search` tool. It must resolve to an `openai-chat` model that declares the `embeddings` API; when `semantic_search` is enabled and no such profile resolves, the startup fails with the reason instead of running without the tool. |
 | `usages.fast` | string | unset | user, project | The profile used where a fast model is wanted. |
 | `usages.image` | string | unset | user, project | The image profile behind the `generate_image` tool. It must resolve to an `openai-chat` model that declares image output; otherwise the tool is not offered. |
 | `usages.subagents` | string | unset | user, project | The profile child runs use. |

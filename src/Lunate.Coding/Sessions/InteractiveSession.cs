@@ -435,11 +435,13 @@ internal sealed partial class InteractiveSession : IDisposable
             }
             catch (Exception exception)
             {
-                // An unknown --tools name or an unknown --model is a usage error (design D1),
+                // An unknown --tools name, an unknown --model or an optional tool the user
+                // named explicitly and the run cannot offer is a usage error (design D1),
                 // exactly as in print mode; every other composition failure is a run error.
                 ExitCode = exception switch
                 {
                     ToolFilterException => 2,
+                    OptionalToolUnavailableException => 2,
                     UnknownModelException when _options.Launch.Model is not null => 2,
                     _ => 1,
                 };
@@ -1291,6 +1293,13 @@ internal sealed partial class InteractiveSession : IDisposable
     /// of a wait that times out with no write containing the text.
     /// </summary>
     internal void ObserveNotices(Action<NoticeSlotEntry> observe) => _live.ObserveNotices(observe);
+
+    /// <summary>
+    /// Every notice the session raises, with its level (the tests' view): the live area shows the
+    /// text, so a test that must tell an error notice from a warning reads this journal instead of
+    /// a rendered line that carries no level.
+    /// </summary>
+    internal Action<UserNotice>? NoticeObserver { get; set; }
 
     /// <summary>The exit code composition's failure implies; 0 when the session ran normally.</summary>
     internal int ExitCode { get; private set; }
@@ -2685,13 +2694,17 @@ internal sealed partial class InteractiveSession : IDisposable
 
     private void Notify(string message, NoticeLevel level = NoticeLevel.Info)
     {
+        var notice = new UserNotice(level, message);
+        // The live area renders the text alone, so the level is only visible to a test that reads
+        // this journal: it is what tells an error notice from a warning.
+        NoticeObserver?.Invoke(notice);
         if (!_composed)
         {
-            _pendingNotices.Add(new UserNotice(level, message));
+            _pendingNotices.Add(notice);
             return;
         }
 
-        _interaction.Notify(new UserNotice(level, message));
+        _interaction.Notify(notice);
     }
 
     private void Notify(UserNotice notice) => Notify(notice.Message, notice.Level);

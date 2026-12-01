@@ -149,21 +149,46 @@ internal sealed partial class InteractiveSession
         );
 
     /// <summary>
-    /// The embeddings binding the optional semantic search tool carries, or null with one notice
-    /// naming the settings key. The tool factory asks for it only when the tool name is enabled,
-    /// so a run that does not use the tool resolves no embeddings profile.
+    /// The embeddings binding the optional semantic search tool carries. The tool factory asks for
+    /// it only when the tool name is enabled, so a run that does not use the tool resolves no
+    /// embeddings profile. The name was an explicit request: a resolution failure is the startup's
+    /// refusal — reported once as an error notice and raised so composition ends without a run —
+    /// rather than a session that keeps going with the tool silently missing.
     /// </summary>
-    private EmbeddingsBinding? ResolveEmbeddingsBinding() =>
-        EmbeddingsUsage.TryResolve(
-            _settings,
-            _providerEntries,
-            _catalog,
-            _auth,
-            _environment,
-            _factory,
-            SessionRequestContext(),
-            message => Notify(message, NoticeLevel.Warning)
-        );
+    private EmbeddingsBinding? ResolveEmbeddingsBinding()
+    {
+        if (_embeddingsResolved)
+        {
+            return _embeddingsBinding;
+        }
+
+        _embeddingsResolved = true;
+        try
+        {
+            _embeddingsBinding = EmbeddingsUsage.Resolve(
+                _settings,
+                _providerEntries,
+                _catalog,
+                _auth,
+                _environment,
+                _factory,
+                SessionRequestContext()
+            );
+        }
+        catch (OptionalToolUnavailableException exception)
+        {
+            // The message names the reason and both fixes; one notice covers the session's base
+            // and workspace tool compositions, which both ask this seam. Composition's failure
+            // path then commits it to scrollback and sets the usage-error exit code.
+            Notify(exception.Message, NoticeLevel.Error);
+            throw;
+        }
+
+        return _embeddingsBinding;
+    }
+
+    private bool _embeddingsResolved;
+    private EmbeddingsBinding? _embeddingsBinding;
 
     /// <summary>
     /// The image binding the <c>generate_image</c> tool carries, or null. An unset usage is the

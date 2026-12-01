@@ -16,14 +16,15 @@ parseable on its own, so a consumer reads the stream as it arrives instead of wa
 lunate -p --json "list the files you changed" > events.jsonl
 ```
 
-The `type` names are also the vocabulary an extension declares in its manifest `events` list (or
-`["*"]`), so what an extension watches is named the way `--json` names it; see
+The `type` names of the run's events are also the vocabulary an extension declares in its manifest
+`events` list (or `["*"]`), so what an extension watches is named the way `--json` names it; see
 [the event stream](extensions/contributions/event-stream.md). A remote extension receives the same
 object over the wire as an `event/<type>` notification; see
 [the remote wire](extensions-remote.md#events).
 
-Every line carries `type` and `runId`; `sessionId` is present when the run has a session,
-`parentRunId` on a child run's events, and `source` only when it is not `core`. A consumer scopes
+Every run event carries `type` and `runId`; `sessionId` is present when the run has a session,
+`parentRunId` on a child run's events, and `source` only when it is not `core`. The one line that is
+not a run event — the startup `warning` below — carries `type` and `message` and no run id. A consumer scopes
 events by `runId` and never assumes one run per stream: a child run's events keep their own ids.
 
 Two example lines, the run's start and its finish:
@@ -34,6 +35,23 @@ Two example lines, the run's start and its finish:
 ```
 
 Diagnostics do not travel in the stream: they stay on stderr, exactly as in [print mode](print.md).
+The one exception is a **startup warning** — a warning print mode emits while it composes the run,
+before the first event. It is written to stderr like every other notice and, with `--json`, also to
+the stream as one `{"type":"warning","message":"…"}` line, so an adapter that keeps only stdout still
+records what a person would have read in the terminal.
+
+```json
+{"type":"warning","message":"semantic_search is enabled in 'tools.extra' but …"}
+```
+
+That line is a host notice, not a run event: it appears before `run_started` and carries no `runId`,
+`sessionId` or `source`, and it is not part of the event lexicon an extension subscribes to. A warning
+whose event is already in the stream — a retry, a reached limit — stays a stderr line only, and so
+does every informational or error notice.
+
+| `type` | Fields | Meaning |
+| --- | --- | --- |
+| `warning` | `message` | a startup warning, written before `run_started`; a host notice, not a run event |
 
 ## Know the event types
 
