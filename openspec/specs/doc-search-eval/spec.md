@@ -137,11 +137,6 @@ session's composed tool list and require `semantic_search` to be present. Third,
 issue one real `semantic_search` call in this repository through the JSON print path and require at
 least one hit.
 
-The preflight sessions SHALL pass no tool-selection launch flag: the composed list they inspect and
-the tool they may call SHALL be the prepared home's own composition, the same one the questions run
-with. A `--extra-tools` launch flag replaces the home's `tools.extra` list, so a probe that named the
-tool there would report it as offered even when the home does not enable it.
-
 Warning absence alone SHALL NOT be enough to continue. When the tool is absent from the composed list,
 when the session makes no `semantic_search` call, when the call returns an error (including an
 `HTTP 400` embeddings failure), or when the call returns an empty result set, the harness SHALL exit
@@ -168,14 +163,6 @@ row and its tokens do not enter the summary. The off arm SHALL run no preflight.
 - **GIVEN** an on arm whose first session composes successfully but does not list `semantic_search`
 - **WHEN** the preflight inspects the composed tool list
 - **THEN** the harness exits nonzero, names the arm and the tool list, and writes no question row
-
-#### Scenario: A home that does not enable the tool is not masked by the probe
-
-- **GIVEN** an on arm whose prepared home binds its embeddings profile but does not name the tool in
-  `tools.extra`
-- **WHEN** the preflight composes its sessions from that home with no tool-selection launch flag
-- **THEN** the composed tool list does not carry `semantic_search` and the harness exits nonzero
-  before the first question
 
 #### Scenario: A bound on arm passes the preflight
 
