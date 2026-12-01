@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using Microsoft.Extensions.AI;
 
@@ -82,6 +83,103 @@ public sealed class SemanticIndexTests
 
         Assert.Single(client.ChunkRequests);
         Assert.Equal("a.txt", Assert.Single(result.Hits).Path);
+    }
+
+    [Fact]
+    public async Task A_chunk_over_the_input_limit_is_split_and_searchable()
+    {
+        using var fixture = new Fixture();
+        const int limit = 40;
+        List<string> lines =
+        [
+            .. Enumerable
+                .Range(0, 40)
+                .Select(index =>
+                    $"line {index.ToString(CultureInfo.InvariantCulture)} {new string('x', 80)}"
+                ),
+        ];
+        lines[30] = "alpha beyond the first chunk";
+        File.WriteAllText(fixture.Workspace.File("big.txt"), string.Join('\n', lines));
+        var client = new BudgetEmbeddingsClient(Vocabulary, limit);
+        SemanticIndex index = fixture.Index(client, limit);
+
+        SemanticSearchResult result = await SearchAsync(index, client, "alpha");
+
+        Assert.Empty(result.Skipped);
+        Assert.Contains(result.Hits, hit => hit.Path == "big.txt" && hit.StartLine > 1);
+        Assert.NotEmpty(client.ChunkRequests);
+        Assert.All(client.ChunkRequests, inputs =>
+            Assert.All(inputs, text =>
+                Assert.True(
+                    SemanticIndex.EstimatedTokens(text) <= limit,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"chunk was {SemanticIndex.EstimatedTokens(text)} estimated tokens"
+                    )
+                )
+            )
+        );
+    }
+
+    [Fact]
+    public void A_single_line_over_the_input_limit_is_split()
+    {
+        using var fixture = new Fixture();
+        const int limit = 20;
+        string line = new string('a', 200) + "alpha" + new string('b', 200);
+        File.WriteAllText(fixture.Workspace.File("long.txt"), line);
+
+        (List<SemanticIndex.ChunkSource> sources, _) = fixture
+            .Index(new RecordingEmbeddingsClient(Vocabulary), limit)
+            .CollectSources(CancellationToken.None);
+
+        Assert.True(sources.Count > 1);
+        Assert.All(sources, source =>
+        {
+            Assert.Equal(1, source.StartLine);
+            Assert.Equal(1, source.EndLine);
+            Assert.True(
+                SemanticIndex.EstimatedTokens(source.Text) <= limit,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"chunk was {SemanticIndex.EstimatedTokens(source.Text)} estimated tokens"
+                )
+            );
+        });
+        Assert.Equal(line, string.Concat(sources.Select(source => source.Text)));
+    }
+
+    [Fact]
+    public async Task A_cache_built_with_one_limit_is_rebuilt_when_the_limit_changes()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("a.txt"), "alpha content\n");
+        var client = new RecordingEmbeddingsClient(Vocabulary);
+
+        await SearchAsync(fixture.Index(client, 4_096), client, "alpha");
+        client.ChunkRequests.Clear();
+        await SearchAsync(fixture.Index(client, 4_096), client, "alpha");
+        Assert.Empty(client.ChunkRequests);
+
+        await SearchAsync(fixture.Index(client, 8_192), client, "alpha");
+        Assert.Single(client.ChunkRequests);
+    }
+
+    [Fact]
+    public async Task A_chunk_that_still_fails_is_skipped_with_its_path_and_the_rest_searchable()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("poison.txt"), "alpha poison\n");
+        File.WriteAllText(fixture.Workspace.File("good.txt"), "alpha good\n");
+        var client = new PoisonEmbeddingsClient(Vocabulary);
+        SemanticIndex index = fixture.Index(client, 4_096);
+
+        SemanticSearchResult result = await SearchAsync(index, client, "alpha");
+
+        Assert.Contains(result.Hits, hit => hit.Path == "good.txt");
+        SemanticSkip skip = Assert.Single(result.Skipped);
+        Assert.Equal("poison.txt", skip.Path);
+        Assert.Contains("maximum input length", skip.Reason, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -538,8 +636,10 @@ public sealed class SemanticIndexTests
 
         internal string CacheFile => Path.Combine(Cache.Root, "index.json");
 
-        internal SemanticIndex Index(IEmbeddingsClient client) =>
-            new(Workspace.Root, CacheFile, client.ModelId);
+        internal SemanticIndex Index(
+            IEmbeddingsClient client,
+            int inputTokenLimit = SemanticIndex.DefaultInputTokenLimit
+        ) => new(Workspace.Root, CacheFile, client.ModelId, inputTokenLimit);
 
         public void Dispose()
         {
@@ -552,17 +652,17 @@ public sealed class SemanticIndexTests
     /// A deterministic fake: one keyword-count vector per input. It records the inputs of every
     /// non-query request, so a test can tell a re-embed from a cache hit.
     /// </summary>
-    private sealed class RecordingEmbeddingsClient : IEmbeddingsClient
+    private class RecordingEmbeddingsClient : IEmbeddingsClient
     {
         private readonly string[] _vocabulary;
 
         public RecordingEmbeddingsClient(string[] vocabulary) => _vocabulary = vocabulary;
 
-        public string ModelId => "fake/embed";
+        public virtual string ModelId => "fake/embed";
 
         public List<IReadOnlyList<string>> ChunkRequests { get; } = [];
 
-        public Task<EmbeddingsResponse> EmbedAsync(
+        public virtual Task<EmbeddingsResponse> EmbedAsync(
             IReadOnlyList<string> inputs,
             CancellationToken cancellationToken
         )
@@ -572,30 +672,69 @@ public sealed class SemanticIndexTests
                 ChunkRequests.Add(inputs);
             }
 
-            return Task.FromResult(
-                new EmbeddingsResponse(
-                    [
-                        .. inputs.Select(text =>
-                            _vocabulary
-                                .Select(word =>
-                                    (float)
-                                        text.Split(
-                                                [' ', '\n'],
-                                                StringSplitOptions.RemoveEmptyEntries
-                                            )
-                                            .Count(token =>
-                                                token.Contains(
-                                                    word,
-                                                    StringComparison.OrdinalIgnoreCase
-                                                )
-                                            )
-                                )
-                                .ToArray()
-                        ),
-                    ],
-                    Usage: null
+            return Task.FromResult(Vectors(inputs));
+        }
+
+        protected EmbeddingsResponse Vectors(IReadOnlyList<string> inputs) =>
+            new(
+                [
+                    .. inputs.Select(text =>
+                        _vocabulary
+                            .Select(word =>
+                                (float)
+                                    text.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                                        .Count(token =>
+                                            token.Contains(word, StringComparison.OrdinalIgnoreCase)
+                                        )
+                            )
+                            .ToArray()
+                    ),
+                ],
+                Usage: null
+            );
+    }
+
+    /// <summary>A fake that rejects any input over its own token budget.</summary>
+    private sealed class BudgetEmbeddingsClient(string[] vocabulary, int limit)
+        : RecordingEmbeddingsClient(vocabulary)
+    {
+        public override Task<EmbeddingsResponse> EmbedAsync(
+            IReadOnlyList<string> inputs,
+            CancellationToken cancellationToken
+        )
+        {
+            Assert.All(inputs, text =>
+                Assert.True(
+                    SemanticIndex.EstimatedTokens(text) <= limit,
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"sent {SemanticIndex.EstimatedTokens(text)} estimated tokens over a {limit.ToString(CultureInfo.InvariantCulture)}-token limit"
+                    )
                 )
             );
+            return base.EmbedAsync(inputs, cancellationToken);
+        }
+    }
+
+    /// <summary>A fake that answers 400 input-length for every input naming a poison chunk.</summary>
+    private sealed class PoisonEmbeddingsClient(string[] vocabulary)
+        : RecordingEmbeddingsClient(vocabulary)
+    {
+        public override Task<EmbeddingsResponse> EmbedAsync(
+            IReadOnlyList<string> inputs,
+            CancellationToken cancellationToken
+        )
+        {
+            if (inputs.Any(text => text.Contains("poison", StringComparison.Ordinal)))
+            {
+                throw new HttpRequestException(
+                    "Invalid 'input[0]': maximum input length is 8192 tokens.",
+                    null,
+                    HttpStatusCode.BadRequest
+                );
+            }
+
+            return base.EmbedAsync(inputs, cancellationToken);
         }
     }
 }

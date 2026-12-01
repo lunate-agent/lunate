@@ -121,6 +121,14 @@ charges its embedding calls to the run as usage `embeddings`, so `/cost` groups 
 usage. The workspace index is a cache under `~/.lunate/cache/semantic-index/`, never in the
 workspace and never in a session.
 
+The index caps every chunk at the resolved model's input token limit — the catalog's context window
+for that model, lowered by the profile's `contextWindow` when set — and splits a line chunk or a
+Markdown section that would exceed it before sending. The limit is recorded in the cache, so changing
+the model or its limit rebuilds the index. A provider 400 that names the input length is retried in
+halves; a chunk that still cannot be embedded is reported in the result as
+`skipped: <path>:<start>-<end>  <reason>` while the other chunks are searched. When the provider
+sends a response-body message, the tool reports that message instead of the status-only text.
+
 The `image` usage is the image-generation profile behind the `generate_image` tool. It must resolve
 to an `openai-chat` model that declares image output — a model whose known output modalities say
 otherwise is refused when the usage resolves, while an unknown capability set is accepted. With no
