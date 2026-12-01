@@ -19,9 +19,12 @@ outcome is skipped chunks SHALL return those skip lines, not an empty result.
 
 An embeddings failure SHALL state the provider's own reason: when the provider sent a message in
 its response body, that message SHALL be the reason the error or skip states, not the transport's
-status-only text, and the failure SHALL still name the model, the profile and the next step, never
-an unhandled exception. The skip lines and this message are what let the caller fall back to
-`grep` knowing what the search left out.
+status-only text. A search-level failure — one that rejects the search rather than a single chunk —
+SHALL still name the model, the profile and the next step, never an unhandled exception. A skip line
+is about its chunk, not the search: it SHALL name the chunk's path, its line range and the provider's
+reason, and it SHALL NOT be required to repeat the model, the profile or the next step. The skip
+lines and the search-level error are what let the caller fall back to `grep` knowing what the search
+left out.
 
 #### Scenario: A chunk that cannot be embedded is reported as a skip
 

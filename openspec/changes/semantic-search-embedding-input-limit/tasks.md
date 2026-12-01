@@ -14,7 +14,7 @@
 
 - [x] 3.1 `ProviderErrorDetails` classifies a 400 whose provider message names the input length and extracts the provider's message (`error.message`, `message`, `detail`, then the body) from a `ClientResultException`'s response.
 - [x] 3.2 `SemanticIndex.EnsureAsync` splits an input-length batch and retries each half; a single chunk that still fails becomes a `SemanticSkip` with its path, line range and reason, and the remaining chunks are indexed.
-- [x] 3.3 `SemanticSearchResult` carries the skips, and `SemanticSearchTool.Render` emits one `skipped: path:start-end reason` line per skip, including when no hit survives; the tool's failure text uses the provider's message.
+- [x] 3.3 `SemanticSearchResult` carries the skips, and `SemanticSearchTool.Render` emits one `skipped: path:start-end reason` line per skip, including when no hit survives; a search-level failure names the model, the profile and the next step, and the tool's failure text uses the provider's message.
 - [x] 3.4 `SemanticSearchToolTests` covers a chunk that still fails reported as a skip with its path, and the provider's message surfaced in the error instead of `HTTP 400 (: )`.
 
 ## 4. Documentation and verification

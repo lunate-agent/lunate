@@ -85,10 +85,15 @@ silently (the card requires naming it).
 
 `SemanticSearchResult` carries the skip list beside the hits. `SemanticSearchTool.Render` appends
 one `skipped: <path>:<start>-<end>  <reason>` line per skip, after the hits; an all-skip search still
-renders those lines. `ProviderErrorDetails` walks the inner-exception chain for
-`ClientResultException`, reads the raw response body and parses `error.message`, `message` or
-`detail`, falling back to the trimmed body. The tool's failure text uses that message, so the model
-reads `Invalid 'input[55]': maximum input length is 8192 tokens` instead of `HTTP 400 (: )`.
+renders those lines. A skip line names its chunk, not the search: the path, line range and provider
+reason are what the caller needs to fall back to `grep`, and repeating the model and profile on every
+skip would only crowd the bounded result. A search-level failure is different: it is reported as an
+error that names the model, the profile and the next step.
+
+`ProviderErrorDetails` walks the inner-exception chain for `ClientResultException`, reads the raw
+response body and parses `error.message`, `message` or `detail`, falling back to the trimmed body.
+The tool's failure text uses that message, so the model reads
+`Invalid 'input[55]': maximum input length is 8192 tokens` instead of `HTTP 400 (: )`.
 
 *Alternatives considered:* changing the chat loop's provider-error rendering (wider scope, not this
 card); logging the body only (the model never sees a log).
