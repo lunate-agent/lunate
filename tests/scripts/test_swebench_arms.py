@@ -378,7 +378,8 @@ if "--preflight" in args:
     if os.environ.get("FAKE_PREFLIGHT_FAIL"):
         print(
             "swebench: semantic_search preflight failed for alpha__one-1: "
-            "lunate: semantic_search is enabled but the embeddings profile is unavailable",
+            "lunate: semantic_search is enabled in 'tools.extra' but the embeddings profile "
+            "'embeddings' is unavailable",
             file=sys.stderr,
         )
         sys.exit(1)

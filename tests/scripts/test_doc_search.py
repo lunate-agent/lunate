@@ -76,15 +76,17 @@ if os.environ.get("FAKE_DOC_LOG"):
         log.write(json.dumps(dict(home=os.environ.get("LUNATE_HOME", ""), prompt=prompt,
                                   argv=sys.argv[1:])) + "\\n")
 
-warning = (
-    "lunate: semantic_search is enabled but the embeddings profile 'embeddings' is "
-    "unavailable, so the tool is not offered: Profile 'embeddings' has invalid 'apiFamily'"
+refusal = (
+    "lunate: semantic_search is enabled in 'tools.extra' but the embeddings profile "
+    "'embeddings' is unavailable (Profile 'embeddings' has invalid 'apiFamily'); fix the "
+    "profile or remove 'semantic_search' from 'tools.extra'."
 )
-if os.environ.get("FAKE_DOC_PREFLIGHT_WARNING") and probe:
-    print(warning, file=sys.stderr)
+if os.environ.get("FAKE_DOC_PREFLIGHT_REFUSAL") and probe:
+    print(refusal, file=sys.stderr)
 
 if probe and not tool_list_probe and not search_probe:
-    sys.exit(int(os.environ.get("FAKE_DOC_BINDING_EXIT", "0")))
+    default_exit = "2" if os.environ.get("FAKE_DOC_PREFLIGHT_REFUSAL") else "0"
+    sys.exit(int(os.environ.get("FAKE_DOC_BINDING_EXIT", default_exit)))
 if tool_list_probe:
     tools = os.environ.get("FAKE_DOC_TOOLS")
     if tools is None:
@@ -517,10 +519,14 @@ class DocSearchHarnessTests(unittest.TestCase):
         self.assertFalse((run_dir / "summary.json").exists())
         self.assertFalse((run_dir / "questions").exists())
 
-    def test_a_not_offered_on_arm_fails_before_the_first_question(self):
-        code, run_dir = self.execute(FAKE_DOC_PREFLIGHT_WARNING="1")
+    def test_a_refused_on_arm_fails_before_the_first_question(self):
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            code, run_dir = self.execute(FAKE_DOC_PREFLIGHT_REFUSAL="1")
 
         self.assertEqual(code, 1)
+        self.assertIn("did not bind the embeddings profile", stderr.getvalue())
+        self.assertIn("tools.extra", stderr.getvalue())
         calls = self.calls()
         self.assertTrue(calls)
         self.assertTrue(all("--json" not in call["argv"] for call in calls))

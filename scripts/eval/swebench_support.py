@@ -29,7 +29,7 @@ PROVIDER_ENV = (
     "AZURE_OPENAI_API_KEY",
 )
 HOME_FILES = ("settings.json", "providers.json", "models.json")
-SEMANTIC_SEARCH_WARNING = "semantic_search is enabled but"
+SEMANTIC_SEARCH_REFUSAL = "semantic_search is enabled in 'tools.extra' but"
 PUBLISH_COMMAND = (
     "dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true "
     "-p:PublishSingleFile=true -o artifacts/linux-x64"
@@ -48,10 +48,16 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def semantic_search_warning(text: str) -> str | None:
-    """The product's not-offered warning line, or None when the session composed the tool."""
+def semantic_search_refusal(text: str) -> str | None:
+    """The product's startup refusal for an un-bindable on arm, or None when it composed.
+
+    An enabled ``semantic_search`` whose ``usages.embeddings`` cannot bind refuses the startup
+    (#1080/#1082): print mode exits 2 with one line naming ``tools.extra`` and the profile's own
+    reason, and composes no session. The line's tail carries the provider's resolution error, so
+    only its stable prefix is matched.
+    """
     for line in text.splitlines():
-        if SEMANTIC_SEARCH_WARNING in line:
+        if SEMANTIC_SEARCH_REFUSAL in line:
             return line.strip()
     return None
 
@@ -68,9 +74,9 @@ def semantic_search_available_tools(text: str) -> list[str] | None:
 
 def semantic_search_tool_list_failure(text: str) -> str | None:
     """Why the first session's composed tool list cannot serve the on arm, or None."""
-    warning = semantic_search_warning(text)
-    if warning:
-        return warning
+    refusal = semantic_search_refusal(text)
+    if refusal:
+        return refusal
     tools = semantic_search_available_tools(text)
     if tools is None:
         return "the preflight session did not report its composed tool list"

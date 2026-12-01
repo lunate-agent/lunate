@@ -94,7 +94,7 @@ the selected official records, so the evaluation sees exactly the instances that
 | `--max-cost <usd>` | Pass `--max-cost` to Lunate inside the container so one instance cannot spend past this amount. |
 | `--max-time <seconds>` | Pass `--max-time` to Lunate inside the container so one instance cannot run past this wall clock. |
 | `--lunate-home <dir>` | Copy `<dir>/settings.json` and `<dir>/providers.json`, plus an optional `<dir>/models.json` user catalog, into the run's `LUNATE_HOME`, so an arm can enable optional tools and bind usages. Credentials stay environment-only. |
-| `--preflight` | Run the three semantic-search probes in the one `--instance` image with the prepared home: the binding warning probe, the composed tool-list probe, and one real search. Write each log and exit nonzero on the first failure, including the search's own error or empty result. The sample prompt, patch and prediction are not produced. |
+| `--preflight` | Run the three semantic-search probes in the one `--instance` image with the prepared home: the binding refusal probe, the composed tool-list probe, and one real search. Write each log and exit nonzero on the first failure, including the search's own error or empty result. The sample prompt, patch and prediction are not produced. |
 | `--max-workers <n>` | Official-evaluation workers (default `1`). |
 | `--eval-python <path>` | Interpreter that can import the official `swebench` package (default: this Python). |
 | `--docker <path>` | Docker client (default `docker`). |
@@ -174,19 +174,20 @@ committed run.
 
 Before the first sample instance of an `on` arm, the orchestrator asks the adapter for a
 `--preflight`: three probes in the first instance image with that home. The binding probe uses plain
-print and a short wall-clock limit, because tool composition happens before the run loop and only
-the plain path exposes the product's `semantic_search is enabled but` warning. The tool-list probe
-composes the same session and asks the product to print its available tool names; `semantic_search`
-must be in that list. The search probe runs through the JSON path with a bounded prompt that asks for
-one real `semantic_search` call in `/testbed`; it must return at least one hit. Neither probe passes a
+print and a short wall-clock limit: a home whose `usages.embeddings` cannot bind makes the product
+refuse the startup (`semantic_search is enabled in 'tools.extra' but ...`, exit 2) instead of running
+without the tool, and the probe reports that line. The tool-list probe composes the same session and
+asks the product to print its available tool names; `semantic_search` must be in that list. The
+search probe runs through the JSON path with a bounded prompt that asks for one real
+`semantic_search` call in `/testbed`; it must return at least one hit. Neither probe passes a
 tool-selection flag — no `--tools` list and no `--extra-tools` — because that launch flag replaces the
 home's `tools.extra` list: the list they read and the tool they may call are the prepared home's own,
 the same composition the sample runs with, so a home that binds embeddings but does not enable the
-tool fails the preflight instead of being masked. A missing tool, a call
-that never happens, the tool's own error (including an embeddings `HTTP 400`) or an empty result
-stops the orchestrator before any instance row, naming the arm and the failure. A warning-free
-binding probe that ended by its limit still advances to the tool-list and search probes; the probes
-are not instance rows.
+tool fails the preflight instead of being masked. The refusal line, or a nonzero exit that composed no
+session, a missing tool, a call that never happens, the tool's own error (including an embeddings
+`HTTP 400`) or an empty result stops the orchestrator before any instance row, naming the arm and the
+failure. A binding probe that composed its tool set and then ended by its limit still advances to the
+tool-list and search probes; the probes are not instance rows.
 
 `--arm all` runs the two Lunate arms and then the baseline arm on the one pinned sample:
 

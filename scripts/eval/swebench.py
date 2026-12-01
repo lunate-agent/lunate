@@ -51,8 +51,8 @@ from swebench_support import (
     load_dataset,
     select_instances,
     semantic_search_probe_failure,
+    semantic_search_refusal,
     semantic_search_tool_list_failure,
-    semantic_search_warning,
     utc_now,
 )
 
@@ -161,8 +161,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         "--preflight",
         action="store_true",
         help=(
-            "run a semantic-search preflight session in the one --instance image, write its log "
-            "and exit by the not-offered warning instead of running the sample"
+            "run the three semantic-search probes in the one --instance image with the prepared "
+            "home, write each log and exit nonzero on the first failure instead of running the "
+            "sample"
         ),
     )
     parser.add_argument("--keep", action="store_true", help="keep the instance container for debugging")
@@ -180,16 +181,17 @@ def read_probe_text(preflight_dir: Path, name: str) -> str:
 def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
     """Why the three probes did not prove the tool, or None when all three passed.
 
-    The binding probe must be warning-free; the tool-list probe must name ``semantic_search``;
-    the search probe must produce one call that returns a hit. The search's own error or empty
-    result is passed through so an HTTP 400 or #1081's chunk failure is visible before spend.
+    The binding probe must not be refused by the startup; the tool-list probe must name
+    ``semantic_search``; the search probe must produce one call that returns a hit. The search's
+    own error or empty result is passed through so an HTTP 400 or #1081's chunk failure is visible
+    before spend.
     """
     probes = result.get("probes") or {}
     binding = probes.get("binding") or {}
     binding_log = read_probe_text(preflight_dir, str(binding.get("logPath", "")))
-    warning = semantic_search_warning(binding_log)
-    if warning:
-        return warning
+    refusal = semantic_search_refusal(binding_log)
+    if refusal:
+        return refusal
     if binding.get("exitCode") not in (0, 3, 4):
         return (
             f"the binding probe exited {binding.get('exitCode')} without composing the tool set"
@@ -201,9 +203,9 @@ def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
         return failure
     search = probes.get("search") or {}
     search_log = read_probe_text(preflight_dir, str(search.get("logPath", "")))
-    warning = semantic_search_warning(search_log)
-    if warning:
-        return warning
+    refusal = semantic_search_refusal(search_log)
+    if refusal:
+        return refusal
     search_output = read_probe_text(preflight_dir, str(search.get("outputPath", "")))
     failure = semantic_search_probe_failure(search_output)
     if failure:

@@ -48,19 +48,20 @@ an on arm without an embeddings model, an off arm with one, or no positive cap, 
 start when a credential variable its arms name is not set.
 
 Before any question runs, each on arm gets three probes with its prepared home. The binding probe
-uses a short wall-clock limit and plain print, because the JSON projection drops the product's "not
-offered" warning (#1080). If the warning appears, the harness exits nonzero naming the arm and the
-reason and writes no question artifacts. The tool-list probe composes the same session and reads the
-product's available tool names before any model call; `semantic_search` must be in that list. The
-search probe runs through the JSON path and must make one real `semantic_search` call in this
-repository that returns at least one hit. Neither probe passes a tool-selection flag: no `--tools`
-list and no `--extra-tools`, because the launch flag replaces the home's `tools.extra` list, so both
-see the prepared home's own composition — the one the questions run with. A home that binds
-embeddings but does not enable the tool therefore fails the preflight. A missing tool, a call that
-never happens, the tool's own
-error or an empty result stops the harness before the first question with that message. A
-warning-free binding probe that ended by its limit still advances to the other two probes, and the
-off arm runs no probe. The preflight is not a question row.
+uses a short wall-clock limit and plain print: a home whose `usages.embeddings` cannot bind makes the
+product refuse the startup (`semantic_search is enabled in 'tools.extra' but ...`, exit 2) rather
+than run without the tool, and the probe reports that line. The refusal line, or a nonzero exit that
+composed no session, stops the harness before the first question, naming the arm and the reason and
+writing no question artifacts. The tool-list probe composes the same session and reads the product's
+available tool names before any model call; `semantic_search` must be in that list. The search probe
+runs through the JSON path and must make one real `semantic_search` call in this repository that
+returns at least one hit. Neither probe passes a tool-selection flag: no `--tools` list and no
+`--extra-tools`, because the launch flag replaces the home's `tools.extra` list, so both see the
+prepared home's own composition — the one the questions run with. A home that binds embeddings but
+does not enable the tool therefore fails the preflight. A missing tool, a call that never happens,
+the tool's own error or an empty result stops the harness before the first question with that
+message. A binding probe that composed its tool set and then ended by its limit still advances to the
+other two probes, and the off arm runs no probe. The preflight is not a question row.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release

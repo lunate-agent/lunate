@@ -41,8 +41,8 @@ from swebench_run_support import (  # noqa: E402
 )
 from swebench_support import (  # noqa: E402
     semantic_search_probe_failure,
+    semantic_search_refusal,
     semantic_search_tool_list_failure,
-    semantic_search_warning,
 )
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -314,10 +314,12 @@ def preflight_arm(
 ) -> None:
     """Prove the binding, the composed tool list and one real search before any question.
 
-    The binding probe uses the plain print path because the JSON projection drops the product's
-    not-offered warning (#1080). The tool-list probe composes the same session and makes the
-    product print the composed names before any model call. The search probe uses the JSON path so
-    the harness can see the tool's result and pass its own error or empty result to the operator.
+    The binding probe uses the plain print path: a short session composes the home's tool set and
+    the startup's refusal of an un-bindable on arm, exit 2 and the ``tools.extra`` line, reads the
+    same on stderr as it does in the JSON path. The tool-list probe composes the same session and
+    makes the product print the composed names before any model call. The search probe uses the
+    JSON path so the harness can see the tool's result and pass its own error or empty result to
+    the operator.
     Neither the tool-list nor the search probe passes a tool-selection flag: the composed set is
     the prepared home's, the same one the questions run with, because ``--extra-tools`` would add
     ``semantic_search`` itself (#1083 review).
@@ -329,11 +331,11 @@ def preflight_arm(
     )
     write_text_lf(preflight_dir / "binding.out", stdout)
     write_text_lf(preflight_dir / "binding.log", stderr_text)
-    warning = semantic_search_warning(stderr_text)
-    if warning:
+    refusal = semantic_search_refusal(stderr_text)
+    if refusal:
         raise PreflightError(
-            f"arm '{arm_id(model)}' ran with semantic_search on, but the tool was not offered: "
-            f"{warning}"
+            f"arm '{arm_id(model)}' ran with semantic_search on, but its home did not bind the "
+            f"embeddings profile: {refusal}"
         )
     if exit_code not in (0, 3, 4):
         detail = (stderr_text or "").strip().splitlines()
@@ -359,11 +361,11 @@ def preflight_arm(
     )
     write_text_lf(preflight_dir / "search.jsonl", stdout)
     write_text_lf(preflight_dir / "search.log", stderr_text)
-    warning = semantic_search_warning(stderr_text)
-    if warning:
+    refusal = semantic_search_refusal(stderr_text)
+    if refusal:
         raise PreflightError(
-            f"arm '{arm_id(model)}' ran with semantic_search on, but the tool was not offered: "
-            f"{warning}"
+            f"arm '{arm_id(model)}' ran with semantic_search on, but its home did not bind the "
+            f"embeddings profile: {refusal}"
         )
     failure = semantic_search_probe_failure(stdout)
     if failure:

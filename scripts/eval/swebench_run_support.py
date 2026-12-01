@@ -10,7 +10,6 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
-from swebench_support import SEMANTIC_SEARCH_WARNING, semantic_search_warning
 
 SINGLE_MODEL_TIERS = ("budget", "frontier")
 DECISION_TIER = "decision"

@@ -87,7 +87,7 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         self.assertFalse(self.output.exists())
         self.assertFalse(self.docker_args.exists())
 
-    def test_a_preflight_that_reports_not_offered_fails_before_the_sample(self) -> None:
+    def test_a_preflight_the_startup_refuses_fails_before_the_sample(self) -> None:
         home = self.tmp / "home-on"
         home.mkdir()
         (home / "settings.json").write_text(
@@ -118,15 +118,17 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
             ),
             environment=self.adapter_environment(
                 FAKE_PREFLIGHT_LOG=(
-                    "lunate: semantic_search is enabled but the embeddings profile 'embeddings' "
-                    "is unavailable, so the tool is not offered: missing baseUrls.openai-chat\n"
+                    "lunate: semantic_search is enabled in 'tools.extra' but the embeddings "
+                    "profile 'embeddings' is unavailable (provider 'bench-openrouter' declares "
+                    "no URL for family 'openai-chat'); fix the profile or remove "
+                    "'semantic_search' from 'tools.extra'.\n"
                 )
             ),
         )
 
         self.assertEqual(1, result.returncode)
         self.assertIn("semantic_search preflight failed", result.stderr)
-        self.assertIn("tool is not offered", result.stderr)
+        self.assertIn("tools.extra", result.stderr)
         self.assertFalse((self.run_root("run-preflight") / "predictions.jsonl").exists())
 
     def test_a_clean_or_limit_stopped_preflight_passes(self) -> None:
