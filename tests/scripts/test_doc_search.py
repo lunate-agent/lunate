@@ -112,6 +112,7 @@ if search_probe:
         if dropped:
             marker.write_text("1", encoding="utf-8")
     if dropped:
+        print("lunate: the search attempt failed on the transport", file=sys.stderr)
         output = (
             "semantic_search could not embed 'semantic search preflight' with the embeddings "
             "profile 'embeddings' (model 'openai/text-embedding-3-small'): An error occurred "
@@ -585,6 +586,10 @@ class DocSearchHarnessTests(unittest.TestCase):
             self.assertEqual(slept.args, (doc_search.SEARCH_PREFLIGHT_BACKOFF_SECONDS,))
         self.assertEqual(len(self.search_probes()), 4)
         self.assertIn("retry", stderr.getvalue())
+        # One line per retried arm, and the arm continues onto its questions rather than stopping.
+        self.assertEqual(stderr.getvalue().count("after a transport retry"), 2)
+        self.assertEqual(self.summary(run_dir)["total"], 2)
+        self.assertTrue((run_dir / "questions" / "tool-on").is_dir())
         for arm in ("tool-on", "tool-on-hint"):
             attempts = self.attempts(run_dir, arm)
             self.assertEqual([entry["outcome"] for entry in attempts], ["failed", "passed"])
@@ -600,6 +605,19 @@ class DocSearchHarnessTests(unittest.TestCase):
             self.assertTrue((preflight / "search-attempt-2.jsonl").is_file())
             self.assertIn('"isError": true', (preflight / "search-attempt-1.jsonl").read_text())
             self.assertIn("README.md:1-3", (preflight / "search.jsonl").read_text())
+            # Each attempt keeps its own log, and the pair beside the attempts is the decisive one.
+            self.assertIn(
+                "failed on the transport",
+                (preflight / "search-attempt-1.log").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                (preflight / "search.jsonl").read_text(encoding="utf-8"),
+                (preflight / "search-attempt-2.jsonl").read_text(encoding="utf-8"),
+            )
+            self.assertEqual(
+                (preflight / "search.log").read_text(encoding="utf-8"),
+                (preflight / "search-attempt-2.log").read_text(encoding="utf-8"),
+            )
 
     def test_a_transport_failure_on_both_attempts_stops_with_both_attempts(self):
         stderr = io.StringIO()
@@ -612,6 +630,7 @@ class DocSearchHarnessTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(sleep.call_count, 1)
         text = stderr.getvalue()
+        self.assertIn("arm 'tool-on'", text)
         self.assertIn("attempt 1 of 2", text)
         self.assertIn("attempt 2 of 2", text)
         self.assertIn("An error occurred while sending the request", text)
