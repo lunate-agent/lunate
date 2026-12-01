@@ -318,6 +318,9 @@ def preflight_arm(
     not-offered warning (#1080). The tool-list probe composes the same session and makes the
     product print the composed names before any model call. The search probe uses the JSON path so
     the harness can see the tool's result and pass its own error or empty result to the operator.
+    Neither the tool-list nor the search probe passes a tool-selection flag: the composed set is
+    the prepared home's, the same one the questions run with, because ``--extra-tools`` would add
+    ``semantic_search`` itself (#1083 review).
     """
     preflight_dir.mkdir(parents=True, exist_ok=True)
 

@@ -278,10 +278,13 @@ def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[st
 
 
 def semantic_search_tool_list_command(lunate: list[str], model: dict) -> list[str]:
-    """Compose the session and make the product list its tool names before any model call.
+    """Compose the session from the prepared home and list its tool names before any model call.
 
     ``--tools`` with a deliberately unknown name makes the product refuse the filter and print the
     composed names. ``semantic_search`` in that list is what the model would have been offered.
+    The probe passes no ``--extra-tools``: that launch flag replaces the home's ``tools.extra``
+    list, so naming the tool here would report it as offered even when the home does not
+    configure it (#1083 review).
     """
     return [
         *lunate,
@@ -294,14 +297,17 @@ def semantic_search_tool_list_command(lunate: list[str], model: dict) -> list[st
         PREFLIGHT_MAX_TIME,
         "--tools",
         TOOL_LIST_PROBE,
-        "--extra-tools",
-        "semantic_search",
         PREFLIGHT_PROMPT,
     ]
 
 
 def semantic_search_probe_command(lunate: list[str], model: dict) -> list[str]:
-    """The JSON probe that must make one real semantic_search call with the prepared home."""
+    """The JSON probe that must make one real semantic_search call with the prepared home.
+
+    The probe passes no tool-selection flag, exactly like the sample session it stands in for, so
+    the tool it may call is the one the prepared home composes. ``--extra-tools`` would add the
+    tool itself and hide a home that does not enable it (#1083 review).
+    """
     return [
         *lunate,
         "--model",
@@ -314,10 +320,6 @@ def semantic_search_probe_command(lunate: list[str], model: dict) -> list[str]:
         SEARCH_PREFLIGHT_MAX_TIME,
         "--max-steps",
         SEARCH_PREFLIGHT_MAX_STEPS,
-        "--tools",
-        "read",
-        "--extra-tools",
-        "semantic_search",
         SEARCH_PREFLIGHT_PROMPT,
     ]
 

@@ -174,6 +174,32 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
             ).is_file()
         )
 
+    def test_the_preflight_composes_the_home_tool_set_without_forcing_the_tool(self) -> None:
+        home = self.on_home()
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-preflight-home",
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            )
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        script = (
+            self.run_root("run-preflight-home") / "preflight" / "alpha__one-1" / "preflight.sh"
+        ).read_text(encoding="utf-8")
+        # --extra-tools would replace the home's tools.extra list and add the tool itself.
+        self.assertNotIn("--extra-tools", script)
+        self.assertNotIn("--tools read", script)
+        self.assertIn("--tools __semantic_search_preflight_probe__", script)
+
     def test_a_tool_list_without_semantic_search_fails_before_the_sample(self) -> None:
         home = self.on_home()
 

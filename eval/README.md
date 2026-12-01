@@ -178,7 +178,11 @@ print and a short wall-clock limit, because tool composition happens before the 
 the plain path exposes the product's `semantic_search is enabled but` warning. The tool-list probe
 composes the same session and asks the product to print its available tool names; `semantic_search`
 must be in that list. The search probe runs through the JSON path with a bounded prompt that asks for
-one real `semantic_search` call in `/testbed`; it must return at least one hit. A missing tool, a call
+one real `semantic_search` call in `/testbed`; it must return at least one hit. Neither probe passes a
+tool-selection flag — no `--tools` list and no `--extra-tools` — because that launch flag replaces the
+home's `tools.extra` list: the list they read and the tool they may call are the prepared home's own,
+the same composition the sample runs with, so a home that binds embeddings but does not enable the
+tool fails the preflight instead of being masked. A missing tool, a call
 that never happens, the tool's own error (including an embeddings `HTTP 400`) or an empty result
 stops the orchestrator before any instance row, naming the arm and the failure. A warning-free
 binding probe that ended by its limit still advances to the tool-list and search probes; the probes

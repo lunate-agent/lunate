@@ -53,7 +53,11 @@ offered" warning (#1080). If the warning appears, the harness exits nonzero nami
 reason and writes no question artifacts. The tool-list probe composes the same session and reads the
 product's available tool names before any model call; `semantic_search` must be in that list. The
 search probe runs through the JSON path and must make one real `semantic_search` call in this
-repository that returns at least one hit. A missing tool, a call that never happens, the tool's own
+repository that returns at least one hit. Neither probe passes a tool-selection flag: no `--tools`
+list and no `--extra-tools`, because the launch flag replaces the home's `tools.extra` list, so both
+see the prepared home's own composition — the one the questions run with. A home that binds
+embeddings but does not enable the tool therefore fails the preflight. A missing tool, a call that
+never happens, the tool's own
 error or an empty result stops the harness before the first question with that message. A
 warning-free binding probe that ended by its limit still advances to the other two probes, and the
 off arm runs no probe. The preflight is not a question row.

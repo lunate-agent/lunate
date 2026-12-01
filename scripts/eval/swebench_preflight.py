@@ -2,8 +2,11 @@
 
 The preflight composes three sessions with the prepared home in the instance's official image:
 a plain-print binding probe, a plain-print tool-list probe, and one real search through the JSON
-path. The sample prompt is never run and no patch or prediction is made. Each probe keeps its own
-output, log and exit code under the preflight directory.
+path. None of the three passes a tool-selection flag, so the tool set is exactly the prepared
+home's composition — the same one the sample runs with; ``--extra-tools`` would add
+``semantic_search`` itself and hide a home that does not enable it (#1083 review). The sample
+prompt is never run and no patch or prediction is made. Each probe keeps its own output, log and
+exit code under the preflight directory.
 """
 
 from __future__ import annotations
@@ -62,8 +65,6 @@ CONTAINER_SCRIPT = (
                     PREFLIGHT_MAX_TIME,
                     "--tools",
                     TOOL_LIST_PROBE,
-                    "--extra-tools",
-                    "semantic_search",
                 ],
                 PREFLIGHT_PROMPT,
             ),
@@ -75,10 +76,6 @@ CONTAINER_SCRIPT = (
                     SEARCH_PREFLIGHT_MAX_TIME,
                     "--max-steps",
                     SEARCH_PREFLIGHT_MAX_STEPS,
-                    "--tools",
-                    "read",
-                    "--extra-tools",
-                    "semantic_search",
                 ],
                 SEARCH_PREFLIGHT_PROMPT,
             ),

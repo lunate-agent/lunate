@@ -43,6 +43,34 @@ prompt = sys.argv[-1]
 probe = "--no-session" in sys.argv
 tool_list_probe = probe and "__semantic_search_preflight_probe__" in sys.argv
 search_probe = probe and "--json" in sys.argv
+
+
+def flag_value(argv, flag):
+    for index, value in enumerate(argv):
+        if value == flag and index + 1 < len(argv):
+            return argv[index + 1]
+        if value.startswith(flag + "="):
+            return value.split("=", 1)[1]
+    return None
+
+
+def composed_tools(argv):
+    # The product's launch flag replaces the home's tools.extra list wholesale, so a probe that
+    # passes --extra-tools adds the tool itself instead of reading the prepared home.
+    override = flag_value(argv, "--extra-tools")
+    if override is not None:
+        return [name.strip() for name in override.split(",") if name.strip()]
+    home = os.environ.get("LUNATE_HOME")
+    if not home:
+        return []
+    settings = Path(home) / "settings.json"
+    if not settings.is_file():
+        return []
+    document = json.loads(settings.read_text(encoding="utf-8"))
+    tools = document.get("tools") or {{}}
+    return tools.get("extra") or []
+
+
 if os.environ.get("FAKE_DOC_LOG"):
     with (Path(os.environ["FAKE_DOC_LOG"]) / "calls.jsonl").open("a", encoding="utf-8") as log:
         log.write(json.dumps(dict(home=os.environ.get("LUNATE_HOME", ""), prompt=prompt,
@@ -58,7 +86,9 @@ if os.environ.get("FAKE_DOC_PREFLIGHT_WARNING") and probe:
 if probe and not tool_list_probe and not search_probe:
     sys.exit(int(os.environ.get("FAKE_DOC_BINDING_EXIT", "0")))
 if tool_list_probe:
-    tools = os.environ.get("FAKE_DOC_TOOLS", "read, write, semantic_search")
+    tools = os.environ.get("FAKE_DOC_TOOLS")
+    if tools is None:
+        tools = ", ".join(["read", "write", *composed_tools(sys.argv[1:])])
     print(
         "lunate: --tools names unknown tools: '__semantic_search_preflight_probe__'; "
         f"available: {{tools}}",
@@ -451,6 +481,41 @@ class DocSearchHarnessTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertTrue(summary["capReached"])
         self.assertEqual(summary["totalSpendUsd"], 0.01)
+
+    def test_the_preflights_compose_the_home_tool_set_without_forcing_the_tool(self):
+        code, _ = self.execute()
+
+        self.assertEqual(code, 0)
+        preflights = [call for call in self.calls() if "--no-session" in call["argv"]]
+        self.assertEqual(len(preflights), 6)
+        for call in preflights:
+            argv = call["argv"]
+            self.assertNotIn("--extra-tools", argv)
+            self.assertNotIn("--no-tools", argv)
+            filters = [argv[index + 1] for index, value in enumerate(argv) if value == "--tools"]
+            # Only the tool-list probe narrows the registry, and only to an unknown name so the
+            # product prints the list it composed from the home; the search probe selects nothing.
+            self.assertLessEqual(len(filters), 1, argv)
+            for name in filters:
+                self.assertEqual("__semantic_search_preflight_probe__", name)
+
+    def test_a_home_that_does_not_declare_the_tool_fails_before_the_first_question(self):
+        def home_without_the_tool(model, presets=None):
+            files = semantic_search_home_files(model, presets)
+            files["settings.json"]["tools"] = {"extra": []}
+            return files
+
+        stderr = io.StringIO()
+        with (
+            patch.object(doc_search, "semantic_search_home_files", home_without_the_tool),
+            contextlib.redirect_stderr(stderr),
+        ):
+            code, run_dir = self.execute()
+
+        self.assertEqual(code, 1)
+        self.assertIn("not in the first session's tool list", stderr.getvalue())
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
 
     def test_a_not_offered_on_arm_fails_before_the_first_question(self):
         code, run_dir = self.execute(FAKE_DOC_PREFLIGHT_WARNING="1")
