@@ -186,9 +186,9 @@ def home_credentials(source: Path) -> list[str]:
     """Every ``env:NAME`` credential reference the prepared home names, sorted, deduplicated.
 
     A home that binds ``usages.embeddings`` names its own provider's credential, and that provider
-    is not the chat model's. Forwarding only the chat model's variable left the optional tool the
-    arm exists to test unresolvable inside the container, and silently: the tool is not offered, so
-    the "tool on" arm is a second copy of the "tool off" arm (#1035).
+    is not the chat model's. Forwarding only the chat model's variable leaves the profile the arm
+    exists to test unresolvable inside the container — before the startup refused an un-bindable
+    tool, that made the "tool on" arm a second copy of the "tool off" arm (#1035).
     """
     names: set[str] = set()
     for name in HOME_FILES:

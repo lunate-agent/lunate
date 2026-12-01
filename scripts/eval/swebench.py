@@ -222,7 +222,7 @@ def execute(args: argparse.Namespace) -> int:
     args.run_id = run_id
     home = Path(args.lunate_home) if args.lunate_home else None
     # the home's own credential references come too: its provider is not the chat model's, and a
-    # missing one does not fail the tool, it silently removes it from the arm (#1035)
+    # missing one leaves usages.embeddings un-bindable, so the on arm's startup refuses (#1035)
     forwarded = forwarded_environment([*args.env, *(home_credentials(home) if home else [])])
     args.lunate_bin = check_binary(args.lunate_bin)
     check_docker(args)

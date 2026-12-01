@@ -262,7 +262,12 @@ def preset_entry_fields(preset: dict) -> dict:
 
 
 def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[str]:
-    """The plain-print binding probe: no ``--json``, so the product's warning is not dropped."""
+    """The plain-print binding probe: a short session that composes the home's tool set.
+
+    A home whose ``usages.embeddings`` cannot bind makes the product refuse the startup — one line
+    naming ``tools.extra``, exit 2, no session — and that refusal reads the same on stderr in either
+    print path.
+    """
     return [
         *lunate,
         "--model",
