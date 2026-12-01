@@ -1,5 +1,56 @@
 ## MODIFIED Requirements
 
+### Requirement: One documented entry point
+
+The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` whose behaviour is driven by documented CLI flags, including a one-instance dry run, the instance id, the model id, the Lunate binary, the output directory, the evaluation mode, the per-run timeout, an optional Lunate home directory so an arm can run with a prepared settings and provider pair, and a semantic-search preflight mode. `--help` SHALL list every flag and state the prerequisites. A run SHALL be reproducible from that command plus an official dataset instance; no environment-specific shell script is required.
+
+#### Scenario: Help lists the dry-run and evaluation flags
+
+- **GIVEN** a checkout with no run directory
+- **WHEN** the adapter is invoked with `--help`
+- **THEN** it exits 0 and the output names `--dry-run`, `--instance`, `--model`, `--lunate-bin`, `--output-dir`, `--dataset-file`, `--evaluate`, `--lunate-home` and `--preflight`
+
+#### Scenario: A dry run is one instance
+
+- **GIVEN** a local dataset file containing two instances
+- **WHEN** the adapter runs with `--dry-run --instance <one-id> --model <id> --lunate-bin <linux-x64 binary>`
+- **THEN** exactly that instance is executed and the run reports one result
+
+#### Scenario: A missing required flag is a usage error
+
+- **GIVEN** no `--instance` and no `--dry-run`
+- **WHEN** the adapter starts
+- **THEN** it exits 2 with a message that names the missing selection flag and writes no run directory
+
+#### Scenario: A home directory supplies only settings and providers
+
+- **GIVEN** a directory containing `settings.json` and `providers.json`
+- **WHEN** the adapter runs with `--lunate-home <dir>`
+- **THEN** exactly those two files are copied into the run directory's `lunate-home` and the in-image
+  run reads them, and no other file from the directory is copied
+
+#### Scenario: A home directory may also supply a model catalog
+
+- **GIVEN** a directory containing `settings.json`, `providers.json` and `models.json`
+- **WHEN** the adapter runs with `--lunate-home <dir>`
+- **THEN** exactly those three files are copied into the run directory's `lunate-home` and the in-image
+  run reads them, and no other file from the directory is copied
+
+#### Scenario: A home without settings is refused
+
+- **GIVEN** a directory with no `settings.json`
+- **WHEN** the adapter runs with `--lunate-home <dir>`
+- **THEN** it refuses with a usage error naming the missing file and starts no container
+
+#### Scenario: A preflight runs one instance's image without the sample prompt
+
+- **GIVEN** one selected instance and a prepared home
+- **WHEN** the adapter runs with `--preflight --instance <id> --lunate-home <dir>`
+- **THEN** it starts one container for that instance, runs the binding, tool-list and real-search
+  probes with the home, writes each probe's log and exit code, exits nonzero with the failing
+  probe's own reason when any probe fails — including the product's startup refusal — and exits 0
+  only when all three pass, without invoking the sample prompt or the official evaluation
+
 ### Requirement: Semantic-search preflight before sample spend
 
 Before the orchestrator starts the sample for an arm whose `semanticSearch` is `on`, it SHALL run the

@@ -17,7 +17,9 @@ were archived under describe a product message that no longer exists.
   the other failed probes: exit nonzero, name the arm and the product's own line, start no question
   or instance.
 - The two harness specs say what the check observes now: a startup that neither refuses nor leaves
-  the tool out of the composed list, not the absence of a warning the product no longer prints.
+  the tool out of the composed list, not the absence of a warning the product no longer prints. The
+  adapter's `--preflight` scenario describes the three probes and the startup refusal, not an exit
+  "by the warning result".
 - No product behaviour changes; the harness follows `#1082`'s refusal.
 
 ## Capabilities

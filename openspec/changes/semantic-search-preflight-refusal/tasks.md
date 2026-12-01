@@ -13,5 +13,8 @@
 ## 3. Documentation and archive
 
 - [x] 3.1 Update `docs/dev/eval/doc-search.md` and `eval/README.md` for the refusal-based binding check.
-- [x] 3.2 Update `changes/1083.md`.
-- [x] 3.3 Run `openspec validate --all --strict`, then archive as the last commit.
+- [x] 3.2 Update the adapter's `--preflight` scenario in the benchmark-harness delta so it describes
+  the three probes and the startup refusal instead of the removed warning result.
+- [x] 3.3 Update `changes/1083.md`.
+- [x] 3.4 Run `openspec validate --all --strict`, then archive as the last commit.
+
