@@ -130,27 +130,24 @@ resolution.
 
 Before the first question of an on arm, the harness SHALL run three preflight checks with that arm's
 prepared home and SHALL start no question unless all three pass. First, a plain-print session SHALL
-prove that the home binds its embeddings profile, recognised by the absence of the product's startup
-refusal: an enabled `semantic_search` whose `usages.embeddings` cannot bind fails the startup with
-`semantic_search is enabled in 'tools.extra' but ...` and a nonzero exit, so either that line or that
-exit fails this check with the line as the reason. A session that ends by its own run limit still
-passes this check because the tool set was composed before the limit. Second, the harness SHALL
-inspect the first session's composed tool list and require `semantic_search` to be present. Third, the
-harness SHALL issue one real `semantic_search` call in this repository through the JSON print path and
-require at least one hit.
+prove that the home binds its embeddings profile, recognised by the absence of the product's
+`semantic_search is enabled but` warning; a session that ends by its own run limit still passes this
+check because the tool set was composed before the limit. Second, the harness SHALL inspect the first
+session's composed tool list and require `semantic_search` to be present. Third, the harness SHALL
+issue one real `semantic_search` call in this repository through the JSON print path and require at
+least one hit.
 
 The preflight sessions SHALL pass no tool-selection launch flag: the composed list they inspect and
 the tool they may call SHALL be the prepared home's own composition, the same one the questions run
 with. A `--extra-tools` launch flag replaces the home's `tools.extra` list, so a probe that named the
 tool there would report it as offered even when the home does not enable it.
 
-A startup that neither refuses nor leaves the tool out of the composed list SHALL NOT be enough to
-continue. When the tool is absent from the composed list, when the session makes no `semantic_search`
-call, when the call returns an error (including an `HTTP 400` embeddings failure), or when the call
-returns an empty result set, the harness SHALL exit nonzero, name the arm and the failure reason, and
-start no question. An error or empty result SHALL be reported with the call's own output, not a
-generic preflight message. The preflight is not a question row and its tokens do not enter the
-summary. The off arm SHALL run no preflight.
+Warning absence alone SHALL NOT be enough to continue. When the tool is absent from the composed list,
+when the session makes no `semantic_search` call, when the call returns an error (including an
+`HTTP 400` embeddings failure), or when the call returns an empty result set, the harness SHALL exit
+nonzero, name the arm and the failure reason, and start no question. An error or empty result SHALL be
+reported with the call's own output, not a generic preflight message. The preflight is not a question
+row and its tokens do not enter the summary. The off arm SHALL run no preflight.
 
 #### Scenario: The on arm's provider entry carries the preset's chat URL
 
@@ -162,9 +159,8 @@ summary. The off arm SHALL run no preflight.
 #### Scenario: A not-offered on arm fails before the first question
 
 - **GIVEN** an on arm whose home cannot bind its embeddings profile
-- **WHEN** the preflight session refuses the startup with the product's
-  `semantic_search is enabled in 'tools.extra' but ...` line
-- **THEN** the harness exits nonzero, names the arm and that line, and no question's artifacts or row
+- **WHEN** the preflight session reports the not-offered warning
+- **THEN** the harness exits nonzero, names the arm and warning, and no question's artifacts or row
   are written
 
 #### Scenario: A tool list without semantic_search fails before the first question
