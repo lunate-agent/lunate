@@ -103,7 +103,23 @@ if search_probe:
         dict(type="tool_call_args", callId="p1", args='{{"query":"semantic search preflight"}}'),
         dict(type="tool_call_end", callId="p1"),
     ]
-    if os.environ.get("FAKE_DOC_SEARCH_ERROR"):
+    transport = os.environ.get("FAKE_DOC_SEARCH_TRANSPORT")
+    dropped = False
+    if transport:
+        home = Path(os.environ.get("LUNATE_HOME", "no-home"))
+        marker = Path(os.environ["FAKE_DOC_LOG"]) / ("transport-" + home.name)
+        dropped = transport == "always" or not marker.exists()
+        if dropped:
+            marker.write_text("1", encoding="utf-8")
+    if dropped:
+        output = (
+            "semantic_search could not embed 'semantic search preflight' with the embeddings "
+            "profile 'embeddings' (model 'openai/text-embedding-3-small'): An error occurred "
+            "while sending the request.. Check 'usages.embeddings' and the provider credential, "
+            "then retry; 'grep' still works for an exact string."
+        )
+        is_error = True
+    elif os.environ.get("FAKE_DOC_SEARCH_ERROR"):
         output = os.environ["FAKE_DOC_SEARCH_ERROR"]
         is_error = True
     elif os.environ.get("FAKE_DOC_SEARCH_EMPTY"):
@@ -543,16 +559,131 @@ class DocSearchHarnessTests(unittest.TestCase):
         self.assertFalse((run_dir / "summary.json").exists())
         self.assertFalse((run_dir / "questions").exists())
 
+    def search_probes(self) -> list[dict]:
+        return [
+            call
+            for call in self.calls()
+            if "--no-session" in call["argv"] and "--json" in call["argv"]
+        ]
+
+    def attempts(self, run_dir: Path, arm: str = "tool-on") -> list[dict]:
+        path = run_dir / "preflight" / arm / "search-attempts.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def test_a_transport_failure_is_retried_once_and_both_attempts_are_recorded(self):
+        stderr = io.StringIO()
+        with (
+            patch.object(doc_search.time, "sleep") as sleep,
+            contextlib.redirect_stderr(stderr),
+        ):
+            code, run_dir = self.execute(FAKE_DOC_SEARCH_TRANSPORT="once")
+
+        self.assertEqual(code, 0)
+        # One retry per on arm, each after the short backoff.
+        self.assertEqual(sleep.call_count, 2)
+        for slept in sleep.call_args_list:
+            self.assertEqual(slept.args, (doc_search.SEARCH_PREFLIGHT_BACKOFF_SECONDS,))
+        self.assertEqual(len(self.search_probes()), 4)
+        self.assertIn("retry", stderr.getvalue())
+        for arm in ("tool-on", "tool-on-hint"):
+            attempts = self.attempts(run_dir, arm)
+            self.assertEqual([entry["outcome"] for entry in attempts], ["failed", "passed"])
+            self.assertTrue(attempts[0]["transport"])
+            self.assertIn("An error occurred while sending the request", attempts[0]["reason"])
+            self.assertEqual(
+                attempts[0]["backoffSeconds"], doc_search.SEARCH_PREFLIGHT_BACKOFF_SECONDS
+            )
+            self.assertFalse(attempts[1]["transport"])
+            self.assertNotIn("backoffSeconds", attempts[1])
+            preflight = run_dir / "preflight" / arm
+            self.assertTrue((preflight / "search-attempt-1.jsonl").is_file())
+            self.assertTrue((preflight / "search-attempt-2.jsonl").is_file())
+            self.assertIn('"isError": true', (preflight / "search-attempt-1.jsonl").read_text())
+            self.assertIn("README.md:1-3", (preflight / "search.jsonl").read_text())
+
+    def test_a_transport_failure_on_both_attempts_stops_with_both_attempts(self):
+        stderr = io.StringIO()
+        with (
+            patch.object(doc_search.time, "sleep") as sleep,
+            contextlib.redirect_stderr(stderr),
+        ):
+            code, run_dir = self.execute(FAKE_DOC_SEARCH_TRANSPORT="always")
+
+        self.assertEqual(code, 1)
+        self.assertEqual(sleep.call_count, 1)
+        text = stderr.getvalue()
+        self.assertIn("attempt 1 of 2", text)
+        self.assertIn("attempt 2 of 2", text)
+        self.assertIn("An error occurred while sending the request", text)
+        self.assertFalse((run_dir / "summary.json").exists())
+        self.assertFalse((run_dir / "questions").exists())
+        attempts = self.attempts(run_dir)
+        self.assertEqual(len(attempts), 2)
+        self.assertTrue(all(entry["transport"] for entry in attempts))
+
+    def test_a_chunk_limit_400_is_not_retried(self):
+        message = (
+            "semantic_search could not embed 'semantic search preflight' with the embeddings "
+            "profile 'embeddings': HTTP 400 This model's maximum context length is 8192 tokens"
+        )
+        stderr = io.StringIO()
+        with (
+            patch.object(doc_search.time, "sleep") as sleep,
+            contextlib.redirect_stderr(stderr),
+        ):
+            code, run_dir = self.execute(FAKE_DOC_SEARCH_ERROR=message)
+
+        self.assertEqual(code, 1)
+        self.assertEqual(sleep.call_count, 0)
+        self.assertIn("attempt 1 of 2", stderr.getvalue())
+        self.assertIn("maximum context length", stderr.getvalue())
+        self.assertEqual(len(self.search_probes()), 1)
+        attempts = self.attempts(run_dir)
+        self.assertEqual(len(attempts), 1)
+        self.assertFalse(attempts[0]["transport"])
+        self.assertFalse(
+            (run_dir / "preflight" / "tool-on" / "search-attempt-2.jsonl").exists()
+        )
+
+    def test_a_non_transport_failure_after_a_retry_stops_with_that_attempt(self):
+        message = (
+            "semantic_search could not embed 'semantic search preflight' with the embeddings "
+            "profile 'embeddings': HTTP 400 This model's maximum context length is 8192 tokens"
+        )
+        stderr = io.StringIO()
+        with (
+            patch.object(doc_search.time, "sleep") as sleep,
+            contextlib.redirect_stderr(stderr),
+        ):
+            code, run_dir = self.execute(
+                FAKE_DOC_SEARCH_TRANSPORT="once", FAKE_DOC_SEARCH_ERROR=message
+            )
+
+        self.assertEqual(code, 1)
+        self.assertEqual(sleep.call_count, 1)
+        text = stderr.getvalue()
+        self.assertIn("attempt 1 of 2", text)
+        self.assertIn("attempt 2 of 2", text)
+        self.assertIn("An error occurred while sending the request", text)
+        self.assertIn("maximum context length", text)
+        attempts = self.attempts(run_dir)
+        self.assertEqual([entry["transport"] for entry in attempts], [True, False])
+        self.assertFalse((run_dir / "questions").exists())
+
     def test_a_search_error_stops_the_run_with_its_own_message(self):
         message = (
             "semantic_search could not embed 'semantic search preflight' with the embeddings "
             "profile 'embeddings': HTTP 400 bad request"
         )
         stderr = io.StringIO()
-        with contextlib.redirect_stderr(stderr):
+        with (
+            patch.object(doc_search.time, "sleep") as sleep,
+            contextlib.redirect_stderr(stderr),
+        ):
             code, run_dir = self.execute(FAKE_DOC_SEARCH_ERROR=message)
 
         self.assertEqual(code, 1)
+        self.assertEqual(sleep.call_count, 0)
         self.assertIn("HTTP 400", stderr.getvalue())
         self.assertFalse((run_dir / "summary.json").exists())
         self.assertFalse((run_dir / "questions").exists())
