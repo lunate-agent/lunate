@@ -532,17 +532,18 @@ internal static class AcpMode
         );
 
         // The embeddings binding the optional semantic search tool carries; the tool factory asks
-        // for it only when the tool name is enabled.
+        // for it only when the tool name is enabled. The name was an explicit request, so a
+        // resolution failure fails session/new with the reason instead of serving a session whose
+        // tool set is silently reduced.
         EmbeddingsBinding? ResolveEmbeddingsBinding(Session session) =>
-            EmbeddingsUsage.TryResolve(
+            EmbeddingsUsage.Resolve(
                 effective,
                 providers,
                 models,
                 auth,
                 static name => Environment.GetEnvironmentVariable(name),
                 clientFactory,
-                new RequestContext(session.SessionId),
-                message => (warn ?? (_ => { }))(new UserNotice(NoticeLevel.Warning, message))
+                new RequestContext(session.SessionId)
             );
 
         // The image binding the generate_image tool carries; an unset usage offers no tool.

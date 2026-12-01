@@ -32,19 +32,20 @@ internal static class EmbeddingsUsage
     internal const string RequiredApi = "embeddings";
 
     /// <summary>
-    /// The binding for a run that enabled <c>semantic_search</c>, or null with one warning naming
-    /// the settings key. A resolution failure is a warning, not a crash: the tool is optional and
-    /// an unprimeable binding only means it is not offered.
+    /// The binding for a run that enabled <c>semantic_search</c>. The name was an explicit request,
+    /// so a resolution failure is the startup's refusal, not a warning beside a run that silently
+    /// lacks the tool: the exception's message names the reason and the next step. The tool factory
+    /// asks for this only when the name is enabled, so a run that never named the tool resolves no
+    /// embeddings profile and stays silent.
     /// </summary>
-    internal static EmbeddingsBinding? TryResolve(
+    internal static EmbeddingsBinding Resolve(
         AgentSettings settings,
         IReadOnlyList<ProviderEntry> providers,
         ModelCatalog catalog,
         AuthStore auth,
         Func<string, string?> environment,
         IChatClientFactory factory,
-        RequestContext? context,
-        Action<string> warn
+        RequestContext? context
     )
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -53,12 +54,11 @@ internal static class EmbeddingsUsage
             || string.IsNullOrWhiteSpace(profileName)
         )
         {
-            warn(
+            throw new OptionalToolUnavailableException(
                 "semantic_search is enabled in 'tools.extra' but no 'usages.embeddings' profile is "
                     + "set; bind 'usages.embeddings' to a profile whose model declares the "
-                    + "embeddings API to offer the tool."
+                    + "embeddings API, or remove 'semantic_search' from 'tools.extra'."
             );
-            return null;
         }
 
         try
@@ -88,11 +88,12 @@ internal static class EmbeddingsUsage
                         or NotSupportedException
             )
         {
-            warn(
-                $"semantic_search is enabled but the embeddings profile '{profileName}' is "
-                    + $"unavailable, so the tool is not offered: {exception.Message}"
+            throw new OptionalToolUnavailableException(
+                $"semantic_search is enabled in 'tools.extra' but the embeddings profile "
+                    + $"'{profileName}' is unavailable ({exception.Message}); fix the profile or "
+                    + "remove 'semantic_search' from 'tools.extra'.",
+                exception
             );
-            return null;
         }
     }
 

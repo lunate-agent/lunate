@@ -398,7 +398,7 @@ and does not write that content.
 
 `grep`, `find`, `ls` and `semantic_search` are off by default. Enable them with `tools.extra` in `~/.lunate/settings.json` (`{"tools": {"extra": ["grep", "find", "ls"]}}`), with `LUNATE_EXTRA_TOOLS=grep,find,ls`, or with `--extra-tools grep,find,ls` for one run. The launch flag wins over the environment, which wins over the file; the default is empty. An unknown name or a core-tool name is rejected with the accepted `grep`/`find`/`ls`/`semantic_search` values.
 
-`semantic_search` is the embeddings-backed repo search: it embeds the query with the profile named by `usages.embeddings` and returns the best-matching file regions ranked by similarity. An enabled name without a resolvable embeddings profile registers nothing and prints one notice naming the key. Its index is a rebuildable cache under `~/.lunate/cache/semantic-index/`, keyed by workspace and model: never in the workspace, never in a session file, and safe to delete — it costs the time to embed the workspace again.
+`semantic_search` is the embeddings-backed repo search: it embeds the query with the profile named by `usages.embeddings` and returns the best-matching file regions ranked by similarity. An enabled name is a request: when no resolvable embeddings profile binds, the startup fails with one message naming the key and the reason instead of running without the tool. Its index is a rebuildable cache under `~/.lunate/cache/semantic-index/`, keyed by workspace and model: never in the workspace, never in a session file, and safe to delete — it costs the time to embed the workspace again.
 
 | Tool | Input | Success output |
 | --- | --- | --- |

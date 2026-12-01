@@ -499,7 +499,13 @@ public sealed class CliTests
         );
 
         Assert.Equal(0, exitCode);
+        // The yolo warning is a startup warning: it opens the stream, before the run's events.
         Assert.StartsWith(
+            """{"type":"warning","message":"--yolo""",
+            output.ToString(),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
             """{"type":"run_started","runId":""",
             output.ToString(),
             StringComparison.Ordinal
@@ -622,7 +628,13 @@ public sealed class CliTests
         );
 
         Assert.Equal(0, exitCode);
+        // The yolo warning is a startup warning: it opens the stream, before the run's events.
         Assert.StartsWith(
+            """{"type":"warning","message":"--yolo""",
+            output.ToString(),
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
             """{"type":"run_started","runId":""",
             output.ToString(),
             StringComparison.Ordinal
