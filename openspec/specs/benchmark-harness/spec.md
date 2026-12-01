@@ -52,10 +52,8 @@ The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` w
 
 - **GIVEN** one selected instance and a prepared home
 - **WHEN** the adapter runs with `--preflight --instance <id> --lunate-home <dir>`
-- **THEN** it starts one container for that instance, runs the binding, tool-list and real-search
-  probes with the home, writes each probe's log and exit code, exits nonzero with the failing
-  probe's own reason when any probe fails — including the product's startup refusal — and exits 0
-  only when all three pass, without invoking the sample prompt or the official evaluation
+- **THEN** it starts one container for that instance, runs the plain-print probe with the home, writes
+  its log and exits by the warning result without invoking the official evaluation
 
 ### Requirement: Runs inside the official SWE-bench image
 
@@ -510,37 +508,34 @@ Before the orchestrator starts the sample for an arm whose `semanticSearch` is `
 adapter's preflight with that arm's prepared home and the official first instance image. The preflight
 SHALL perform three checks in order and SHALL start no sample instance unless all three pass. First, a
 plain-print session SHALL prove that the home binds its embeddings profile, recognised by the absence
-of the product's startup refusal: an enabled `semantic_search` whose `usages.embeddings` cannot bind
-fails the startup with `semantic_search is enabled in 'tools.extra' but ...` and a nonzero exit, so
-either that line or that exit fails this check with the line as the reason. A session that ends by its
-own run limit still passes this check because the tool set was composed before the limit. Second, the
-preflight SHALL inspect the first session's composed tool list and require `semantic_search` to be
-present. Third, the preflight SHALL issue one real `semantic_search` call in the first instance's
-`/testbed` repository and require at least one hit.
+of the product's `semantic_search is enabled but` warning; a session that ends by its own run limit
+still passes this check because the tool set was composed before the limit. Second, the preflight SHALL
+inspect the first session's composed tool list and require `semantic_search` to be present. Third, the
+preflight SHALL issue one real `semantic_search` call in the first instance's `/testbed` repository and
+require at least one hit.
 
 The preflight sessions SHALL pass no tool-selection launch flag: the composed list they inspect and
 the tool they may call SHALL be the prepared home's own composition, the same one the sample session
 runs with. A `--extra-tools` launch flag replaces the home's `tools.extra` list, so a probe that named
 the tool there would report it as offered even when the home does not enable it.
 
-A startup that neither refuses nor leaves the tool out of the composed list SHALL NOT be enough to
-continue. When the tool is absent from the composed list, when the session makes no `semantic_search`
-call, when the call returns an error (including an `HTTP 400` embeddings failure), or when the call
-returns an empty result set, the run SHALL exit nonzero, name the arm and the failure reason, and
-start no sample instance. An error or empty result SHALL be reported with the call's own output, not a
-generic preflight message. A passing preflight SHALL NOT add an instance row to the sample.
+Warning absence alone SHALL NOT be enough to continue. When the tool is absent from the composed list,
+when the session makes no `semantic_search` call, when the call returns an error (including an
+`HTTP 400` embeddings failure), or when the call returns an empty result set, the run SHALL exit
+nonzero, name the arm and the failure reason, and start no sample instance. An error or empty result
+SHALL be reported with the call's own output, not a generic preflight message. A passing preflight
+SHALL NOT add an instance row to the sample.
 
 #### Scenario: A home that cannot bind embeddings fails before the sample
 
 - **GIVEN** an on arm whose prepared home leaves `usages.embeddings` unresolvable
-- **WHEN** the preflight's binding session refuses the startup with the product's
-  `semantic_search is enabled in 'tools.extra' but ...` line
-- **THEN** the orchestrator exits nonzero, names the arm and that line, and writes no instance row
+- **WHEN** the preflight session reports the not-offered warning
+- **THEN** the orchestrator exits nonzero, names the arm and the warning, and writes no instance row
 
 #### Scenario: A limit stop is not a failed preflight
 
 - **GIVEN** a preflight session that composed its tools and then reached its short wall-clock limit
-- **WHEN** the preflight log carries no startup refusal
+- **WHEN** the preflight log carries no not-offered warning
 - **THEN** the binding check continues to the tool-list and real-search checks
 
 #### Scenario: A tool list without semantic_search fails before the sample
