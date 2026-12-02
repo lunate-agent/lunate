@@ -52,6 +52,13 @@ question in the pull request for the reviewer instead of stopping to ask.
   commit, merge `origin/main`, then re-run `openspec archive <change> --yes` as the last commit again.
 - A hand-edited spec is indistinguishable from a synced one until someone reads the archive — which is
   the state this repository has spent the week removing.
+- **One exception: a spec's `## Purpose` may be edited directly.** A Purpose is not a requirement, and
+  a change that alters a capability's scope leaves it stale, so edit that Purpose in the same change —
+  Purpose-only, named in the pull request body, no requirement touched. A requirement stays
+  delta-only: a change never re-words one in place. When in doubt — the Purpose edit would need a
+  requirement to change with it — it belongs to the change that changes that requirement.
+  `scripts/check-spec-archive.py` allows a Purpose-only hunk and refuses every hunk that reaches a
+  requirement.
 
 ## Required Checks
 
@@ -74,6 +81,8 @@ After archive:
 - An archive commit added after review, or an archive-only pull request.
 - A rework that leaves the archive behind an ordinary commit.
 - A spec file under `openspec/specs/**` edited by hand to resolve a conflict.
+- A requirement edited under `openspec/specs/**` instead of in the change's delta, or a Purpose edit
+  that reaches a requirement.
 - A run that stopped to ask a user, or a pull request description without an **Intent decisions** list.
 - A pushed commit rewritten (`--amend`, `rebase`, `reset`, squash).
 
