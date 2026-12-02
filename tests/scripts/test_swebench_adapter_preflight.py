@@ -14,6 +14,38 @@ from swebench_adapter_support import (
 )
 
 
+def python38_problems(source: str) -> list[str]:
+    """Why the collector source is not safe on the images' Python 3.8, empty when it is.
+
+    `ast.parse(feature_version=(3, 8))` rejects syntax 3.8 cannot compile, but a PEP 585
+    subscript is legal syntax there and only fails when it is evaluated: the future import defers
+    annotations, while a module-level value such as `NAMES = list[int]` is still evaluated at
+    import time, so the source must have the one and no such value.
+    """
+    tree = ast.parse(source, feature_version=(3, 8))
+    problems = []
+    deferred = any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in tree.body
+    )
+    if not deferred:
+        problems.append(
+            "the collector must defer its annotations for the images' Python 3.8"
+        )
+    for statement in tree.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
+                problems.append(
+                    "the collector evaluates a PEP 585 subscript at module level "
+                    f"on line {node.lineno}"
+                )
+    return problems
+
+
 class SwebenchAdapterPreflightTests(AdapterTestCase):
     def on_home(self) -> Path:
         home = self.tmp / f"home-{self._testMethodName}"
@@ -404,30 +436,24 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
 
     def test_the_patch_collector_parses_as_python38_and_defers_its_annotations(self) -> None:
         module = load_adapter_module("swebench_adapter_patch_python38")
-        source = module.PATCH_COLLECTOR
 
-        tree = ast.parse(source, feature_version=(3, 8))
-        future = [
-            node
-            for node in tree.body
-            if isinstance(node, ast.ImportFrom)
-            and node.module == "__future__"
-            and any(alias.name == "annotations" for alias in node.names)
-        ]
-        self.assertTrue(
-            future,
-            "the collector must defer its annotations for the images' Python 3.8",
+        self.assertEqual([], python38_problems(module.PATCH_COLLECTOR))
+
+    def test_the_python38_check_fails_a_collector_a_38_image_cannot_import(self) -> None:
+        problems = python38_problems(
+            "import subprocess\n"
+            "NAMES = list[int]\n"
+            "def git(*args: str) -> subprocess.CompletedProcess[bytes]:\n"
+            "    return None\n"
         )
-        # The future import defers annotations, not a module-level value such as `X = list[int]`.
-        for statement in tree.body:
-            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                continue
-            for node in ast.walk(statement):
-                if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
-                    self.fail(
-                        "the collector evaluates a PEP 585 subscript at module level "
-                        f"on line {node.lineno}"
-                    )
+
+        self.assertTrue(
+            any("defer its annotations" in problem for problem in problems), problems
+        )
+        self.assertTrue(
+            any("PEP 585 subscript at module level on line 2" in problem for problem in problems),
+            problems,
+        )
 
     def test_the_patch_collector_keeps_new_files_and_skips_baseline_untracked(self) -> None:
         if shutil.which("git") is None:
