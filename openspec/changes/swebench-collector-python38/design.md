@@ -1,0 +1,108 @@
+## Context
+
+`scripts/eval/swebench_execution.py` embeds two files that run inside the official instance image:
+`run.sh` and `collect_patch.py`. The collector is the adapter's only producer of `patch.diff`; the
+container script runs it after Lunate exits and currently discards its exit status with `|| true`.
+
+The official images are not uniform: some ship Python 3.8, which evaluates function annotations when
+the function is defined. The collector's `def git(*args: str) -> subprocess.CompletedProcess[bytes]`
+is a PEP 585 subscript (Python 3.9+), so on those images the collector raises before its first `git`
+call. The adapter sees no patch and the summary says `empty patch`, which is indistinguishable from a
+model that made no edit.
+
+```
+Host                     Instance container (/testbed)
+----                     ----------------------------
+swebench.py
+  └─ run_instance  ─────► docker run ─► run.sh
+                                       ├─ lunate -p --json ... ─► trajectory.jsonl / lunate.log
+                                       ├─ collect_patch.py ────► patch.diff
+                                       │     (3.8: TypeError before collecting)
+                                       └─ exit-code
+  ◄──── run dir ───────────────────────┘
+  └─ write_predictions ─► predictions.jsonl
+swebench_run.py
+  └─ read_lunate_row ─► summary.json / summary.md
+```
+
+The failure is a harness failure, so it must be visible as one at every step: the collector, the
+adapter's row, the prediction and the committed summary.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- The collector defines its functions on Python 3.8, keeping its byte-typed return annotation.
+- A collector failure is recorded as itself, with its traceback, and never as an empty patch.
+- A failed collector cannot contribute a partial patch to the official evaluation.
+- A test catches a later 3.8-incompatible annotation before a fifty-instance run.
+
+**Non-Goals:**
+
+- Making the harness's own Python modules run on 3.8. They run on the host, where the adapter's
+  documented Python is the operator's interpreter. Only the files the adapter drops into an instance
+  run under the image's Python.
+- Changing the patch format, the official evaluation handoff, the summary schema, or the agent's
+  exit code.
+- Re-running the fifty-instance arm. Docker, the official images and live credentials stay on the
+  run host; the failure path is pinned with the fake Docker fixture.
+
+## Decisions
+
+### Defer the collector's annotations with `from __future__ import annotations`
+
+The collector keeps `subprocess.CompletedProcess[bytes]`, but the future import stores every
+annotation as a string, so Python 3.8 never evaluates the subscript at definition time. This is the
+smallest change that keeps the byte-typed intent. The alternative was to write
+`subprocess.CompletedProcess` without the subscript, which is 3.8-safe but loses the type and would
+not protect the next annotation someone adds.
+
+The check is two-part: `ast.parse(source, feature_version=(3, 8))` proves the syntax is 3.8-shaped,
+and the test requires the future import plus rejects a module-level `ast.Subscript` outside
+annotations. The future import protects annotations; the module-level check protects a later
+`X = list[int]`, which the future import cannot save. This is the card's "3.8-shaped syntax check"
+because a real 3.8 interpreter is not available on the build host.
+
+### Keep the collector's output as its own artifact and its exit code separate
+
+`run.sh` writes the collector's stdout/stderr to `collector.log`, its exit status to
+`collector-exit-code`, then appends both to `lunate.log` and still exits 0. The script's own exit
+status stays Lunate's, so the container result does not confuse an agent failure with a harness
+failure. The adapter reads the two files; a missing exit-code file (a run from before this change)
+means no collector failure. The patch directory stays the run's evidence even when collection fails.
+
+### The adapter row owns the failure and the summary carries it forward
+
+`run_instance` adds `collectorExitCode`, `collectorTraceback` and `failure` to the row. `hasPatch`
+is false when the collector failed even if a partial `patch.diff` exists, `completed` is false, and
+`write_predictions` writes an empty `model_patch` for a row that is not `hasPatch`, so the official
+harness is never asked to score a harness failure. `read_lunate_row` prefers the row's `failure` over
+its derived `empty patch` and copies `collectorTraceback`, so the committed summary names the
+harness bug.
+
+The alternative — deriving the collector failure only in the orchestrator — was rejected: the
+adapter is the component that knows the collector, and its own `run.json` must be honest before the
+orchestrator reads it.
+
+## Risks / Trade-offs
+
+- [A collector that fails after writing a complete patch is still marked unpatched.] -> That is the
+  safe direction: a nonzero collector is not a trusted patch, and the diff remains on disk for a
+  human to inspect. A clean collector exits 0.
+- [An older run has no `collector-exit-code`.] -> The adapter treats the missing file as success,
+  exactly as before, so archived artifacts still read.
+- [The test emulates 3.8 with an AST feature version rather than a 3.8 interpreter.] -> The build
+  host has no 3.8 interpreter; the syntax check plus the deferred-annotation rule covers the failure
+  the card found and the next module-level subscript. A real 3.8 run stays a run-host observation.
+
+## Migration Plan
+
+No data migration. The committed evidence of earlier runs keeps its existing shape. The next run
+writes `collector.log` and `collector-exit-code` in each instance directory; an older directory still
+loads because a missing exit-code file means "no collector failure recorded".
+
+## Open Questions
+
+None. No in-force ADR constrains which Python a generated benchmark helper targets or how the harness
+reports an internal failure. The change is contained in `scripts/eval/`, `eval/`, `tests/scripts/`
+and `eval/README.md`.
