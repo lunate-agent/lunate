@@ -145,7 +145,6 @@ of the whole generated codebase evaluated by `programbench eval`; a SWE-bench pa
 that handoff. A second adapter for ProgramBench, if wanted, is a separate change against the
 official `programbench` CLI.
 
-
 ### The three-arm comparison sample
 
 `semantic_search` is off unless `tools.extra` names it and `usages.embeddings` resolves to an
