@@ -369,9 +369,13 @@ in `adr/` or a section of `docs/`.
 - The set is [`eval/doc-search/questions.json`](doc-search/questions.json): 25 questions, each with
 the repository-relative file and the section heading that answers it, phrased differently from the
 heading. A test asserts every question names a file and section that exist.
-- The arms are data in [`eval/doc-search/run.json`](doc-search/run.json): `tool-off`, `tool-on` (a
-prepared `LUNATE_HOME` enabling the tool and binding `usages.embeddings`) and `tool-on-hint` (the
-same home plus an explicit prompt hint), all on the budget model, under one US$2.00 cap.
+- The arms are data in [`eval/doc-search/run.json`](doc-search/run.json): `tool-off`,
+`tool-off-grep-hint` (the same configuration plus a prompt hint to locate with `grep`/`find` first),
+`tool-on` (a prepared `LUNATE_HOME` enabling the tool and binding `usages.embeddings`) and
+`tool-on-hint` (the same home plus a prompt hint to locate with `semantic_search` first), all on the
+budget model, under one US$2.00 cap. A hint is read by what it points at — an off arm may carry a
+grep hint, a hint that points at `semantic_search` needs the tool on — and the summary records the
+locator each arm's hint names.
 - `scripts/eval/doc_search.py` runs every arm on every question in this checkout and writes each
 question's answer and record plus `summary.json` / `summary.md` to
 `eval/doc-search/runs/<run-id>/`. Per question and per arm it records the right file/section, steps,

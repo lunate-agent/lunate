@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Run the three prose doc-search arms on the fixed question set.
+"""Run the four prose doc-search arms on the fixed question set.
 
 The SWE-bench orchestrator (``scripts/eval/swebench_run.py``) decides the code case; this harness
 decides the prose case: questions whose answers are a requirement, a decision or a doc section in
-this repository. It runs one question set under three arms — ``semantic_search`` off, on, and on
-with an explicit hint to locate with the tool first — and records, per question and per arm, whether
-the expected file and section were found, the steps, the input and output tokens, the spend and the
-``semantic_search`` call count.
+this repository. It runs one question set under four arms — ``semantic_search`` off, off with an
+explicit hint to locate with ``grep``/``find`` first, on, and on with an explicit hint to locate
+with the tool first — and records, per question and per arm, whether the expected file and section
+were found, the steps, the input and output tokens, the spend and the ``semantic_search`` call
+count.
 
 The configuration is data in ``eval/doc-search/run.json``, and the summary embeds it, so the numbers
-travel with the arms, model ids, embeddings model, hint and cap that produced them.
+travel with the arms, model ids, embeddings model, hint and cap that produced them. A hint is read
+by what it points at: an off arm may carry a grep hint, a hint that points at ``semantic_search``
+needs the tool on, and the summary records the locator each arm's hint names.
 
 Examples:
   python3 scripts/eval/doc_search.py --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
@@ -50,7 +53,20 @@ from swebench_support import (  # noqa: E402
 REPOSITORY = Path(__file__).resolve().parents[2]
 DOC_SEARCH_DIR = REPOSITORY / "eval" / "doc-search"
 DEFAULT_LUNATE = REPOSITORY / "src" / "Lunate.Coding" / "bin" / "Release" / "net11.0" / "lunate.dll"
-ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
+SEMANTIC_LOCATOR = "semantic_search"
+GREP_LOCATOR = "grep"
+# The arms a definition may name, and the locator each arm's hint names (None: no hint). The
+# locator is what the hint points at, so an off arm may carry a grep hint while a hint that points
+# at semantic_search needs the arm's tool on.
+ARM_HINTS: dict[str, str | None] = {
+    "tool-off": None,
+    "tool-off-grep-hint": GREP_LOCATOR,
+    "tool-on": None,
+    "tool-on-hint": SEMANTIC_LOCATOR,
+}
+ARM_NAMES = tuple(ARM_HINTS)
+REQUIRED_ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
+HINT_ARM_NAMES = tuple(name for name, locator in ARM_HINTS.items() if locator)
 PREFLIGHT_TIMEOUT_SECONDS = 120
 SEARCH_PREFLIGHT_TIMEOUT_SECONDS = 180
 # One retry after a short backoff when the probe never reached the embeddings endpoint. The wait
@@ -102,10 +118,19 @@ def validate_definition(definition: dict) -> None:
         raise ValueError("run.json must record a positive maxCostUsd")
     models = definition.get("models") or []
     ids = [arm_id(model) for model in models]
-    if sorted(ids) != sorted(ARM_NAMES):
+    unknown = [name for name in ids if name not in ARM_NAMES]
+    if unknown:
         raise ValueError(
-            "run.json must name exactly the arms tool-off, tool-on and tool-on-hint; got "
-            + ", ".join(ids or ["none"])
+            "run.json may name only the arms "
+            + ", ".join(ARM_NAMES)
+            + "; got "
+            + ", ".join(unknown)
+        )
+    missing = [name for name in REQUIRED_ARM_NAMES if name not in ids]
+    if missing:
+        raise ValueError(
+            "run.json must name exactly the arms tool-off, tool-on and tool-on-hint and may add "
+            "tool-off-grep-hint; missing " + ", ".join(missing)
         )
     if len(set(ids)) != len(ids):
         raise ValueError("run.json names an arm twice")
@@ -118,24 +143,82 @@ def validate_definition(definition: dict) -> None:
         state = model.get("semanticSearch")
         if state not in ("on", "off"):
             raise ValueError(f"arm '{name}' must name semanticSearch 'on' or 'off'")
+        hint = (model.get("hint") or "").strip()
         if state == "off":
             if model.get("embeddings") is not None:
                 raise ValueError(f"arm '{name}' is off but names an embeddings model")
-            if model.get("hint"):
-                raise ValueError(f"arm '{name}' is off but carries hint text")
-            continue
-        embeddings = model.get("embeddings")
-        if not isinstance(embeddings, dict) or not embeddings.get("id"):
-            raise ValueError(f"arm '{name}' is on but names no embeddings model")
-        if not embeddings.get("credential"):
-            raise ValueError(f"arm '{name}' must name the embeddings credential variable")
-    on = {name: embeddings_model_id(by_arm[name]) for name in ("tool-on", "tool-on-hint")}
+            if SEMANTIC_LOCATOR in hint.lower():
+                raise ValueError(
+                    f"arm '{name}' is off, so its hint cannot point at semantic_search; an off "
+                    "arm's hint names grep or find"
+                )
+        else:
+            embeddings = model.get("embeddings")
+            if not isinstance(embeddings, dict) or not embeddings.get("id"):
+                raise ValueError(f"arm '{name}' is on but names no embeddings model")
+            if not embeddings.get("credential"):
+                raise ValueError(f"arm '{name}' must name the embeddings credential variable")
+        validate_hint(name, hint)
+    on = {
+        name: embeddings_model_id(model)
+        for name, model in by_arm.items()
+        if model.get("semanticSearch") == "on"
+    }
     if len(set(on.values())) != 1:
         raise ValueError("the two on arms must name the same embeddings model")
-    if not by_arm["tool-on-hint"].get("hint"):
-        raise ValueError("the tool-on-hint arm must carry its hint text")
-    if by_arm["tool-on"].get("hint"):
-        raise ValueError("only the tool-on-hint arm carries hint text")
+
+
+def hint_locators(hint: str) -> list[str]:
+    """Every locator a hint's own text names, in a fixed order."""
+    text = hint.lower()
+    found: list[str] = []
+    if SEMANTIC_LOCATOR in text:
+        found.append(SEMANTIC_LOCATOR)
+    if GREP_LOCATOR in text or "find" in text:
+        found.append(GREP_LOCATOR)
+    return found
+
+
+def hint_locator(hint: str) -> str | None:
+    """The one locator a hint names, or None when it names none or more than one."""
+    found = hint_locators(hint)
+    return found[0] if len(found) == 1 else None
+
+
+def validate_hint(name: str, hint: str) -> None:
+    """A hint names exactly the locator its arm's role carries, and only a hint arm has one.
+
+    The rule is about what the hint points at, not about the arm's tool state: ``grep`` and ``find``
+    are available to every arm, so the off arm's grep hint is allowed, while a hint that names
+    ``semantic_search`` needs the tool the arm actually offers (#1089).
+    """
+    expected = ARM_HINTS[name]
+    if not hint:
+        if expected is not None:
+            raise ValueError(f"the {name} arm must carry its hint text")
+        return
+    if expected is None:
+        raise ValueError(
+            f"arm '{name}' carries hint text but is not a hint arm; only "
+            + ", ".join(f"'{arm}'" for arm in HINT_ARM_NAMES)
+            + " do"
+        )
+    named = hint_locators(hint)
+    if not named:
+        raise ValueError(
+            f"arm '{name}' carries a hint that names no locator; name '{expected}' so the summary "
+            "records what the hint points at"
+        )
+    if len(named) > 1:
+        raise ValueError(
+            f"arm '{name}' carries a hint that names two locators ("
+            + ", ".join(named)
+            + "); a hint names exactly one"
+        )
+    if named[0] != expected:
+        raise ValueError(
+            f"arm '{name}' carries a hint that points at {named[0]}; its hint must name {expected}"
+        )
 
 
 def load_questions(definition: dict, path: Path | None = None) -> list[dict]:
@@ -261,6 +344,8 @@ def run_question(
         "file": question["file"],
         "section": question["section"],
         "arm": arm_id(model),
+        "hint": model.get("hint"),
+        "hintLocator": hint_locator(model.get("hint") or ""),
         "fileFound": file_found,
         "sectionFound": section_found,
         "resolved": file_found and section_found,
@@ -536,6 +621,7 @@ def summarize_arm(model: dict, rows: list[dict]) -> dict:
         "semanticSearch": model.get("semanticSearch"),
         "embeddings": embeddings_model_id(model),
         "hint": model.get("hint"),
+        "hintLocator": hint_locator(model.get("hint") or ""),
         "questions": len(rows),
         "resolved": resolved,
         "spendUsd": spend,
@@ -559,27 +645,28 @@ def render_markdown(summary: dict) -> str:
         + (f"${summary['totalSpendUsd']:.4f}." if summary["totalSpendUsd"] is not None else "unknown.")
         + (" The cap stopped the run." if summary["capReached"] else ""),
         "",
-        "| Arm | Model | Tool | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Arm | Model | Tool | Hint | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unknown" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
         per = "unknown" if arm["costPerResolvedUsd"] is None else f"${arm['costPerResolvedUsd']:.4f}"
         lines.append(
             f"| `{arm['armId']}` | `{arm['model']}` | {arm['semanticSearch']} | "
+            f"{arm['hintLocator'] or 'none'} | "
             f"{arm['resolved']}/{arm['questions']} | {spend} | {arm['steps']} | "
             f"{arm['inputTokens']} / {arm['outputTokens']} | {arm['semanticSearchCalls']} | {per} |"
         )
     lines += ["", "## Per question", ""]
-    lines.append("| Question | Arm | File | Section | Steps | In / out | Spend | Search |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| Question | Arm | Hint | File | Section | Steps | In / out | Spend | Search |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for arm in summary["arms"]:
         for row in arm["instances"]:
             found = f"{row['file']} / {row['section']}" if row["resolved"] else "not found"
             spend = "unknown" if row["spendUsd"] is None else f"${row['spendUsd']:.4f}"
             lines.append(
-                f"| `{row['id']}` | `{row['arm']}` | {found} | {row['steps']} | "
-                f"{row['inputTokens']} / {row['outputTokens']} | {spend} | "
+                f"| `{row['id']}` | `{row['arm']}` | {row['hintLocator'] or 'none'} | {found} | "
+                f"{row['steps']} | {row['inputTokens']} / {row['outputTokens']} | {spend} | "
                 f"{row['semanticSearchCalls']} |"
             )
     return "\n".join(lines) + "\n"
