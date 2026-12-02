@@ -37,5 +37,18 @@
       `dotnet csharpier check .`.
 - [x] 4.3 Install Python 3.8 in the CI `platform` job after its platform checks and run the collector's
       test against it with `LUNATE_PYTHON38`, so the gate executes the collector on the images' Python.
+
 - [x] 4.4 Add the change line to `changes/<pull-request-number>.md` and archive the change as the
       last commit.
+
+## 5. Rework: the 3.8 install on the current runner image (#1091)
+
+- [x] 5.1 Install the 3.8 the leg executes with from the pinned standalone CPython 3.8 build, downloaded
+      and checksum-verified in the step, instead of `actions/setup-python`: that action publishes no 3.8
+      build for a newer Ubuntu runner image, so the install itself failed the `platform` job before the
+      check ran.
+- [x] 5.2 Re-run the preflight suite against a real CPython 3.8.20 with `LUNATE_PYTHON38` set (22 tests
+      pass), including the two that execute the collector and its pre-fix form; the downloaded Linux
+      build cannot execute on the worker's macOS host, so the leg's own evidence is the CI run's.
+- [x] 5.3 Merge `origin/main` (never rebase), re-archive the change as the last commit, and keep the
+      change's design decision on the gate's interpreter in step with the step it now runs.

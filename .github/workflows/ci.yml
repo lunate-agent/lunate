@@ -394,27 +394,34 @@ jobs:
 
       # The patch collector runs inside the instance image, on the image's `python3` -- 3.8 on the
       # oldest official images -- so parsing it as 3.8 syntax is weaker than running it there
-      # (#1088). The runner's Python is newer, so this leg remembers it, installs a real 3.8 and
-      # executes the collector's check against it; `LUNATE_PYTHON38` makes that check fail rather
-      # than skip when the interpreter is missing or is not 3.8, so this leg cannot pass silently.
-      - name: Remember the runner's Python
+      # (#1088). The runner's own Python is newer, and `actions/setup-python` has no 3.8 build for
+      # this Ubuntu release: 3.8 is past end of life, so a newer runner image never gets one (#1091).
+      # The leg therefore installs the pinned standalone CPython 3.8 build, downloaded and
+      # checksum-verified the way the verify leg installs hyperfine, and executes the collector's
+      # check against it. `LUNATE_PYTHON38` makes that check fail rather than skip when the
+      # interpreter is missing or is not 3.8, so this leg cannot pass silently.
+      - name: Install Python 3.8 for the SWE-bench patch collector
         shell: bash
-        run: echo "RUNNER_PYTHON=$(command -v python3)" >>"${GITHUB_ENV}"
-
-      - name: Setup Python 3.8 for the SWE-bench patch collector
-        id: python38
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.8'
+        run: |
+          set -euo pipefail
+          version='3.8.20'
+          release='20241002'
+          asset="cpython-${version}+${release}-x86_64-unknown-linux-gnu-install_only.tar.gz"
+          curl -fsSL -o "${RUNNER_TEMP}/${asset}" \
+            "https://github.com/astral-sh/python-build-standalone/releases/download/${release}/cpython-${version}%2B${release}-x86_64-unknown-linux-gnu-install_only.tar.gz"
+          printf '%s  %s\n' \
+            285e141c36f88b2e9357654c5f77d1f8fb29cc25132698fe35bb30d787f38e87 \
+            "${RUNNER_TEMP}/${asset}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/python38"
+          tar -xzf "${RUNNER_TEMP}/${asset}" -C "${RUNNER_TEMP}/python38"
+          echo "LUNATE_PYTHON38=${RUNNER_TEMP}/python38/python/bin/python3" >>"${GITHUB_ENV}"
 
       - name: The SWE-bench patch collector on the images' Python 3.8
         shell: bash
-        env:
-          LUNATE_PYTHON38: ${{ steps.python38.outputs.python-path }}
         run: |
           set -euo pipefail
           "${LUNATE_PYTHON38}" -c 'import sys; assert sys.version_info[:2] == (3, 8), sys.version'
-          "${RUNNER_PYTHON}" tests/scripts/test_swebench_adapter_preflight.py
+          python3 tests/scripts/test_swebench_adapter_preflight.py
 
   verify:
     name: verify (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.shard_count }})

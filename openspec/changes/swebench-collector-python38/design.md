@@ -73,6 +73,14 @@ the runner's newer Python. `LUNATE_PYTHON38` fails the test when it names someth
 so the leg cannot pass by skipping; a developer host without a 3.8 interpreter skips the execution and
 keeps the syntax check, which is why the CI leg owns the evidence.
 
+The interpreter comes from the pinned standalone CPython 3.8 build, downloaded and checksum-verified
+in the leg the way the verify leg installs hyperfine, not from `actions/setup-python`: that action
+publishes no 3.8 build for a newer Ubuntu runner image, because 3.8 is past end of life and a new
+image never gets one, so the earlier form of this step failed the `platform` job before it ran
+anything (#1091). Keeping the leg on the current runner image, rather than downgrading the whole
+platform job or adding a second job on an older image, keeps the other platform checks on the same
+interpreter and toolchain as every branch that touches them.
+
 The alternative -- pulling an official `swebench` image inside the gate -- was rejected: the images
 are multi-gigabyte, need a Docker host and emulate x86_64 on arm64 runners, so the leg would cost far
 more than the collector check is worth. The card's failure is interpreter-level (`TypeError` when the
