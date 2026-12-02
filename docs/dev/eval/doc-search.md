@@ -60,8 +60,19 @@ returns at least one hit. Neither probe passes a tool-selection flag: no `--tool
 prepared home's own composition — the one the questions run with. A home that binds embeddings but
 does not enable the tool therefore fails the preflight. A missing tool, a call that never happens,
 the tool's own error or an empty result stops the harness before the first question with that
-message. A binding probe that composed its tool set and then ended by its limit still advances to the
-other two probes, and the off arm runs no probe. The preflight is not a question row.
+message, except for a transport failure. When the search never reached the embeddings endpoint — the
+product's `An error occurred while sending the request.`, a dropped or refused connection, a
+name-resolution or TLS handshake failure, a client timeout — the harness runs that one probe once
+more after a two-second backoff. A status failure, the startup refusal, a provider or model
+rejection, an input-length or chunk-limit `HTTP 400`, a missing tool, a probe with no call and an
+empty result are not retried, so a configuration defect still stops the run at once. Each attempt
+writes `search-attempt-<n>.jsonl` and `.log` under the preflight directory; `search.jsonl` and
+`search.log` keep the decisive attempt, and `search-attempts.json` records per attempt whether it was
+a transport failure, its exit code, its own output and the backoff that followed it. A stop names
+the attempt that failed out of the two, carries that attempt's own output and repeats an earlier
+attempt's reason; a retry that passes prints one line and the arm continues. A binding probe that
+composed its tool set and then ended by its limit still advances to the other two probes, and the
+off arm runs no probe. The preflight is not a question row.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release
@@ -72,9 +83,10 @@ python3 scripts/eval/doc_search.py --lunate-bin src/Lunate.Coding/bin/Release/ne
 
 The run happens in this checkout, not in a container: the questions are about this repository, and
 the tool's index cache is written under the run's own `LUNATE_HOME`. A run writes
-`eval/doc-search/runs/<run-id>/summary.json` and `summary.md`, plus each question's `answer.txt`,
-`record.json`, trajectory and stderr log. The index cache and the raw trajectories are kept out of
-git; the summary and the answers are the evidence a results card commits.
+`eval/doc-search/runs/<run-id>/summary.json` and `summary.md`, each on arm's preflight probes under
+`preflight/<arm>/` (the binding and tool-list logs, and every search attempt), plus each question's
+`answer.txt`, `record.json`, trajectory and stderr log. The index cache and the raw trajectories are
+kept out of git; the summary and the answers are the evidence a results card commits.
 
 ## What a summary records
 

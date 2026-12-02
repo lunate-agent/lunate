@@ -92,6 +92,39 @@ def semantic_search_hit_count(output: str) -> int:
     )
 
 
+# A preflight search that never reached the embeddings endpoint. The product reports the
+# HttpRequestException's own message ("An error occurred while sending the request."), so the
+# harness classifies the tool's output rather than an exception type (#1087).
+SEMANTIC_SEARCH_TRANSPORT_MARKERS = (
+    "an error occurred while sending the request",
+    "the response ended prematurely",
+    "connection reset",
+    "connection refused",
+    "connection closed",
+    "connection aborted",
+    "broken pipe",
+    "unexpected eof",
+    "no such host is known",
+    "name or service not known",
+    "temporary failure in name resolution",
+    "ssl connection could not be established",
+    "the request was canceled due to the configured httpclient.timeout",
+    "the operation timed out",
+    "network is unreachable",
+    "host is down",
+)
+
+
+def semantic_search_transport_failure(output: str) -> bool:
+    """Whether the probe's own error output is a transport failure, not a configuration one.
+
+    A socket, DNS, TLS or client-timeout failure is worth one retry; an HTTP status, a missing
+    tool, an empty result and the startup refusal are not (#1087).
+    """
+    text = output.lower()
+    return any(marker in text for marker in SEMANTIC_SEARCH_TRANSPORT_MARKERS)
+
+
 def semantic_search_probe_failure(trajectory: str) -> str | None:
     """Why the JSON probe did not prove one real search with a hit, or None when it did.
 

@@ -23,6 +23,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -43,6 +44,7 @@ from swebench_support import (  # noqa: E402
     semantic_search_probe_failure,
     semantic_search_refusal,
     semantic_search_tool_list_failure,
+    semantic_search_transport_failure,
 )
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -51,6 +53,10 @@ DEFAULT_LUNATE = REPOSITORY / "src" / "Lunate.Coding" / "bin" / "Release" / "net
 ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
 PREFLIGHT_TIMEOUT_SECONDS = 120
 SEARCH_PREFLIGHT_TIMEOUT_SECONDS = 180
+# One retry after a short backoff when the probe never reached the embeddings endpoint. The wait
+# matches the repository's other bounded-retry first wait (scripts/published_release.py, #1085).
+SEARCH_PREFLIGHT_ATTEMPTS = 2
+SEARCH_PREFLIGHT_BACKOFF_SECONDS = 2.0
 
 
 class PreflightError(RuntimeError):
@@ -356,24 +362,112 @@ def preflight_arm(
             f"arm '{arm_id(model)}' semantic_search preflight failed: {failure}"
         )
 
-    stdout, stderr_text, exit_code = run_preflight_command(
-        semantic_search_probe_command(lunate, model), environ, SEARCH_PREFLIGHT_TIMEOUT_SECONDS
+    run_search_probe(model, environ, lunate, preflight_dir)
+
+
+def run_search_probe(
+    model: dict, environ: dict, lunate: list[str], preflight_dir: Path
+) -> None:
+    """One real search, retried once on a transport failure, with every attempt kept on disk.
+
+    A transport failure never reached the embeddings endpoint: one flaky call says nothing about
+    the home, so it is retried after a short backoff. Every other failure — the startup refusal, a
+    provider or model rejection, an input-length or chunk-limit 400, a missing tool, a probe that
+    makes no call and an empty result — is decided on the attempt that produced it.
+
+    Each attempt writes its own trajectory and log, beside the decisive ``search.jsonl``, and
+    ``search-attempts.json`` records whether each attempt was a transport failure, its exit code,
+    its own output and the backoff that followed it, so a blip and a defect read differently
+    (#1087). A stop names the attempt that failed and repeats an earlier attempt's reason.
+    """
+    arm = arm_id(model)
+    attempts: list[dict] = []
+    for number in range(1, SEARCH_PREFLIGHT_ATTEMPTS + 1):
+        stdout, stderr_text, exit_code = run_preflight_command(
+            semantic_search_probe_command(lunate, model), environ, SEARCH_PREFLIGHT_TIMEOUT_SECONDS
+        )
+        write_text_lf(preflight_dir / f"search-attempt-{number}.jsonl", stdout)
+        write_text_lf(preflight_dir / f"search-attempt-{number}.log", stderr_text)
+        write_text_lf(preflight_dir / "search.jsonl", stdout)
+        write_text_lf(preflight_dir / "search.log", stderr_text)
+        refusal = semantic_search_refusal(stderr_text)
+        if refusal:
+            attempts.append(
+                _attempt_record(number, "refusal", False, exit_code, refusal)
+            )
+            write_search_attempts(preflight_dir, attempts)
+            raise PreflightError(
+                f"arm '{arm}' ran with semantic_search on, but its home did not bind the "
+                f"embeddings profile on attempt {number} of {SEARCH_PREFLIGHT_ATTEMPTS}: "
+                f"{refusal}{_earlier_attempt(attempts)}"
+            )
+        failure = semantic_search_probe_failure(stdout)
+        if failure is None:
+            attempts.append(_attempt_record(number, "passed", False, exit_code, None))
+            write_search_attempts(preflight_dir, attempts)
+            if number > 1:
+                print(
+                    f"doc-search: arm '{arm}' semantic_search preflight passed on attempt "
+                    f"{number} of {SEARCH_PREFLIGHT_ATTEMPTS} after a transport retry "
+                    f"(attempt {number - 1} of {SEARCH_PREFLIGHT_ATTEMPTS}: "
+                    f"{attempts[-2]['reason']})",
+                    file=sys.stderr,
+                )
+            return
+        record = _attempt_record(
+            number,
+            "failed",
+            semantic_search_transport_failure(failure),
+            exit_code,
+            failure,
+        )
+        attempts.append(record)
+        if record["transport"] and number < SEARCH_PREFLIGHT_ATTEMPTS:
+            record["backoffSeconds"] = SEARCH_PREFLIGHT_BACKOFF_SECONDS
+            write_search_attempts(preflight_dir, attempts)
+            print(
+                f"doc-search: arm '{arm}' semantic_search preflight attempt {number} of "
+                f"{SEARCH_PREFLIGHT_ATTEMPTS} failed with a transport error: {failure}; "
+                f"retrying in {SEARCH_PREFLIGHT_BACKOFF_SECONDS:g}s",
+                file=sys.stderr,
+            )
+            time.sleep(SEARCH_PREFLIGHT_BACKOFF_SECONDS)
+            continue
+        write_search_attempts(preflight_dir, attempts)
+        exit_suffix = "" if exit_code in (0, 3, 4) else f" (probe exit {exit_code})"
+        raise PreflightError(
+            f"arm '{arm}' semantic_search preflight failed on attempt {number} of "
+            f"{SEARCH_PREFLIGHT_ATTEMPTS}: {failure}{exit_suffix}{_earlier_attempt(attempts)}"
+        )
+
+
+def _earlier_attempt(attempts: list[dict]) -> str:
+    """The first attempt's own reason when the decisive attempt was a retry, or empty."""
+    if len(attempts) < 2:
+        return ""
+    return (
+        f" (attempt 1 of {SEARCH_PREFLIGHT_ATTEMPTS} failed with a transport error: "
+        f"{attempts[0]['reason']})"
     )
-    write_text_lf(preflight_dir / "search.jsonl", stdout)
-    write_text_lf(preflight_dir / "search.log", stderr_text)
-    refusal = semantic_search_refusal(stderr_text)
-    if refusal:
-        raise PreflightError(
-            f"arm '{arm_id(model)}' ran with semantic_search on, but its home did not bind the "
-            f"embeddings profile: {refusal}"
-        )
-    failure = semantic_search_probe_failure(stdout)
-    if failure:
-        if exit_code not in (0, 3, 4):
-            failure += f" (probe exit {exit_code})"
-        raise PreflightError(
-            f"arm '{arm_id(model)}' semantic_search preflight failed: {failure}"
-        )
+
+
+def _attempt_record(
+    number: int, outcome: str, transport: bool, exit_code: int | None, reason: str | None
+) -> dict:
+    """One search attempt as the attempts record reports it."""
+    return {
+        "attempt": number,
+        "outcome": outcome,
+        "transport": transport,
+        "exitCode": exit_code,
+        "reason": reason,
+    }
+
+
+def write_search_attempts(preflight_dir: Path, attempts: list[dict]) -> None:
+    write_text_lf(
+        preflight_dir / "search-attempts.json", json.dumps(attempts, indent=2) + "\n"
+    )
 
 
 def prepare_on_arm(
