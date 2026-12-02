@@ -152,6 +152,21 @@ start no question. An error or empty result SHALL be reported with the call's ow
 generic preflight message. The preflight is not a question row and its tokens do not enter the
 summary. The off arm SHALL run no preflight.
 
+When the third check's session fails with a transport failure — the request never reached the
+embeddings endpoint, as the product reports `An error occurred while sending the request.` or names a
+dropped connection, a refused connection, a name-resolution failure, a TLS handshake failure or a
+client timeout — the harness SHALL run that one check once more after a short backoff before it stops
+the run. A failure that is not a transport failure SHALL stop the run without a retry: the startup
+refusal, a provider or model rejection, an input-length or chunk-limit `HTTP 400`, a missing tool, a
+probe that makes no call and an empty result set are each decided on their own attempt. The harness
+SHALL write every search attempt's trajectory and log under the preflight directory, beside the
+decisive attempt, and an attempts record that names for each attempt whether it was a transport
+failure, its exit code, its own output and the backoff that followed it, so a run that needed the
+retry reads differently from one that did not. A stop caused by the search check SHALL name the arm,
+the attempt that failed out of the attempts made, and that attempt's own output; when an earlier
+attempt failed, the message SHALL report its reason too. A retry that returns at least one hit SHALL
+continue the arm and SHALL print one line saying the preflight needed the retry.
+
 #### Scenario: The on arm's provider entry carries the preset's chat URL
 
 - **GIVEN** the pinned on arm over OpenRouter
@@ -186,6 +201,30 @@ summary. The off arm SHALL run no preflight.
 - **GIVEN** an on arm whose generated home resolves its embeddings profile
 - **WHEN** the first session lists `semantic_search` and a real call returns at least one hit
 - **THEN** the harness runs every question on that arm with the same prepared home
+
+#### Scenario: A transport failure is retried once and both attempts are recorded
+
+- **GIVEN** an on arm whose first real search fails with a transport error such as
+  `An error occurred while sending the request.`
+- **WHEN** the harness runs the search check again after a short backoff and the second call returns
+  at least one hit
+- **THEN** the harness continues the arm, prints that the preflight needed the retry, and the
+  preflight directory carries both attempts' trajectories, logs and an attempts record
+
+#### Scenario: A transport failure on both attempts stops the run with both attempts
+
+- **GIVEN** an on arm whose real search fails with a transport error on the first attempt and again
+  on the retry
+- **WHEN** the harness stops the run
+- **THEN** it exits nonzero, names the arm, both attempts and the retry's own output, writes no
+  question row, and the attempts record carries both failures
+
+#### Scenario: A non-transport failure is not retried
+
+- **GIVEN** an on arm whose real search fails with an input-length or chunk-limit `HTTP 400`
+- **WHEN** the search check decides the failure
+- **THEN** the harness exits nonzero on that first attempt, names the arm and the call's own output,
+  and makes no retry
 
 #### Scenario: A search error stops the run with its own message
 
