@@ -392,6 +392,30 @@ jobs:
         shell: bash
         run: bash scripts/verify.sh --profile platform
 
+      # The patch collector runs inside the instance image, on the image's `python3` -- 3.8 on the
+      # oldest official images -- so parsing it as 3.8 syntax is weaker than running it there
+      # (#1088). The runner's Python is newer, so this leg remembers it, installs a real 3.8 and
+      # executes the collector's check against it; `LUNATE_PYTHON38` makes that check fail rather
+      # than skip when the interpreter is missing or is not 3.8, so this leg cannot pass silently.
+      - name: Remember the runner's Python
+        shell: bash
+        run: echo "RUNNER_PYTHON=$(command -v python3)" >>"${GITHUB_ENV}"
+
+      - name: Setup Python 3.8 for the SWE-bench patch collector
+        id: python38
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.8'
+
+      - name: The SWE-bench patch collector on the images' Python 3.8
+        shell: bash
+        env:
+          LUNATE_PYTHON38: ${{ steps.python38.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          "${LUNATE_PYTHON38}" -c 'import sys; assert sys.version_info[:2] == (3, 8), sys.version'
+          "${RUNNER_PYTHON}" tests/scripts/test_swebench_adapter_preflight.py
+
   verify:
     name: verify (${{ matrix.os }}, ${{ matrix.shard }}/${{ matrix.shard_count }})
     needs: plan

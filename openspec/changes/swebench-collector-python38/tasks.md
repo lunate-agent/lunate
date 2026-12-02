@@ -2,11 +2,17 @@
 
 - [x] 1.1 Add a test that parses the collector as Python 3.8 syntax, requires the deferred-annotation
       form it uses, and rejects a module-level PEP 585 subscript.
+
 - [x] 1.2 Extend the fake Docker fixture to write `collector.log` and `collector-exit-code`, and add
       an adapter test that a nonzero collector is recorded as a collector failure with its traceback,
       not as an empty patch.
 - [x] 1.3 Add a summary-row test that a `run.json` collector failure reaches the row's `failure` and
       `collectorTraceback` instead of `empty patch`.
+- [x] 1.4 Add a test that executes the collector with a Python 3.8 interpreter over a repository with
+      an edit, a new file and a crash dump, and one that executes the pre-fix annotation form under the
+      same interpreter and requires its `TypeError`, so the check proves its interpreter is 3.8.
+- [x] 1.5 Fail, rather than skip, the execution test when `LUNATE_PYTHON38` names an interpreter that
+      is not 3.8, so a CI leg that lost its interpreter cannot pass silently.
 
 ## 2. The collector and the container script
 
@@ -29,5 +35,7 @@
 - [x] 4.1 Document the collector artifacts and the distinct failure in `eval/README.md`.
 - [x] 4.2 Run the touched test classes, `openspec validate --all --strict` and
       `dotnet csharpier check .`.
-- [x] 4.3 Add the change line to `changes/<pull-request-number>.md` and archive the change as the
+- [x] 4.3 Install Python 3.8 in the CI `platform` job after its platform checks and run the collector's
+      test against it with `LUNATE_PYTHON38`, so the gate executes the collector on the images' Python.
+- [x] 4.4 Add the change line to `changes/<pull-request-number>.md` and archive the change as the
       last commit.

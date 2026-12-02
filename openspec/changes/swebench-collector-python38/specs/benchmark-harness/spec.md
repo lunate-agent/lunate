@@ -7,7 +7,9 @@ the official SWE-bench images ship. Its annotations SHALL be deferred with
 `from __future__ import annotations` or use only 3.8-safe typing, and it SHALL NOT evaluate a PEP 585
 subscript at module level. A test SHALL parse the collector as Python 3.8 syntax and SHALL enforce the
 deferred-annotation form it uses, so a later annotation that 3.8 cannot evaluate fails the test before a
-fifty-instance run.
+fifty-instance run. A test SHALL also execute the collector with a Python 3.8 interpreter, and the CI
+gate SHALL install that interpreter and run the check with it, so the collector is proven by execution
+rather than by its source shape alone.
 
 #### Scenario: A 3.8 image defines the collector's functions
 
@@ -22,6 +24,22 @@ fifty-instance run.
   deferred annotations
 - **WHEN** the collector's Python 3.8 check runs
 - **THEN** the check fails, naming the module-level subscript, so the defect is caught before a run
+
+#### Scenario: A 3.8 interpreter collects a patch
+
+- **GIVEN** a Python 3.8 interpreter and a repository with a tracked edit, an untracked new file and a
+  crash core dump
+- **WHEN** the collector source the adapter writes into an instance is executed with that interpreter
+- **THEN** it exits 0 with no traceback and writes a patch holding the edit and the new file and
+  nothing from the crash dump
+
+#### Scenario: The executing check proves its interpreter is 3.8
+
+- **GIVEN** the collector's pre-fix form, whose `subprocess.CompletedProcess[bytes]` annotation is
+  evaluated at definition time
+- **WHEN** it is executed with the same Python 3.8 interpreter
+- **THEN** it exits nonzero with `TypeError: 'type' object is not subscriptable`, so a newer
+  interpreter could not pass the check in its place
 
 ### Requirement: A collector failure is not an empty patch
 

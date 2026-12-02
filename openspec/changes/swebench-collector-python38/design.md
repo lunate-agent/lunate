@@ -60,8 +60,24 @@ not protect the next annotation someone adds.
 The check is two-part: `ast.parse(source, feature_version=(3, 8))` proves the syntax is 3.8-shaped,
 and the test requires the future import plus rejects a module-level `ast.Subscript` outside
 annotations. The future import protects annotations; the module-level check protects a later
-`X = list[int]`, which the future import cannot save. This is the card's "3.8-shaped syntax check"
-because a real 3.8 interpreter is not available on the build host.
+`X = list[int]`, which the future import cannot save.
+
+### Execute the collector on a real 3.8 in the gate, not only parse it as 3.8
+
+A source-shaped check cannot fail the way the card's run failed: it never evaluates an annotation, so
+it argues about the source rather than proving the collector runs on the image's interpreter. The gate
+therefore installs Python 3.8 in the `platform` job and runs the collector's test with
+`LUNATE_PYTHON38` pointing at it; the test executes the collector over a git repository, and it also
+executes the pre-fix form, whose `TypeError` is what proves the interpreter is really 3.8 rather than
+the runner's newer Python. `LUNATE_PYTHON38` fails the test when it names something that is not 3.8,
+so the leg cannot pass by skipping; a developer host without a 3.8 interpreter skips the execution and
+keeps the syntax check, which is why the CI leg owns the evidence.
+
+The alternative -- pulling an official `swebench` image inside the gate -- was rejected: the images
+are multi-gigabyte, need a Docker host and emulate x86_64 on arm64 runners, so the leg would cost far
+more than the collector check is worth. The card's failure is interpreter-level (`TypeError` when the
+function is defined) and identical on any CPython 3.8; the instance-image run stays the on-arm run's
+evidence.
 
 ### Keep the collector's output as its own artifact and its exit code separate
 
@@ -91,9 +107,10 @@ orchestrator reads it.
   human to inspect. A clean collector exits 0.
 - [An older run has no `collector-exit-code`.] -> The adapter treats the missing file as success,
   exactly as before, so archived artifacts still read.
-- [The test emulates 3.8 with an AST feature version rather than a 3.8 interpreter.] -> The build
-  host has no 3.8 interpreter; the syntax check plus the deferred-annotation rule covers the failure
-  the card found and the next module-level subscript. A real 3.8 run stays a run-host observation.
+- [The gate runs a stock CPython 3.8, not an instance image.] -> The card's failure is
+  interpreter-level, so any 3.8 build reproduces it; the image's git version and `/testbed` layout are
+  not what raised. The executing check is what keeps the source-shaped check honest, and the on-arm
+  run remains the end-to-end evidence.
 
 ## Migration Plan
 

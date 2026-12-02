@@ -137,6 +137,11 @@ with its traceback on the instance row, its prediction is empty, and no official
 requested for it, so a harness bug cannot be read as an agent's empty patch. The collector's own
 `collector.log` and `collector-exit-code` stay beside the diff as evidence.
 
+The CI gate installs a Python 3.8 and executes the collector with it over a repository holding an
+edit, a new file and a crash dump; it also runs the collector's pre-fix annotation form, whose
+`TypeError` proves the interpreter is really 3.8. A host without a 3.8 interpreter parses the
+collector as 3.8 syntax, requires its deferred annotations and skips the execution.
+
 ### ProgramBench is out of scope
 
 ProgramBench is deliberately not covered by this adapter. Its inference images provide a compiled

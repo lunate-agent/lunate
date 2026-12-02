@@ -23,7 +23,9 @@ agent that produced no change.
 - The orchestrator carries the collector's failure reason and traceback into the committed summary
   row, taking precedence over `empty patch`.
 - A test parses the collector as Python 3.8 syntax and requires its annotations to be deferred, so a
-  future PEP 585 annotation is caught before a fifty-instance run.
+  future PEP 585 annotation is caught before a fifty-instance run; the CI gate also installs a Python
+  3.8 and executes the collector with it, so the check is evidence of the image's interpreter rather
+  than of the source's shape.
 - `eval/README.md` documents the collector artifacts and the distinct failure.
 
 ## Capabilities
@@ -45,5 +47,7 @@ None.
 - `scripts/eval/swebench_run.py` — the committed summary row's failure reason.
 - `tests/scripts/test_swebench_adapter.py`, `tests/scripts/test_swebench_adapter_preflight.py`,
   `tests/scripts/test_swebench_run.py` and the fake Docker fixture.
+- `.github/workflows/ci.yml` — the `platform` job installs Python 3.8 and runs the collector's check
+  with it.
 - `eval/README.md`.
 - No product (C#) code, no public API, no new NuGet package, no session-format change.
