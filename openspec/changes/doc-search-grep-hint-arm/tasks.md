@@ -31,5 +31,5 @@
 - [x] 4.1 Update `docs/dev/eval/doc-search.md`: four arms, the locator rule, what the summary records.
 - [x] 4.2 Update `eval/README.md`'s doc-search arm bullet.
 - [x] 4.3 Write `changes/<pull-request-number>.md` and run `dotnet csharpier format .`.
-- [ ] 4.4 Run `openspec validate doc-search-grep-hint-arm --type change --strict`, sync the delta
+- [x] 4.4 Run `openspec validate doc-search-grep-hint-arm --type change --strict`, sync the delta
   specs, then archive the change as the last commit.
