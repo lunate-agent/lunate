@@ -46,7 +46,8 @@ question in the pull request for the reviewer instead of stopping to ask.
 
 ## Specs Are The CLI's Output
 
-`openspec/specs/**` is written by the `openspec-sync-specs` workflow and `openspec archive`, never by hand.
+`openspec/specs/**` is written by the `openspec-sync-specs` workflow and `openspec archive`, never by
+hand — with the one Purpose-only exception below.
 
 - **A conflict under `openspec/specs/**` is never resolved by editing a spec.** `git revert` the archive
   commit, merge `origin/main`, then re-run `openspec archive <change> --yes` as the last commit again.
