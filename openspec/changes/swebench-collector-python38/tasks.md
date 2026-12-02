@@ -27,7 +27,7 @@
 ## 4. Docs and gates
 
 - [x] 4.1 Document the collector artifacts and the distinct failure in `eval/README.md`.
-- [ ] 4.2 Run the touched test classes, `openspec validate --all --strict` and
+- [x] 4.2 Run the touched test classes, `openspec validate --all --strict` and
       `dotnet csharpier check .`.
-- [ ] 4.3 Add the change line to `changes/<pull-request-number>.md` and archive the change as the
+- [x] 4.3 Add the change line to `changes/<pull-request-number>.md` and archive the change as the
       last commit.
