@@ -234,7 +234,7 @@ def read_lunate_row(
     return {
         "instanceId": instance_id,
         "exitCode": exit_code,
-        "completed": exit_code == 0,
+        "completed": exit_code == 0 and instance.get("collectorExitCode") in (None, 0),
         "hasPatch": has_patch,
         "resolved": bool(counts and instance_id in (counts.get("resolvedIds") or [])),
         "spendUsd": spend,
