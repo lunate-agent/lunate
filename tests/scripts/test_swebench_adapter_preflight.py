@@ -50,9 +50,9 @@ def python38_problems(source: str) -> list[str]:
 def python38_interpreter() -> str | None:
     """The Python 3.8 interpreter to execute the collector with, None when the host has none.
 
-    `LUNATE_PYTHON38` names the interpreter the CI gate installs. A value that is missing or is not
-    3.8 fails the calling test instead of skipping it, so a leg that lost its interpreter cannot
-    quietly pass without executing the collector on the images' oldest Python.
+    `LUNATE_PYTHON38` names the interpreter the CI gate installs; a value that is set but cannot run
+    or is not 3.8 fails the calling test instead of skipping it, so a leg that lost its interpreter
+    cannot quietly pass without executing the collector on the images' oldest Python.
     """
     named = os.environ.get("LUNATE_PYTHON38")
     candidates = [named] if named else []
@@ -539,13 +539,17 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         self.assertNotIn("qemu_lunate", patch)
         self.assertNotIn("core.1234", patch)
 
-    def test_the_patch_collector_runs_on_the_images_python_38(self) -> None:
+    def python38_or_skip(self) -> str:
         interpreter = python38_interpreter()
         if interpreter is None:
             self.skipTest(
                 "no Python 3.8 interpreter on this host; install one (uv python install 3.8) "
                 "and export LUNATE_PYTHON38; the CI gate installs one"
             )
+        return interpreter
+
+    def test_the_patch_collector_runs_on_the_images_python_38(self) -> None:
+        interpreter = self.python38_or_skip()
 
         result = self.collect_a_patch(interpreter)
 
@@ -556,12 +560,7 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         self.assertIn("tracked.txt", patch)
 
     def test_the_python38_run_reproduces_the_subscript_the_images_cannot_evaluate(self) -> None:
-        interpreter = python38_interpreter()
-        if interpreter is None:
-            self.skipTest(
-                "no Python 3.8 interpreter on this host; install one (uv python install 3.8) "
-                "and export LUNATE_PYTHON38; the CI gate installs one"
-            )
+        interpreter = self.python38_or_skip()
 
         result = self.collect_a_patch(
             interpreter,
