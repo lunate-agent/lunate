@@ -19,4 +19,4 @@
 
 - [x] 4.1 Write `changes/<pull-request-number>.md`.
 - [x] 4.2 Run `python3 -m unittest tests.scripts.test_spec_archive`, `bash scripts/check-openspec-skills.sh` and `openspec validate openspec-purpose-exception --type change --strict`.
-- [x] 4.3 Sync the delta specs, then archive the change as the last commit.
+- [ ] 4.3 Sync the delta specs, then archive the change as the last commit.
