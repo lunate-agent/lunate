@@ -107,6 +107,12 @@ mount.mkdir(parents=True, exist_ok=True)
     os.environ.get("FAKE_PREFLIGHT_SEARCH_EXIT", "0"), encoding="utf-8"
 )
 (mount / "exit-code").write_text(os.environ.get("FAKE_EXIT", "0"), encoding="utf-8")
+(mount / "collector.log").write_text(
+    os.environ.get("FAKE_COLLECTOR_LOG", ""), encoding="utf-8"
+)
+(mount / "collector-exit-code").write_text(
+    os.environ.get("FAKE_COLLECTOR_EXIT", "0"), encoding="utf-8"
+)
 (mount / "patch.diff").write_text(
     "diff --git a/answer.txt b/answer.txt\\nnew file mode 100644\\n"
     "--- /dev/null\\n+++ b/answer.txt\\n@@ -0,0 +1 @@\\n+42\\n",

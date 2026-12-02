@@ -2026,6 +2026,33 @@ class SwebenchRunRowTests(unittest.TestCase):
         self.assertEqual(185.0, row["seconds"])
         self.assertIsNone(row["failure"])
 
+    def test_a_collector_failure_is_the_row_failure_not_an_empty_patch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = self.run_dir(Path(directory))
+            run = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+            traceback = (
+                "Traceback (most recent call last):\n"
+                "TypeError: 'type' object is not subscriptable\n"
+            )
+            run["instances"][0].update(
+                {
+                    "hasPatch": False,
+                    "collectorExitCode": 1,
+                    "collectorTraceback": traceback,
+                    "failure": "patch collector failed (exit 1): TypeError: 'type' object is not subscriptable",
+                }
+            )
+            (run_dir / "run.json").write_text(json.dumps(run), encoding="utf-8")
+
+            row = swebench_run.read_lunate_row(
+                {}, "alpha__one-1", self.decision_arm(), Path(directory), run_dir, 0
+            )
+
+        self.assertIn("patch collector failed", row["failure"])
+        self.assertNotEqual("empty patch", row["failure"])
+        self.assertEqual(1, row["collectorExitCode"])
+        self.assertIn("Traceback (most recent call last)", row["collectorTraceback"])
+
     def test_a_row_without_run_stamps_has_no_wall_time(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             run_dir = self.run_dir(Path(directory))

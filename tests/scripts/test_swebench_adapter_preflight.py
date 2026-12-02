@@ -1,3 +1,4 @@
+import ast
 import json
 import shutil
 import subprocess
@@ -400,6 +401,33 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         module = load_adapter_module("swebench_adapter_default")
 
         self.assertEqual("SWE-bench/SWE-bench_Verified", module.DEFAULT_DATASET)
+
+    def test_the_patch_collector_parses_as_python38_and_defers_its_annotations(self) -> None:
+        module = load_adapter_module("swebench_adapter_patch_python38")
+        source = module.PATCH_COLLECTOR
+
+        tree = ast.parse(source, feature_version=(3, 8))
+        future = [
+            node
+            for node in tree.body
+            if isinstance(node, ast.ImportFrom)
+            and node.module == "__future__"
+            and any(alias.name == "annotations" for alias in node.names)
+        ]
+        self.assertTrue(
+            future,
+            "the collector must defer its annotations for the images' Python 3.8",
+        )
+        # The future import defers annotations, not a module-level value such as `X = list[int]`.
+        for statement in tree.body:
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                continue
+            for node in ast.walk(statement):
+                if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
+                    self.fail(
+                        "the collector evaluates a PEP 585 subscript at module level "
+                        f"on line {node.lineno}"
+                    )
 
     def test_the_patch_collector_keeps_new_files_and_skips_baseline_untracked(self) -> None:
         if shutil.which("git") is None:

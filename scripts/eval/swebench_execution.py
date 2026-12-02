@@ -14,6 +14,8 @@ from pathlib import Path
 from swebench_support import fail, instance_image, run_command, utc_now
 
 PATCH_COLLECTOR = '''\
+from __future__ import annotations
+
 import subprocess
 import sys
 from pathlib import Path
@@ -63,7 +65,9 @@ if [ -n "${LUNATE_MAX_TIME:-}" ]; then args+=(--max-time "$LUNATE_MAX_TIME"); fi
 code=$?
 echo "$code" > /lunate-run/exit-code
 python3 /lunate-run/collect_patch.py /testbed /lunate-run/baseline-untracked.txt \\
-    /lunate-run/patch.diff >> /lunate-run/lunate.log 2>&1 || true
+    /lunate-run/patch.diff > /lunate-run/collector.log 2>&1
+echo "$?" > /lunate-run/collector-exit-code
+cat /lunate-run/collector.log >> /lunate-run/lunate.log
 exit 0
 """
 
@@ -154,20 +158,50 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         lunate_exit = client_code
     patch = run_dir / "patch.diff"
     trajectory = run_dir / "trajectory.jsonl"
+    collector_exit = _read_int(run_dir / "collector-exit-code")
+    collector_log = _read_text(run_dir / "collector.log")
+    collector_failure = None
+    collector_traceback = None
+    if collector_exit not in (None, 0):
+        collector_traceback = collector_log.strip() or None
+        detail = next(
+            (line.strip() for line in reversed(collector_log.splitlines()) if line.strip()),
+            None,
+        )
+        collector_failure = f"patch collector failed (exit {collector_exit})"
+        if detail:
+            collector_failure += f": {detail}"
     return {
         "instanceId": instance_id,
         "image": image,
         "startedAt": started,
         "finishedAt": utc_now(),
         "exitCode": lunate_exit,
-        "completed": lunate_exit == 0,
+        "completed": lunate_exit == 0 and collector_failure is None,
         "patchPath": f"{instance_id}/patch.diff",
         "trajectoryPath": f"{instance_id}/trajectory.jsonl",
-        "hasPatch": patch.is_file() and patch.stat().st_size > 0,
+        "hasPatch": patch.is_file() and patch.stat().st_size > 0 and collector_failure is None,
         "hasTrajectory": trajectory.is_file() and trajectory.stat().st_size > 0,
+        "collectorExitCode": collector_exit,
+        "collectorTraceback": collector_traceback,
+        "failure": collector_failure,
         "container": name,
         "containerClientExit": client_code,
     }
+
+
+def _read_int(path: Path) -> int | None:
+    try:
+        return int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
 
 
 def write_predictions(run_root: Path, results: list[dict], model: str) -> Path:
@@ -176,7 +210,11 @@ def write_predictions(run_root: Path, results: list[dict], model: str) -> Path:
         for result in results:
             instance_id = result["instanceId"]
             patch_path = run_root / result["patchPath"]
-            patch = patch_path.read_text(encoding="utf-8", errors="replace") if patch_path.is_file() else ""
+            patch = (
+                patch_path.read_text(encoding="utf-8", errors="replace")
+                if result.get("hasPatch") and patch_path.is_file()
+                else ""
+            )
             record = {
                 "instance_id": instance_id,
                 "model_name_or_path": model,
