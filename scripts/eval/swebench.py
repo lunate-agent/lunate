@@ -34,7 +34,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from swebench_artifacts import redact_tree, write_run_json
-from swebench_execution import PATCH_COLLECTOR, evaluate, run_instance, write_predictions
+from swebench_execution import (
+    PATCH_COLLECTOR,
+    evaluate,
+    load_framing,
+    run_instance,
+    write_predictions,
+)
 from swebench_preflight import run_preflight
 from swebench_support import (
     DEFAULT_DATASET,
@@ -49,6 +55,7 @@ from swebench_support import (
     home_credentials,
     instance_image,
     load_dataset,
+    normalize_tools,
     select_instances,
     semantic_search_probe_failure,
     semantic_search_refusal,
@@ -156,6 +163,22 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
             "arm can enable optional tools and bind usages (credentials stay environment-only)"
         ),
     )
+    parser.add_argument(
+        "--framing",
+        metavar="PATH",
+        help=(
+            "prompt template whose text wraps the instance's problem statement, which replaces its "
+            "{{problem_statement}} placeholder; without it the prompt is the bare issue text"
+        ),
+    )
+    parser.add_argument(
+        "--tools",
+        metavar="LIST",
+        help=(
+            "comma-separated tool names passed to Lunate's own --tools selection, so the arm runs "
+            "with exactly that tool set; without it Lunate composes its full set"
+        ),
+    )
     parser.add_argument("--docker", default="docker", metavar="PATH", help="Docker client (default: docker)")
     parser.add_argument(
         "--preflight",
@@ -215,6 +238,10 @@ def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
 
 def execute(args: argparse.Namespace) -> int:
     check_usage(args)
+    # Both decide what the model is told and which tools it may call, so they are settled before
+    # Docker or an image is touched: a framing that dropped the issue would still spend the run.
+    args.tools = normalize_tools(args.tools)
+    args.framing_text = load_framing(Path(args.framing)) if args.framing else None
     evaluate_mode = (
         "never" if (args.preflight or args.dry_run) else (args.evaluate or "auto")
     )
@@ -277,6 +304,8 @@ def execute(args: argparse.Namespace) -> int:
         "maxTimeSeconds": args.max_time,
         "maxWorkers": args.max_workers,
         "lunateHome": args.lunate_home,
+        "framing": args.framing,
+        "tools": args.tools,
         "instances": [],
         "evaluation": {"requested": False},
     }

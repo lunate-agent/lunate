@@ -6,38 +6,38 @@
   "instancesFile": "instances.txt",
   "models": [
     {
-      "arm": "semantic-search-off",
+      "arm": "framed",
       "tool": "lunate",
       "tier": "budget",
       "id": "opencode-go/deepseek-v4.1-flash",
       "credential": "OPENCODE_GO_API_KEY",
       "semanticSearch": "off",
-      "note": "The budget model as the product ships it: semantic_search off, no prepared home."
+      "framing": "framings/swebench-task-template.md",
+      "note": "The budget model with mini-swe-agent's SWE-bench task template around the issue — workflow, boundaries and a hard stop when the fix is verified — and the product's full tool set, at the 50-step default. The framed arm of the comparison."
     },
     {
-      "arm": "semantic-search-on",
+      "arm": "framed-minimal",
       "tool": "lunate",
       "tier": "budget",
       "id": "opencode-go/deepseek-v4.1-flash",
       "credential": "OPENCODE_GO_API_KEY",
-      "semanticSearch": "on",
-      "embeddings": {
-        "id": "openrouter/openai/text-embedding-3-small",
-        "credential": "OPENROUTER_API_KEY"
-      },
-      "note": "The same budget model with semantic_search enabled; its generated home adds tools.extra and usages.embeddings, nothing else. The embeddings go through OpenRouter — the route the #1028 comparison used — so the two runs are comparable and no Google key is needed."
+      "semanticSearch": "off",
+      "framing": "framings/swebench-task-template.md",
+      "tools": ["read", "write", "edit", "bash"],
+      "note": "The same framing and stop as the framed arm, with the tool set restricted to read, write, edit and bash through the CLI's own --tools selection, so the arm measures the framing without the optional tools. 50 steps."
     },
     {
-      "arm": "baseline",
-      "tool": "mini-swe-agent",
+      "arm": "off-fresh",
+      "tool": "lunate",
       "tier": "budget",
       "id": "opencode-go/deepseek-v4.1-flash",
       "credential": "OPENCODE_GO_API_KEY",
-      "note": "mini-swe-agent on the same subset and model; it has no semantic_search, so there is one baseline arm."
+      "semanticSearch": "off",
+      "note": "The off arm of fifty-instance-off-baseline, configuration unchanged: no framing, all tools, no prepared home. Rerun in this same run on the fixed patch collector (#1088), so its numbers against fifty-instance-off-baseline differ by the collector fix alone and the framed arms are read against a control from this run."
     }
   ],
   "limits": {
-    "maxCostUsd": 4,
+    "maxCostUsd": 3,
     "maxTimeSeconds": 1800
   },
   "instanceTimeoutSeconds": 1800,
@@ -47,7 +47,7 @@
     "version": "2.4.6",
     "command": "mini-extra",
     "stepLimit": 50,
-    "costLimitUsd": 4,
+    "costLimitUsd": 3,
     "models": {
       "opencode-go/deepseek-v4.1-flash": "opencode_go/deepseek-v4.1-flash"
     },

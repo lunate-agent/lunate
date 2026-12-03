@@ -30,9 +30,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from swebench_run_support import (
     arm_chat_model,
     arm_credentials,
+    arm_framing,
     arm_id,
     arm_instance_spend,
     arm_tool,
+    arm_tools,
+    arm_tools_flag,
     decision_home_files,
     decision_model_id,
     elapsed_seconds,
@@ -167,6 +170,14 @@ def adapter_command(
         lunate_home = definition.get("_lunate_home")
     if lunate_home:
         command += ["--lunate-home", lunate_home]
+    # The arm's framing and tool selection are its prompt and its product flags; an arm that names
+    # neither passes neither, so the off control keeps the bare issue and the product's full set.
+    framing = arm_framing(model)
+    if framing:
+        command += ["--framing", str((Path(definition["_config_dir"]) / framing).resolve())]
+    tools = arm_tools_flag(model)
+    if tools:
+        command += ["--tools", tools]
     for name in (*arm_credentials(model), "DOTNET_EnableWriteXorExecute"):
         if os.environ.get(name):
             command += ["--env", name]
@@ -242,6 +253,8 @@ def read_lunate_row(
         "decisionSteps": totals["decisionSteps"],
         "semanticSearchCalls": totals["semanticSearchCalls"],
         "embeddingCalls": totals["embeddingCalls"],
+        "framing": arm_framing(model),
+        "tools": arm_tools(model),
         "seconds": elapsed_seconds(instance.get("startedAt"), instance.get("finishedAt")),
         "inputTokens": totals["inputTokens"],
         "outputTokens": totals["outputTokens"],
@@ -279,6 +292,27 @@ def run_arm(
     # The arms are data: the run executes exactly the entries whose tool this arm runs, so two
     # budget arms and one baseline are three independent rows rather than a tier grid.
     models = [model for model in definition["models"] if arm_tool(model) == tool]
+    if not models:
+        # A pinned definition may name no arm for this tool — the framed comparison names three
+        # Lunate arms and is read against a committed baseline — so the arm is a complete, empty
+        # pass rather than a loop that pulls or removes an image for instances it has no arm for.
+        return {
+            "runId": definition["_run_id"],
+            "arm": arm,
+            "startedAt": definition["_started_at"],
+            "finishedAt": utc_now(),
+            "dataset": definition["dataset"],
+            "split": definition["split"],
+            "subset": subset,
+            "maxCostUsd": float(definition["limits"]["maxCostUsd"]),
+            "arms": [],
+            "total": len(subset),
+            "totalSpendUsd": round(initial_spent, 6),
+            "capReached": False,
+            "failed": False,
+            "shortArms": [],
+            "hostArchitecture": platform.machine(),
+        }
     if subset:
         for model in models:
             if semantic_search_enabled(model):
@@ -340,6 +374,10 @@ def run_arm(
             # the numbers; a definition without arm names keeps its tool and tier identifiers.
             arm_summary["armId"] = arm_id(model)
             arm_summary["tool"] = tool
+        # The framing and the tool selection decide what the arm's numbers mean, so they travel
+        # with them; an unframed, unrestricted arm records none/all tools rather than nothing.
+        arm_summary["framing"] = arm_framing(model)
+        arm_summary["tools"] = arm_tools(model)
         if semantic_search_enabled(model):
             arm_summary["semanticSearch"] = "on"
             arm_summary["embeddingsModel"] = embeddings_model_id(model)
@@ -443,6 +481,7 @@ def main(argv: list[str] | None = None) -> int:
             "_run_id": args.run_id,
             "_subset": subset,
             "_started_at": utc_now(),
+            "_config_dir": str(config_path.parent.resolve()),
             "_lunate_bin": args.lunate_bin,
             "_lunate_home": args.lunate_home,
             "_eval_python": args.eval_python,

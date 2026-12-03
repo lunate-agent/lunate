@@ -119,6 +119,8 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
             "--max-time",
             "--max-workers",
             "--lunate-home",
+            "--framing",
+            "--tools",
             "--preflight",
         ):
             self.assertIn(flag, result.stdout)

@@ -65,6 +65,7 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         container_script = (instance / "run.sh").read_text()
         self.assertIn('/opt/lunate/lunate "${args[@]}"', container_script)
         self.assertIn("args=(-p --json --yolo", container_script)
+        self.assertIn("LUNATE_TOOLS", container_script)
         self.assertIn("prompt.md", container_script)
         self.assertIn("collector.log", container_script)
         self.assertIn("collector-exit-code", container_script)
@@ -76,6 +77,110 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         environment = (self.docker_args.parent / (self.docker_args.name + ".envs")).read_text()
         self.assertIn("FAKE_API_KEY", environment)
         self.assertNotIn(SECRET, environment)
+
+    def framing(self, text: str) -> Path:
+        path = self.tmp / "framing.md"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_a_framing_wraps_the_issue_and_the_tool_selection_reaches_the_agent(self) -> None:
+        framing = self.framing(
+            "<!-- the reader's note: equivalent to mini-swe-agent's template -->\n"
+            "## Workflow\n\nFix the issue:\n\n{{problem_statement}}\n\n## Stop\n\nStop when verified.\n"
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-framed",
+                "--env",
+                "FAKE_API_KEY",
+                "--framing",
+                str(framing),
+                "--tools",
+                "read, write,edit,bash",
+            )
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        instance = self.run_root("run-framed") / "alpha__one-1"
+        prompt = (instance / "prompt.md").read_text()
+        # The issue is in the template at its placeholder, and the reader's comment is not sent.
+        self.assertIn("Fix the issue:\n\nFix the alpha parser.", prompt)
+        self.assertIn("## Stop", prompt)
+        self.assertNotIn("{{problem_statement}}", prompt)
+        self.assertNotIn("<!--", prompt)
+        self.assertNotIn("reader's note", prompt)
+        # The selection is normalised once and reaches the product's own flag inside the image.
+        arguments = json.loads(self.docker_args.read_text())
+        self.assertIn("LUNATE_TOOLS=read,write,edit,bash", arguments)
+        self.assertIn('--tools "$LUNATE_TOOLS"', (instance / "run.sh").read_text())
+        run = json.loads((self.run_root("run-framed") / "run.json").read_text())
+        self.assertEqual(str(framing), run["framing"])
+        self.assertEqual("read,write,edit,bash", run["tools"])
+
+    def test_a_framing_without_the_issue_placeholder_is_refused(self) -> None:
+        framing = self.framing("Fix whatever is broken.\n")
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-no-placeholder",
+                "--env",
+                "FAKE_API_KEY",
+                "--framing",
+                str(framing),
+            )
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("{{problem_statement}}", result.stderr)
+        self.assertFalse(self.docker_args.exists())
+        self.assertFalse(self.run_root("run-no-placeholder").exists())
+
+    def test_a_missing_framing_file_is_refused(self) -> None:
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-missing-framing",
+                "--env",
+                "FAKE_API_KEY",
+                "--framing",
+                str(self.tmp / "absent.md"),
+            )
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("absent.md", result.stderr)
+        self.assertFalse(self.docker_args.exists())
+
+    def test_an_empty_tool_selection_is_refused(self) -> None:
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-empty-tools",
+                "--env",
+                "FAKE_API_KEY",
+                "--tools",
+                " , ",
+            )
+        )
+
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("comma-separated list of tool names", result.stderr)
+        self.assertFalse(self.docker_args.exists())
 
     def test_a_lunate_home_carries_only_settings_and_providers(self) -> None:
         home = self.tmp / "home"

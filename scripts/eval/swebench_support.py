@@ -173,6 +173,21 @@ def run_command(command: list[str], **kwargs) -> subprocess.CompletedProcess:
         fail(f"command not found: {command[0]}")
 
 
+def normalize_tools(value: str | None) -> str | None:
+    """The product's own ``--tools`` value: comma separated, trimmed, never empty.
+
+    The harness passes a Lunate arm's tool selection straight to the product's flag, so it accepts
+    the same shape the flag does. An empty selection is a usage error rather than a silent full
+    tool set, because an arm that named but lost its restriction would stop being the arm it says.
+    """
+    if value is None:
+        return None
+    names = [name.strip() for name in value.split(",") if name.strip()]
+    if not names:
+        fail("usage: --tools expects a comma-separated list of tool names")
+    return ",".join(names)
+
+
 def check_usage(args: argparse.Namespace) -> None:
     if not args.instance:
         fail("usage: --instance <id> or --dry-run <id> is required")
