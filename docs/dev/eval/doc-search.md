@@ -4,7 +4,7 @@ The code benchmark decides whether the optional `semantic_search` tool helps an 
 function; this eval asks the question the tool was built for: can an agent find a requirement, a
 decision or a documented fact when the answer is prose in `openspec/specs/`, `adr/` or `docs/`?
 
-The question set is fixed, the three arms are fixed, and a run's summary carries both, so a number
+The question set is fixed, the arms are fixed, and a run's summary carries both, so a number
 can always be read against the configuration that produced it.
 
 ## The question set
@@ -21,16 +21,32 @@ user-visible outcome rather than the trajectory: an arm is resolved on a questio
 final answer names both. How the file was found — `grep`, `read` or `semantic_search` — is not
 scored directly; the `semantic_search` call count is measured beside it.
 
-## The three arms
+## The four arms
 
 [`eval/doc-search/run.json`](../../../eval/doc-search/run.json) names the budget model and the arms
 as data:
 
-| Arm | `semantic_search` | Difference |
-| --- | --- | --- |
-| `tool-off` | off | No prepared `LUNATE_HOME`; the product as it ships. |
-| `tool-on` | on | A prepared home whose `tools.extra` names the tool and whose `usages.embeddings` binds `openrouter/openai/text-embedding-3-small`. |
-| `tool-on-hint` | on | The same home, plus a prompt hint to locate the answer with `semantic_search` first. |
+| Arm | `semantic_search` | Hint names | Difference |
+| --- | --- | --- | --- |
+| `tool-off` | off | — | No prepared `LUNATE_HOME`; the product as it ships. |
+| `tool-off-grep-hint` | off | `grep` | The same configuration, plus a prompt hint to locate the answer with `grep`/`find` first. |
+| `tool-on` | on | — | A prepared home whose `tools.extra` names the tool and whose `usages.embeddings` binds `openrouter/openai/text-embedding-3-small`. |
+| `tool-on-hint` | on | `semantic_search` | The same home, plus a prompt hint to locate the answer with `semantic_search` first. |
+
+The grep-hint arm is the control that makes the hinted arm's result attributable: it carries the
+same kind of instruction as `tool-on-hint` — locate the relevant file first, then read it — but it
+points at the locators every arm already has, so a `tool-on-hint` win over `tool-off` is only the
+tool's when it also beats `tool-off-grep-hint`. A definition may omit it; `tool-off`, `tool-on` and
+`tool-on-hint` are required, and no other arm id is accepted.
+
+A hint is judged by what it points at, not by the arm's tool state. A hint must name exactly one
+locator: `semantic_search`, or `grep`/`find`. An off arm may carry a grep hint, because those tools
+are always available to it; an off arm may not carry a hint that points at `semantic_search`,
+because the arm does not offer the tool; and an arm whose role carries no hint may not add one. A
+hint that names neither locator, or both, is a definition error, and the loader stops before the
+first question naming the arm. The summary records the locator each arm's hint names — beside the
+arm and in every question row — so the per-question flips off → grep-hint → semantic-hint read from
+one summary.
 
 The on arms bind `openrouter/openai/text-embedding-3-small` over OpenRouter — the route the #1028
 code comparison used — so the two runs are comparable and no Google key is needed. The generated
@@ -40,11 +56,12 @@ models.dev catalog does not list OpenRouter's embedding route, the home also car
 `models.json` overlay under the OpenRouter provider; the product resolves the profile from those
 three files exactly as it would from a user's own home.
 
-All three arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
+All four arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
 set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
 harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) passes each
-arm's declared chat model as `--model`, refuses a definition with a missing arm, a duplicate arm,
-an on arm without an embeddings model, an off arm with one, or no positive cap, and refuses to
+arm's declared chat model as `--model`, refuses a definition with a missing required arm, an arm
+outside the four, a duplicate arm, an on arm without an embeddings model, an off arm with one, a
+hint that names no single locator or one its arm does not offer, or no positive cap, and refuses to
 start when a credential variable its arms name is not set.
 
 Before any question runs, each on arm gets three probes with its prepared home. The binding probe
@@ -72,7 +89,7 @@ a transport failure, its exit code, its own output and the backoff that followed
 the attempt that failed out of the two, carries that attempt's own output and repeats an earlier
 attempt's reason; a retry that passes prints one line and the arm continues. A binding probe that
 composed its tool set and then ended by its limit still advances to the other two probes, and the
-off arm runs no probe. The preflight is not a question row.
+off arms run no probe. The preflight is not a question row.
 
 ```bash
 dotnet build src/Lunate.Coding -c Release
@@ -90,11 +107,14 @@ kept out of git; the summary and the answers are the evidence a results card com
 
 ## What a summary records
 
-Per question and per arm: whether the expected file and section were found, steps, input and output
-tokens, spend, `semantic_search` calls, wall time and the exit code. A step is a chat-model usage
+Per question and per arm: the arm id, its hint text and the locator that hint names, whether the
+expected file and section were found, steps, input and output tokens, spend, `semantic_search`
+calls, wall time and the exit code. A step is a chat-model usage
 record; a `semantic_search` call is a `tool_call_start` event naming the tool, so a tool call inside
-a step never becomes a step. Per arm: its id, resolved count, spend, steps, summed tokens, summed
-search calls and cost per resolved question. A question whose usage record carries no price makes
+a step never becomes a step. Per arm: its id, its hint text and locator, resolved count, spend,
+steps, summed tokens, summed search calls and cost per resolved question; `summary.md` renders the
+locator in a `Hint` column of both the arm table and the per-question table, so a question's rows
+for all four arms read side by side. A question whose usage record carries no price makes
 the run unpriced and stops it, and reaching the cap stops it with the spend and the limit stop
 recorded.
 

@@ -1,7 +1,7 @@
-"""The prose doc-search eval: the committed set, its definition, and the three-arm harness.
+"""The prose doc-search eval: the committed set, its definition, and the four-arm harness.
 
 The harness is ``scripts/eval/doc_search.py``. These tests need neither credentials nor a live
-model: the three arms drive a fake Lunate binary that writes the same JSON event lines print mode
+model: the arms drive a fake Lunate binary that writes the same JSON event lines print mode
 writes.
 """
 
@@ -30,6 +30,10 @@ EMBEDDINGS = "openrouter/openai/text-embedding-3-small"
 HINT = (
     "Locate the answer with semantic_search first: search for the concept in the question, "
     "then read the file and section it returns. Do not answer from memory."
+)
+GREP_HINT = (
+    "Locate the relevant file first with grep before answering: search for a distinctive phrase "
+    "from the question, then read the file and section it returns. Do not answer from memory."
 )
 
 FAKE_LUNATE = '''\
@@ -212,6 +216,24 @@ def three_arms() -> list[dict]:
     ]
 
 
+def four_arms() -> list[dict]:
+    """The three arms plus the grep-hint control, in the committed order."""
+    off, on, on_hint = three_arms()
+    return [
+        off,
+        {
+            "arm": "tool-off-grep-hint",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "off",
+            "hint": GREP_HINT,
+        },
+        on,
+        on_hint,
+    ]
+
+
 def definition(arms: list[dict] | None = None, cap: float = 2.0) -> dict:
     return {
         "schemaVersion": 1,
@@ -289,18 +311,45 @@ class DocSearchDefinitionTests(unittest.TestCase):
             self.load(document)
         self.assertIn(expected, str(raised.exception))
 
-    def test_the_committed_definition_names_the_three_arms_and_the_cap(self):
+    def test_the_committed_definition_names_the_four_arms_and_the_cap(self):
         loaded = doc_search.load_definition(DEFINITION)
         by_arm = {model["arm"]: model for model in loaded["models"]}
-        self.assertEqual(sorted(by_arm), ["tool-off", "tool-on", "tool-on-hint"])
+        self.assertEqual(
+            sorted(by_arm),
+            ["tool-off", "tool-off-grep-hint", "tool-on", "tool-on-hint"],
+        )
         self.assertEqual({model["id"] for model in loaded["models"]}, {MODEL})
         self.assertEqual(by_arm["tool-off"]["semanticSearch"], "off")
         self.assertNotIn("embeddings", by_arm["tool-off"])
+        self.assertNotIn("hint", by_arm["tool-off"])
+        self.assertEqual(by_arm["tool-off-grep-hint"]["semanticSearch"], "off")
+        self.assertNotIn("embeddings", by_arm["tool-off-grep-hint"])
+        self.assertEqual(
+            doc_search.hint_locator(by_arm["tool-off-grep-hint"]["hint"]), "grep"
+        )
+        self.assertNotIn("semantic_search", by_arm["tool-off-grep-hint"]["hint"])
         self.assertEqual(by_arm["tool-on"]["embeddings"]["id"], EMBEDDINGS)
         self.assertEqual(by_arm["tool-on-hint"]["embeddings"]["id"], EMBEDDINGS)
-        self.assertIn("semantic_search", by_arm["tool-on-hint"]["hint"])
+        self.assertEqual(
+            doc_search.hint_locator(by_arm["tool-on-hint"]["hint"]), "semantic_search"
+        )
         self.assertNotIn("hint", by_arm["tool-on"])
         self.assertEqual(loaded["limits"]["maxCostUsd"], 2.0)
+
+    def test_the_three_arm_definition_still_validates_unchanged(self):
+        loaded = self.load(definition(three_arms()))
+
+        self.assertEqual(
+            [model["arm"] for model in loaded["models"]],
+            ["tool-off", "tool-on", "tool-on-hint"],
+        )
+
+    def test_a_hint_on_an_off_arm_is_accepted_and_records_its_locator(self):
+        loaded = self.load(definition(four_arms()))
+        by_arm = {model["arm"]: model for model in loaded["models"]}
+
+        self.assertEqual(by_arm["tool-off-grep-hint"]["hint"], GREP_HINT)
+        self.assertEqual(doc_search.hint_locator(GREP_HINT), "grep")
 
     def test_the_committed_on_arms_bind_the_openrouter_route(self):
         loaded = doc_search.load_definition(DEFINITION)
@@ -348,9 +397,56 @@ class DocSearchDefinitionTests(unittest.TestCase):
         del broken[2]["hint"]
         self.assert_refused(definition(broken), "must carry its hint text")
 
+    def test_an_off_arm_with_a_semantic_hint_is_refused(self):
+        broken = four_arms()
+        broken[1]["hint"] = HINT
+        self.assert_refused(
+            definition(broken), "is off, so its hint cannot point at semantic_search"
+        )
+
+    def test_a_hint_that_names_no_locator_is_refused(self):
+        broken = four_arms()
+        broken[1]["hint"] = "Read the file that answers the question before answering."
+        self.assert_refused(definition(broken), "names no locator")
+
+    def test_a_semantic_hint_that_names_no_locator_is_refused(self):
+        broken = four_arms()
+        broken[3]["hint"] = "Read the file that answers the question before answering."
+        self.assert_refused(definition(broken), "names no locator")
+
+    def test_a_hint_that_names_two_locators_is_refused(self):
+        broken = four_arms()
+        broken[3]["hint"] = "Locate the file with grep or semantic_search before answering."
+        self.assert_refused(definition(broken), "names two locators")
+
+    def test_a_semantic_hint_arm_naming_grep_is_refused(self):
+        broken = four_arms()
+        broken[3]["hint"] = GREP_HINT
+        self.assert_refused(definition(broken), "its hint must name semantic_search")
+
+    def test_a_hint_on_an_arm_without_one_is_refused(self):
+        broken = four_arms()
+        broken[2]["hint"] = GREP_HINT
+        self.assert_refused(definition(broken), "is not a hint arm")
+
+    def test_an_arm_outside_the_four_is_refused(self):
+        broken = four_arms()
+        broken.append(
+            {
+                "arm": "tool-on-grep-hint",
+                "tier": "budget",
+                "id": MODEL,
+                "credential": "CHAT_KEY",
+                "semanticSearch": "on",
+                "embeddings": {"id": EMBEDDINGS, "credential": "EMBED_KEY"},
+                "hint": GREP_HINT,
+            }
+        )
+        self.assert_refused(definition(broken), "may name only the arms")
+
 
 class DocSearchHarnessTests(unittest.TestCase):
-    """The three-arm run, with a fake Lunate writing print-mode's JSON lines."""
+    """The arm runs, with a fake Lunate writing print-mode's JSON lines."""
 
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -460,6 +556,47 @@ class DocSearchHarnessTests(unittest.TestCase):
             [model["arm"] for model in summary["definition"]["models"]],
             ["tool-off", "tool-on", "tool-on-hint"],
         )
+
+    def test_the_grep_hint_arm_runs_off_with_its_hint_and_no_preflight(self):
+        self.config_path.write_text(json.dumps(definition(four_arms())), encoding="utf-8")
+
+        code, run_dir = self.execute()
+
+        self.assertEqual(code, 0)
+        calls = self.calls()
+        # Four arms over two questions, and three probes for each of the two on arms.
+        self.assertEqual(len(calls), 14)
+        questions = [call for call in calls if "--no-session" not in call["argv"]]
+        self.assertEqual(len(questions), 8)
+        grep_arm = [call for call in questions if GREP_HINT in call["prompt"]]
+        self.assertEqual(len(grep_arm), 2)
+        # The off arm carries no prepared home, and so no preflight of its own.
+        self.assertTrue(all(call["home"] == "" for call in grep_arm))
+        for call in grep_arm:
+            self.assertEqual(call["argv"][call["argv"].index("--model") + 1], MODEL)
+        self.assertEqual(len(self.search_probes()), 2)
+
+        summary = self.summary(run_dir)
+        by_arm = {arm["armId"]: arm for arm in summary["arms"]}
+        self.assertEqual(
+            list(by_arm),
+            ["tool-off", "tool-off-grep-hint", "tool-on", "tool-on-hint"],
+        )
+        grep = by_arm["tool-off-grep-hint"]
+        self.assertEqual(grep["semanticSearch"], "off")
+        self.assertEqual(grep["hint"], GREP_HINT)
+        self.assertEqual(grep["hintLocator"], "grep")
+        self.assertEqual(grep["resolved"], 2)
+        self.assertEqual(grep["semanticSearchCalls"], 0)
+        self.assertEqual(by_arm["tool-on-hint"]["hintLocator"], "semantic_search")
+        self.assertIsNone(by_arm["tool-off"]["hintLocator"])
+        for arm in summary["arms"]:
+            for row in arm["instances"]:
+                self.assertEqual(row["hint"], arm["hint"])
+                self.assertEqual(row["hintLocator"], arm["hintLocator"])
+        rendered = (run_dir / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| Hint |", rendered)
+        self.assertIn("| `tool-off-grep-hint` | `" + MODEL + "` | off | grep |", rendered)
 
     def test_every_question_passes_the_arms_declared_chat_model(self):
         other = "opencode-go/other-budget-model"
