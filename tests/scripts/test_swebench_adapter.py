@@ -66,6 +66,12 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertIn('/opt/lunate/lunate "${args[@]}"', container_script)
         self.assertIn("args=(-p --json --yolo", container_script)
         self.assertIn("prompt.md", container_script)
+        self.assertIn("collector.log", container_script)
+        self.assertIn("collector-exit-code", container_script)
+        self.assertIn(
+            "from __future__ import annotations",
+            (instance / "collect_patch.py").read_text(),
+        )
         self.assertIn("Fix the alpha parser.", (instance / "prompt.md").read_text())
         environment = (self.docker_args.parent / (self.docker_args.name + ".envs")).read_text()
         self.assertIn("FAKE_API_KEY", environment)
@@ -359,6 +365,49 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertTrue((self.run_root("run-7") / "alpha__one-1" / "image-pull.log").is_file())
         self.assertIn("pulling example/alpha-one:latest", result.stderr)
+
+    def test_a_patch_collector_failure_is_reported_as_itself(self) -> None:
+        traceback = (
+            "Traceback (most recent call last):\n"
+            '  File "/lunate-run/collect_patch.py", line 8, in <module>\n'
+            "    def git(*args: str) -> subprocess.CompletedProcess[bytes]:\n"
+            "TypeError: 'type' object is not subscriptable\n"
+        )
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-10",
+                "--evaluate",
+                "always",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_COLLECTOR_EXIT="1", FAKE_COLLECTOR_LOG=traceback
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("patch collector failed", result.stderr)
+        instance = self.run_root("run-10") / "alpha__one-1"
+        self.assertTrue((instance / "collector.log").is_file())
+        self.assertTrue((instance / "patch.diff").is_file())
+        run = json.loads((self.run_root("run-10") / "run.json").read_text())
+        row = run["instances"][0]
+        self.assertFalse(row["completed"])
+        self.assertFalse(row["hasPatch"])
+        self.assertEqual(1, row["collectorExitCode"])
+        self.assertIn("patch collector failed", row["failure"])
+        self.assertIn("TypeError: 'type' object is not subscriptable", row["failure"])
+        self.assertIn("Traceback (most recent call last)", row["collectorTraceback"])
+        self.assertFalse(run["evaluation"]["requested"])
+        prediction = json.loads(
+            (self.run_root("run-10") / "predictions.jsonl").read_text().splitlines()[0]
+        )
+        self.assertEqual("", prediction["model_patch"])
 
     def test_a_non_zero_lunate_exit_is_an_honest_failure(self) -> None:
         result = self.run_adapter(

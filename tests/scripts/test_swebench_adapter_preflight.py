@@ -1,4 +1,6 @@
+import ast
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -11,6 +13,70 @@ from swebench_adapter_support import (
     AdapterTestCase,
     load_adapter_module,
 )
+
+
+def python38_problems(source: str) -> list[str]:
+    """Why the collector source is not safe on the images' Python 3.8, empty when it is.
+
+    `ast.parse(feature_version=(3, 8))` rejects syntax 3.8 cannot compile, but a PEP 585
+    subscript is legal syntax there and only fails when it is evaluated: the future import defers
+    annotations, while a module-level value such as `NAMES = list[int]` is still evaluated at
+    import time, so the source must have the one and no such value.
+    """
+    tree = ast.parse(source, feature_version=(3, 8))
+    problems = []
+    deferred = any(
+        isinstance(node, ast.ImportFrom)
+        and node.module == "__future__"
+        and any(alias.name == "annotations" for alias in node.names)
+        for node in tree.body
+    )
+    if not deferred:
+        problems.append(
+            "the collector must defer its annotations for the images' Python 3.8"
+        )
+    for statement in tree.body:
+        if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        for node in ast.walk(statement):
+            if isinstance(node, ast.Subscript) and not isinstance(node.slice, ast.Slice):
+                problems.append(
+                    "the collector evaluates a PEP 585 subscript at module level "
+                    f"on line {node.lineno}"
+                )
+    return problems
+
+
+def python38_interpreter() -> str | None:
+    """The Python 3.8 interpreter to execute the collector with, None when the host has none.
+
+    `LUNATE_PYTHON38` names the interpreter the CI gate installs; a value that is set but cannot run
+    or is not 3.8 fails the calling test instead of skipping it, so a leg that lost its interpreter
+    cannot quietly pass without executing the collector on the images' oldest Python.
+    """
+    named = os.environ.get("LUNATE_PYTHON38")
+    candidates = [named] if named else []
+    found = shutil.which("python3.8")
+    if found:
+        candidates.append(found)
+    for candidate in candidates:
+        try:
+            result = subprocess.run(
+                [candidate, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            version = result.stdout.strip()
+        except OSError as error:
+            version = f"cannot run: {error}"
+        if version == "3.8":
+            return candidate
+        if candidate == named:
+            raise AssertionError(
+                f"LUNATE_PYTHON38={candidate} is not a Python 3.8 interpreter ({version})"
+            )
+    return None
 
 
 class SwebenchAdapterPreflightTests(AdapterTestCase):
@@ -401,10 +467,39 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
 
         self.assertEqual("SWE-bench/SWE-bench_Verified", module.DEFAULT_DATASET)
 
-    def test_the_patch_collector_keeps_new_files_and_skips_baseline_untracked(self) -> None:
+    def test_the_patch_collector_parses_as_python38_and_defers_its_annotations(self) -> None:
+        module = load_adapter_module("swebench_adapter_patch_python38")
+
+        self.assertEqual([], python38_problems(module.PATCH_COLLECTOR))
+
+    def test_the_python38_check_fails_a_collector_a_38_image_cannot_import(self) -> None:
+        problems = python38_problems(
+            "import subprocess\n"
+            "NAMES = list[int]\n"
+            "def git(*args: str) -> subprocess.CompletedProcess[bytes]:\n"
+            "    return None\n"
+        )
+
+        self.assertTrue(
+            any("defer its annotations" in problem for problem in problems), problems
+        )
+        self.assertTrue(
+            any("PEP 585 subscript at module level on line 2" in problem for problem in problems),
+            problems,
+        )
+
+    def collect_a_patch(
+        self, interpreter: str, source: str | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the collector source over a repo holding every artifact kind the patch must sort.
+
+        `interpreter` is the Python the collector runs on; `source` defaults to the collector the
+        adapter writes into an instance, and a test passes an older form to prove the check bites.
+        """
         if shutil.which("git") is None:
             self.skipTest("git is not available")
-        module = load_adapter_module("swebench_adapter_patch")
+        if source is None:
+            source = load_adapter_module("swebench_adapter_patch").PATCH_COLLECTOR
         repo = self.tmp / "repo"
         repo.mkdir()
         subprocess.run(["git", "-C", str(repo), "init", "-q"], check=True)
@@ -423,23 +518,63 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         (repo / "qemu_lunate_20261108-083421_27.core").write_bytes(b"\x7fELF core")
         (repo / "core.1234").write_bytes(b"core dump")
         collector = self.tmp / "collect_patch.py"
-        collector.write_text(module.PATCH_COLLECTOR, encoding="utf-8")
+        collector.write_text(source, encoding="utf-8")
         destination = self.tmp / "patch.diff"
 
-        result = subprocess.run(
-            [sys.executable, str(collector), str(repo), str(baseline), str(destination)],
+        return subprocess.run(
+            [interpreter, str(collector), str(repo), str(baseline), str(destination)],
             capture_output=True,
             text=True,
             check=False,
         )
 
+    def test_the_patch_collector_keeps_new_files_and_skips_baseline_untracked(self) -> None:
+        result = self.collect_a_patch(sys.executable)
+
         self.assertEqual(0, result.returncode, result.stderr)
-        patch = destination.read_text(encoding="utf-8")
+        patch = (self.tmp / "patch.diff").read_text(encoding="utf-8")
         self.assertIn("new-file.txt", patch)
         self.assertIn("tracked.txt", patch)
         self.assertNotIn("preexisting.txt", patch)
         self.assertNotIn("qemu_lunate", patch)
         self.assertNotIn("core.1234", patch)
+
+    def python38_or_skip(self) -> str:
+        interpreter = python38_interpreter()
+        if interpreter is None:
+            self.skipTest(
+                "no Python 3.8 interpreter on this host; install one (uv python install 3.8) "
+                "and export LUNATE_PYTHON38; the CI gate installs one"
+            )
+        return interpreter
+
+    def test_the_patch_collector_runs_on_the_images_python_38(self) -> None:
+        interpreter = self.python38_or_skip()
+
+        result = self.collect_a_patch(interpreter)
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("", result.stderr, "the collector raised on the images' Python 3.8")
+        patch = (self.tmp / "patch.diff").read_text(encoding="utf-8")
+        self.assertIn("new-file.txt", patch)
+        self.assertIn("tracked.txt", patch)
+
+    def test_the_python38_run_reproduces_the_subscript_the_images_cannot_evaluate(self) -> None:
+        interpreter = self.python38_or_skip()
+
+        result = self.collect_a_patch(
+            interpreter,
+            source=(
+                "import subprocess\n"
+                "def git(*args: str) -> subprocess.CompletedProcess[bytes]:\n"
+                "    return None\n"
+            ),
+        )
+
+        # A newer interpreter would define this function and exit 0, so the failure is what proves
+        # the check above executed a real 3.8 rather than the host's own Python.
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("TypeError: 'type' object is not subscriptable", result.stderr)
 
     def test_programbench_is_documented_as_out_of_scope(self) -> None:
         documentation = (REPOSITORY_ROOT / "eval" / "README.md").read_text(encoding="utf-8")

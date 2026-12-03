@@ -311,11 +311,11 @@ def execute(args: argparse.Namespace) -> int:
     write_run_json(run_root, payload)
     failed = [result for result in results if not result["completed"] or not result["hasTrajectory"]]
     if failed:
-        print(
-            "failed instances: "
-            + ", ".join(f"{item['instanceId']} (exit {item['exitCode']})" for item in failed),
-            file=sys.stderr,
-        )
+        details = []
+        for item in failed:
+            reason = item.get("failure") or f"exit {item['exitCode']}"
+            details.append(f"{item['instanceId']} ({reason})")
+        print("failed instances: " + ", ".join(details), file=sys.stderr)
         return 1
     if args.dry_run and not all(result["hasPatch"] for result in results):
         print("dry run finished without a patch; see the trajectory and log", file=sys.stderr)

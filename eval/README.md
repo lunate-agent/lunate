@@ -104,7 +104,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, forwarded environment variable *names*, per-instance exit code and relative artifact paths, official evaluation command and exit code, redaction count. |
+| `run.json` | Run id, model, dataset, forwarded environment variable *names*, per-instance exit code and relative artifact paths, a collector failure and its traceback when the patch collector failed, official evaluation command and exit code, redaction count. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -113,6 +113,8 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/patch.diff` | Baseline-aware `git diff HEAD --binary` from the image's `/testbed`. |
 | `<instance-id>/lunate.log` | Lunate diagnostics (stderr). |
 | `<instance-id>/exit-code` | Lunate's semantic exit code. |
+| `<instance-id>/collector.log` | The patch collector's stdout and stderr. |
+| `<instance-id>/collector-exit-code` | The patch collector's exit code; a nonzero value is a collector failure, not an empty patch. |
 | `<instance-id>/official-report.json` | The official per-instance report, when produced. |
 | `lunate-home/` | `settings.json` and `providers.json`, plus an optional `models.json`, copied from `--lunate-home` when that flag is passed. |
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
@@ -128,6 +130,18 @@ images: it uses the image named by the dataset, or derives the official
 It sets `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` because the official images ship no libicu, and
 it keeps crash core dumps out of the patch.
 
+The collector is written for Python 3.8, the oldest interpreter the official images ship:
+`from __future__ import annotations` keeps its byte-typed annotations from being evaluated when the
+collector's functions are defined. A nonzero collector exit is recorded as `patch collector failed`
+with its traceback on the instance row, its prediction is empty, and no official evaluation is
+requested for it, so a harness bug cannot be read as an agent's empty patch. The collector's own
+`collector.log` and `collector-exit-code` stay beside the diff as evidence.
+
+The CI gate installs a Python 3.8 and executes the collector with it over a repository holding an
+edit, a new file and a crash dump; it also runs the collector's pre-fix annotation form, whose
+`TypeError` proves the interpreter is really 3.8. A host without a 3.8 interpreter parses the
+collector as 3.8 syntax, requires its deferred annotations and skips the execution.
+
 ### ProgramBench is out of scope
 
 ProgramBench is deliberately not covered by this adapter. Its inference images provide a compiled
@@ -135,7 +149,6 @@ binary and documentation rather than a git `/testbed`, and its submission is a `
 of the whole generated codebase evaluated by `programbench eval`; a SWE-bench patch has no place in
 that handoff. A second adapter for ProgramBench, if wanted, is a separate change against the
 official `programbench` CLI.
-
 
 ### The three-arm comparison sample
 

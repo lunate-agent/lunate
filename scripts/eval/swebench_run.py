@@ -220,21 +220,21 @@ def read_lunate_row(
     instance = (run_json.get("instances") or [{}])[0]
     exit_code = int(instance.get("exitCode", returncode))
     has_patch = bool(instance.get("hasPatch"))
-    failure = None
-    if totals.get("limit") and totals["limit"].get("kind") == "cost":
+    failure = instance.get("failure")
+    if failure is None and totals.get("limit") and totals["limit"].get("kind") == "cost":
         failure = f"cost limit ({totals['limit'].get('spendUsd')} of {totals['limit'].get('maxCostUsd')})"
-    elif exit_code != 0:
+    elif failure is None and exit_code != 0:
         failure = f"exit {exit_code}"
-    elif not has_patch:
+    elif failure is None and not has_patch:
         failure = "empty patch"
-    elif counts is None:
+    elif failure is None and counts is None:
         failure = "official evaluation missing"
-    elif instance_id not in (counts.get("resolvedIds") or []):
+    elif failure is None and instance_id not in (counts.get("resolvedIds") or []):
         failure = "unresolved"
     return {
         "instanceId": instance_id,
         "exitCode": exit_code,
-        "completed": exit_code == 0,
+        "completed": exit_code == 0 and instance.get("collectorExitCode") in (None, 0),
         "hasPatch": has_patch,
         "resolved": bool(counts and instance_id in (counts.get("resolvedIds") or [])),
         "spendUsd": spend,
@@ -247,6 +247,8 @@ def read_lunate_row(
         "outputTokens": totals["outputTokens"],
         "limit": totals.get("limit"),
         "failure": failure,
+        "collectorExitCode": instance.get("collectorExitCode"),
+        "collectorTraceback": instance.get("collectorTraceback"),
         "workDir": evidence_path(run_dir, work_root),
     }
 
