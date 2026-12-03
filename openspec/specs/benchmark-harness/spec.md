@@ -8,13 +8,13 @@ The reproducible SWE-bench adapter: run Lunate inside the official instance imag
 
 ### Requirement: One documented entry point
 
-The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` whose behaviour is driven by documented CLI flags, including a one-instance dry run, the instance id, the model id, the Lunate binary, the output directory, the evaluation mode, the per-run timeout, an optional Lunate home directory so an arm can run with a prepared settings and provider pair, and a semantic-search preflight mode. `--help` SHALL list every flag and state the prerequisites. A run SHALL be reproducible from that command plus an official dataset instance; no environment-specific shell script is required.
+The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` whose behaviour is driven by documented CLI flags, including a one-instance dry run, the instance id, the model id, the Lunate binary, the output directory, the evaluation mode, the per-run timeout, an optional Lunate home directory so an arm can run with a prepared settings and provider pair, an optional framing file whose text wraps the problem statement, an optional comma-separated tool selection passed to the product's own `--tools` flag, and a semantic-search preflight mode. `--help` SHALL list every flag and state the prerequisites. A run SHALL be reproducible from that command plus an official dataset instance; no environment-specific shell script is required.
 
 #### Scenario: Help lists the dry-run and evaluation flags
 
 - **GIVEN** a checkout with no run directory
 - **WHEN** the adapter is invoked with `--help`
-- **THEN** it exits 0 and the output names `--dry-run`, `--instance`, `--model`, `--lunate-bin`, `--output-dir`, `--dataset-file`, `--evaluate`, `--lunate-home` and `--preflight`
+- **THEN** it exits 0 and the output names `--dry-run`, `--instance`, `--model`, `--lunate-bin`, `--output-dir`, `--dataset-file`, `--evaluate`, `--lunate-home`, `--framing`, `--tools` and `--preflight`
 
 #### Scenario: A dry run is one instance
 
@@ -48,6 +48,12 @@ The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` w
 - **WHEN** the adapter runs with `--lunate-home <dir>`
 - **THEN** it refuses with a usage error naming the missing file and starts no container
 
+#### Scenario: An empty tool selection is a usage error
+
+- **GIVEN** `--tools` with no tool name in it
+- **WHEN** the adapter starts
+- **THEN** it exits 2 with a message naming the comma-separated tool list and starts no container
+
 #### Scenario: A preflight runs one instance's image without the sample prompt
 
 - **GIVEN** one selected instance and a prepared home
@@ -59,13 +65,33 @@ The repository SHALL provide one harness adapter at `scripts/eval/swebench.py` w
 
 ### Requirement: Runs inside the official SWE-bench image
 
-For each selected instance the adapter SHALL run Lunate inside the official SWE-bench image for that instance, in the image's `/testbed` checkout, as `lunate -p --json --yolo "<problem statement>"` with the model passed through. The binary SHALL be a self-contained `linux-x64` executable mounted read-only into the container; a non-ELF or non-executable binary SHALL be refused before any container starts. The dataset instance SHALL supply the problem statement and the image name, and an image missing locally SHALL be pulled from the official repository before the run.
+For each selected instance the adapter SHALL run Lunate inside the official SWE-bench image for that instance, in the image's `/testbed` checkout, as `lunate -p --json --yolo "<prompt>"` with the model passed through. The prompt SHALL be the instance's problem statement, or, when a framing file is given, that file's text with the problem statement substituted for its `{{problem_statement}}` placeholder; a framing that names no placeholder SHALL be refused before any container starts, because it would drop the issue. When a tool selection is given, the in-image invocation SHALL carry the product's own `--tools <names>` flag with exactly those names, so the restriction is the CLI's tool selection rather than a harness-side filter. The binary SHALL be a self-contained `linux-x64` executable mounted read-only into the container; a non-ELF or non-executable binary SHALL be refused before any container starts. The dataset instance SHALL supply the problem statement and the image name, and an image missing locally SHALL be pulled from the official repository before the run.
 
 #### Scenario: The run executes in the image's testbed
 
 - **GIVEN** an instance whose image is present locally and a valid linux-x64 Lunate binary
-- **WHEN** the adapter executes the instance
-- **THEN** the container command runs in `/testbed` and carries `-p --json --yolo` and the instance's problem statement
+- **WHEN** the adapter executes the instance with no framing
+- **THEN** the container command runs in `/testbed` and carries `-p --json --yolo` and the instance's problem statement as the prompt
+
+#### Scenario: A framed arm's prompt is the template around the issue
+
+- **GIVEN** a framing file whose text carries the issue at `{{problem_statement}}`
+- **WHEN** the adapter executes the instance with `--framing <file>`
+- **THEN** `<instance>/prompt.md` is that template with the instance's problem statement in place of
+  the placeholder, and the in-image invocation reads that rendered prompt
+
+#### Scenario: A framing without the issue placeholder is refused
+
+- **GIVEN** a framing file that names no `{{problem_statement}}`
+- **WHEN** the adapter starts
+- **THEN** it exits 2 with a message naming the placeholder the issue would be lost without, and
+  starts no container
+
+#### Scenario: A tool selection reaches the product's own flag
+
+- **GIVEN** an arm whose tool selection is `read,write,edit,bash`
+- **WHEN** the adapter executes an instance for that arm
+- **THEN** the in-image Lunate invocation carries `--tools read,write,edit,bash` exactly
 
 #### Scenario: A host binary cannot run in the Linux image
 
@@ -88,7 +114,7 @@ For each selected instance the adapter SHALL run Lunate inside the official SWE-
 
 ### Requirement: Patch and trajectory under known paths
 
-A completed instance run SHALL leave the JSON event stream as `trajectory.jsonl` and the working-tree change as `patch.diff` in `<output-dir>/<run-id>/<instance-id>/`, together with the Lunate stderr log, the process exit code and a `run.json` that records the instance, model, image, exit code, timings and artifact paths. The patch SHALL be produced from the image's `/testbed` working tree by `git diff`, and the trajectory SHALL be the unmodified `--json` stdout. The paths in `run.json` SHALL be relative to the run root so the directory can be moved.
+A completed instance run SHALL leave the JSON event stream as `trajectory.jsonl` and the working-tree change as `patch.diff` in `<output-dir>/<run-id>/<instance-id>/`, together with the Lunate stderr log, the process exit code and a `run.json` that records the instance, model, image, exit code, timings, the framing file and the tool selection the instance ran with, and the artifact paths. The patch SHALL be produced from the image's `/testbed` working tree by `git diff`, and the trajectory SHALL be the unmodified `--json` stdout. The paths in `run.json` SHALL be relative to the run root so the directory can be moved.
 
 #### Scenario: A successful run writes both artifacts
 
@@ -101,6 +127,13 @@ A completed instance run SHALL leave the JSON event stream as `trajectory.jsonl`
 - **GIVEN** a Lunate run that writes the trajectory and then exits 1
 - **WHEN** the adapter finishes the instance
 - **THEN** the artifacts are still written, `run.json` records exit code 1, and the adapter reports the instance as failed rather than as a completed evaluation
+
+#### Scenario: The run record names the framing and the tool selection
+
+- **GIVEN** an adapter run started with `--framing <file> --tools read,write,edit,bash`
+- **WHEN** the run writes its `run.json`
+- **THEN** the record carries that framing and that tool selection, so the prompt and the tool set
+  that produced the trajectory travel with the artifacts
 
 ### Requirement: Official evaluation only
 
@@ -142,13 +175,19 @@ The adapter SHALL accept provider credentials only through named environment var
 
 ### Requirement: Honest preflight and dry-run outcome
 
-Before starting a container the adapter SHALL check Docker, the Lunate binary, the instance metadata, the model id and at least one forwarded credential, and SHALL exit nonzero with one message per missing prerequisite. A dry run SHALL exit 0 only when the instance produced both artifacts and Lunate exited 0; any other outcome SHALL be a nonzero exit with the instance's failure reason recorded in `run.json` and on stderr.
+Before starting a container the adapter SHALL check Docker, the Lunate binary, the instance metadata, the model id, the framing file it was given and at least one forwarded credential, and SHALL exit nonzero with one message per missing prerequisite. A dry run SHALL exit 0 only when the instance produced both artifacts and Lunate exited 0; any other outcome SHALL be a nonzero exit with the instance's failure reason recorded in `run.json` and on stderr.
 
 #### Scenario: Missing credentials stop before the container
 
 - **GIVEN** no provider key in the environment
 - **WHEN** the adapter starts a dry run
 - **THEN** it exits nonzero, names the credential environment variable to set, and starts no container
+
+#### Scenario: A missing framing file stops before the container
+
+- **GIVEN** `--framing` naming a file that does not exist
+- **WHEN** the adapter starts
+- **THEN** it exits nonzero, names the path it could not read, and starts no container
 
 #### Scenario: A non-zero Lunate exit is an honest failed dry run
 
@@ -168,7 +207,7 @@ The adapter SHALL document that ProgramBench is not covered and why: its inferen
 
 ### Requirement: Published run definition
 
-The repository SHALL record the published benchmark run as data, not as prose: a pinned subset of SWE-bench Verified instance ids in `eval/swebench/instances.txt`, the selection rule that produced it, and an arm list in `eval/swebench/run.json` whose every entry names the tool that runs the arm (`lunate` or `mini-swe-agent`), the arm's tier, its exact model id and its credential environment variable. Arm names SHALL be unique. A Lunate arm SHALL name `semanticSearch` as `on` or `off`; an `on` arm SHALL name the embeddings model and the credential variable its prepared home binds to `usages.embeddings`, and an `off` arm SHALL NOT name one. A Lunate arm MAY instead be a decision arm, named by its `main` model, its `decision` model, its `decisionLayer` value and a note, and each of those models SHALL name its credential variable. The run definition SHALL record the dataset name and split, the per-instance timeout and the single cost cap for the run. The pinned definition SHALL name exactly three arms — the Lunate budget arm with `semantic_search` off, the Lunate budget arm with `semantic_search` on, and the mini-swe-agent budget arm — and its subset SHALL be the 50 instances at indices 0, 10, …, 490 of the lexicographic order of the 500-instance Verified test split, with the selection rule recorded beside the ids. Every arm SHALL run every instance of the pinned subset, so the arms differ in their configuration, never in their sample. Re-running the recorded commands with the recorded dataset SHALL select exactly the recorded instances and arms, and the summary of a run SHALL report each of that run's arms.
+The repository SHALL record the published benchmark run as data, not as prose: a pinned subset of SWE-bench Verified instance ids in `eval/swebench/instances.txt`, the selection rule that produced it, and an arm list in `eval/swebench/run.json` whose every entry names the tool that runs the arm (`lunate` or `mini-swe-agent`), the arm's tier, its exact model id and its credential environment variable. Arm names SHALL be unique. A Lunate arm SHALL name `semanticSearch` as `on` or `off`; an `on` arm SHALL name the embeddings model and the credential variable its prepared home binds to `usages.embeddings`, and an `off` arm SHALL NOT name one. A Lunate arm MAY instead be a decision arm, named by its `main` model, its `decision` model, its `decisionLayer` value and a note, and each of those models SHALL name its credential variable. A Lunate arm MAY name a `framing`: a path, relative to the definition, to a committed prompt template whose text wraps the problem statement. A Lunate arm MAY name `tools`: the exact list of tool names to pass to the product's own `--tools` selection, which SHALL be non-empty and SHALL name each tool once. A `mini-swe-agent` arm SHALL NOT name a framing or a tool selection, because those are Lunate's launch prompt and Lunate's flag. The run definition SHALL record the dataset name and split, the per-instance timeout and the single cost cap for the run. The pinned definition SHALL name exactly three arms — the Lunate budget arm `framed` (the committed framing file, all tools), the Lunate budget arm `framed-minimal` (the same framing file, tools limited to `read`, `write`, `edit` and `bash`) and the Lunate budget arm `off-fresh` (no framing, no tool selection: the off arm's configuration, unchanged) — and its subset SHALL be the 50 instances at indices 0, 10, …, 490 of the lexicographic order of the 500-instance Verified test split, with the selection rule recorded beside the ids. Every arm SHALL run every instance of the pinned subset, so the arms differ in their configuration, never in their sample. Re-running the recorded commands with the recorded dataset SHALL select exactly the recorded instances and arms, and the summary of a run SHALL report each of that run's arms.
 
 #### Scenario: The subset is pinned and reproducible
 
@@ -179,24 +218,44 @@ The repository SHALL record the published benchmark run as data, not as prose: a
 
 #### Scenario: Both models run the same subset
 
-- **GIVEN** a run definition with three arms
+- **GIVEN** the pinned run definition
 - **WHEN** the orchestrator runs the definition
 - **THEN** every arm is invoked on every instance in the pinned subset, and the summary labels each
   arm's tier and exact model id beside the arm's name
 
 #### Scenario: The comparison arms differ only in the tool
 
-- **GIVEN** the two Lunate budget arms of the pinned definition
+- **GIVEN** the two framed Lunate budget arms of the pinned definition
 - **WHEN** the orchestrator prepares their configuration
-- **THEN** both name the same model id and credential, one names `semanticSearch: "on"` with its
-  embeddings model and credential, the other names `"off"` and no embeddings model, and the third
-  arm names the `mini-swe-agent` tool with that same model id
+- **THEN** both name the same model id, credential and framing file, `framed` names no `tools`
+  selection and so runs the product's full set, and `framed-minimal` names exactly
+  `read`, `write`, `edit` and `bash`
+
+#### Scenario: The off-fresh arm is the unchanged off arm
+
+- **GIVEN** the pinned definition's `off-fresh` arm and the off arm's recorded configuration
+- **WHEN** the orchestrator prepares the arm
+- **THEN** it names `semanticSearch: "off"`, no embeddings model, no framing and no tool selection,
+  runs with no prepared home, and differs from the recorded off arm in its name and note only
 
 #### Scenario: An arm with an unknown tool is refused
 
 - **GIVEN** a run definition whose arm names a tool the harness does not run
 - **WHEN** the orchestrator loads the definition
 - **THEN** it refuses with an error naming the arm and the accepted tools, and starts no instance
+
+#### Scenario: A framing or tool selection on a baseline arm is refused
+
+- **GIVEN** a `mini-swe-agent` arm that names a framing file or a tool selection
+- **WHEN** the orchestrator loads the definition
+- **THEN** it refuses with an error naming the arm and the Lunate-only field, and starts no instance
+
+#### Scenario: An empty tool selection is refused
+
+- **GIVEN** a Lunate arm whose `tools` list is empty or carries an empty name
+- **WHEN** the orchestrator loads the definition
+- **THEN** it refuses with an error naming the arm and the non-empty tool list, and starts no
+  instance
 
 #### Scenario: An on arm without an embeddings model is refused
 
@@ -257,7 +316,7 @@ A published run SHALL have exactly one cost cap in US dollars. The orchestrator 
 
 ### Requirement: mini-swe-agent baseline on the same subset
 
-The published run SHALL run every arm whose tool is `mini-swe-agent` on the same pinned subset and the same model its Lunate counterpart runs, with its own cost limit, and SHALL submit its patches to the official SWE-bench evaluation. A baseline arm SHALL name a model id that a Lunate arm also runs, and the definition loader SHALL refuse a baseline arm whose model no Lunate arm runs. An arm named as a decision arm SHALL NOT be run as a baseline: mini-swe-agent has no decision layer, so inventing one would compare two different things. The baseline's resolved counts, spend, steps and wall time SHALL be recorded in the same committed summary as the Lunate arms. The committed run definition SHALL name the mini-swe-agent version that produced the numbers and any provider-specific routing alias the baseline needed.
+The published run SHALL run every arm whose tool is `mini-swe-agent` on the same pinned subset and the same model its Lunate counterpart runs, with its own cost limit, and SHALL submit its patches to the official SWE-bench evaluation. A baseline arm SHALL name a model id that a Lunate arm also runs, and the definition loader SHALL refuse a baseline arm whose model no Lunate arm runs. An arm named as a decision arm SHALL NOT be run as a baseline: mini-swe-agent has no decision layer, so inventing one would compare two different things. The baseline's resolved counts, spend, steps and wall time SHALL be recorded in the same committed summary as the Lunate arms. The committed run definition SHALL name the mini-swe-agent version and any provider-specific routing alias that produced the baseline numbers the run is read against, even when the definition runs no baseline arm of its own. A run that names no baseline arm SHALL still load and run its Lunate arms.
 
 #### Scenario: The baseline uses the same instances and models
 
@@ -283,6 +342,13 @@ The published run SHALL run every arm whose tool is `mini-swe-agent` on the same
 - **GIVEN** a baseline run that produced predictions
 - **WHEN** it finishes
 - **THEN** its resolved count comes from the official evaluation report, not a local count
+
+#### Scenario: A definition with only Lunate arms loads and runs
+
+- **GIVEN** the pinned definition, whose three arms all name the `lunate` tool
+- **WHEN** the orchestrator loads and runs it
+- **THEN** the definition is accepted, the three arms run on the subset, and no baseline arm is
+  started or recorded
 
 ### Requirement: Committed evidence and honest scope
 
@@ -346,7 +412,7 @@ A crashed container leaves core dumps in `/testbed`. The patch collector SHALL e
 
 ### Requirement: Per-instance measurements and cost per resolved instance
 
-The committed summary SHALL record, for every instance and every arm, the resolved verdict, the spend in US dollars, the step count, the wall time in seconds and the number of `semantic_search` calls the instance made, and SHALL record for every arm its id, the sum of its instances' `semantic_search` calls and the cost per resolved instance. An agent step SHALL be a model call of the arm's chat model: a decision-model call SHALL be counted separately as a decision step and SHALL NOT inflate the step count the single-model arms report, so the arms compare like for like. A `semantic_search` call SHALL be a `tool_call_start` event of the trajectory that names the tool, so a tool call inside a step is measured without becoming a step, and an arm that never enables the tool records zero. The wall time SHALL come from the instance's own run record, not from the summary's total runtime. Cost per resolved instance SHALL be the arm's spend divided by its resolved count, SHALL be reported as unknown when the arm resolved nothing or its spend is unpriced, and SHALL be formatted with invariant decimal digits. The rendered summary SHALL show the arm id, the same four numbers per arm and the search call count.
+The committed summary SHALL record, for every instance and every arm, the resolved verdict, the spend in US dollars, the step count, the wall time in seconds, the number of `semantic_search` calls the instance made, the framing it ran with and the tool selection it ran with — `none` for no framing and `all tools` for no tool selection, so an unrestricted arm reads as such rather than as an unrecorded one. It SHALL record for every arm its id, the sum of its instances' `semantic_search` calls, its framing and tool selection and the cost per resolved instance. An agent step SHALL be a model call of the arm's chat model: a decision-model call SHALL be counted separately as a decision step and SHALL NOT inflate the step count the single-model arms report, so the arms compare like for like. A `semantic_search` call SHALL be a `tool_call_start` event of the trajectory that names the tool, so a tool call inside a step is measured without becoming a step, and an arm that never enables the tool records zero. The wall time SHALL come from the instance's own run record, not from the summary's total runtime. Cost per resolved instance SHALL be the arm's spend divided by its resolved count, SHALL be reported as unknown when the arm resolved nothing or its spend is unpriced, and SHALL be formatted with invariant decimal digits. The rendered summary SHALL show the arm id, the same four numbers per arm, the search call count, the framing and the tool selection.
 
 #### Scenario: A decision call is not an agent step
 
@@ -373,6 +439,13 @@ The committed summary SHALL record, for every instance and every arm, the resolv
 - **GIVEN** the Lunate budget arm with `semantic_search` off
 - **WHEN** the orchestrator writes that arm's rows
 - **THEN** every row and the arm report zero `semantic_search` calls rather than an unknown value
+
+#### Scenario: Every row records the framing and the tool selection
+
+- **GIVEN** a run of the pinned definition's `framed`, `framed-minimal` and `off-fresh` arms
+- **WHEN** the orchestrator writes its summary
+- **THEN** every instance row and every arm report carries the arm's framing and its tool selection,
+  and the rendered summary shows both beside the arm's other numbers
 
 #### Scenario: Cost per resolved instance is reported for every arm
 
@@ -427,29 +500,30 @@ NOT present a short arm as a complete arm of the comparison.
 
 ### Requirement: The baseline arm is priced for the provider it runs as
 
-The pinned baseline arm SHALL run its model under a provider alias that the installed LiteLLM bills
-from its price map instead of from a provider-stated `usage.cost`, and
+A baseline arm SHALL run its model under a provider alias that the installed LiteLLM bills from its price map instead of from a provider-stated `usage.cost`, and
 `eval/swebench/litellm-models.json` SHALL price that alias under the same provider key, at the same
-per-token rates the Lunate arms' catalog charges for that model, so the three arms' spend and cost
-per resolved instance are comparable. An alias whose provider states the plan's zero charge SHALL NOT
+per-token rates the Lunate arms' catalog charges for that model, so the arms' spend and cost per
+resolved instance are comparable. An alias whose provider states the plan's zero charge SHALL NOT
 be used: mini-swe-agent raises on a non-positive call cost and aborts the instance, which leaves the
 arm short of the sample. The baseline arm SHALL forward the credential variable that provider reads
 as well as the OpenAI-shaped one, and SHALL run mini-swe-agent on the container engine the run names
 (`--docker`) through `MSWEA_DOCKER_EXECUTABLE`, because mini-swe-agent shells out to a container CLI
 itself. The command that documents the run SHALL state the `docker` command the baseline arm needs on
 a host whose engine is podman: the `MSWEA_DOCKER_EXECUTABLE` route where the installed mini-swe-agent
-honours it, and a `docker`→`podman` shim on `PATH` otherwise.
+honours it, and a `docker`→`podman` shim on `PATH` otherwise. The committed run definition SHALL
+record the baseline's version, alias and price registry, so a run that names no baseline arm of its
+own still records which baseline numbers it is read against.
 
 #### Scenario: The baseline's per-instance cost is positive
 
-- **GIVEN** the pinned run definition and the pinned price registry
+- **GIVEN** the committed price registry and the baseline alias the run definition records
 - **WHEN** the baseline arm prices an instance whose provider states a zero `usage.cost`
 - **THEN** the price comes from the registry under the alias's own provider key, is positive, and
   the arm continues to the next instance instead of aborting
 
 #### Scenario: The baseline is priced like the Lunate arms
 
-- **GIVEN** the baseline arm's model id and the Lunate arms' catalog
+- **GIVEN** the recorded baseline alias and the Lunate arms' catalog
 - **WHEN** a reader compares the registry's price for that model with the catalog's price
 - **THEN** the per-token input, output and cache-read rates are equal, so the arms' spend and cost
   per resolved instance are comparable
@@ -474,7 +548,7 @@ The orchestrator's prepared home for a `semanticSearch: "on"` arm SHALL derive t
 family URLs from the repository's provider preset, never from a hand-picked subset of keys. When a
 preset declares its default-family URL only through `baseUrl` and also declares another family in
 `baseUrls`, the generated entry SHALL carry the default family URL in `baseUrls` as well, so a
-profile for an `openai-chat` embedding model has an endpoint. When the pinned embeddings model is not
+profile for an `openai-chat` embedding model has an endpoint. When an on arm's embeddings model is not
 in the embedded catalog, the home SHALL carry a schema-2 user `models.json` overlay that declares the
 same model under the preset's provider, with its wire id, `openai-chat` family and embeddings
 capability; the adapter SHALL copy that optional file beside the home's `settings.json` and
@@ -484,7 +558,7 @@ look structurally plausible.
 
 #### Scenario: A preset's default family URL reaches the generated entry
 
-- **GIVEN** the pinned on arm over OpenRouter, whose preset declares `baseUrl` and only
+- **GIVEN** an on arm over OpenRouter, whose preset declares `baseUrl` and only
   `baseUrls.systemone`
 - **WHEN** the orchestrator prepares the arm's home
 - **THEN** the provider entry carries `baseUrls.openai-chat` equal to the preset's `baseUrl` and keeps
@@ -492,7 +566,7 @@ look structurally plausible.
 
 #### Scenario: The generated home binds the product embeddings profile
 
-- **GIVEN** the generated home for the pinned on arm
+- **GIVEN** the generated home for an on arm over OpenRouter
 - **WHEN** the product resolves `usages.embeddings` from that home
 - **THEN** an `EmbeddingsBinding` names the embeddings profile, the OpenRouter provider and
   `openrouter/openai/text-embedding-3-small`, and no warning says the tool is not offered
@@ -518,10 +592,11 @@ preflight SHALL inspect the first session's composed tool list and require `sema
 present. Third, the preflight SHALL issue one real `semantic_search` call in the first instance's
 `/testbed` repository and require at least one hit.
 
-The preflight sessions SHALL pass no tool-selection launch flag: the composed list they inspect and
-the tool they may call SHALL be the prepared home's own composition, the same one the sample session
-runs with. A `--extra-tools` launch flag replaces the home's `tools.extra` list, so a probe that named
-the tool there would report it as offered even when the home does not enable it.
+The preflight sessions SHALL pass no tool-selection launch flag and no framing: the composed list they
+inspect and the tool they may call SHALL be the prepared home's own composition, the same one the
+sample session runs with. A `--extra-tools` launch flag replaces the home's `tools.extra` list, so a
+probe that named the tool there would report it as offered even when the home does not enable it, and
+a framing or a `--tools` list would measure a prompt and a tool set the home does not describe.
 
 A startup that neither refuses nor leaves the tool out of the composed list SHALL NOT be enough to
 continue. When the tool is absent from the composed list, when the session makes no `semantic_search`
@@ -660,3 +735,43 @@ evidence. The committed summary row SHALL carry the collector's failure reason a
 - **WHEN** the adapter finishes the instance
 - **THEN** `patch.diff` is the prediction's `model_patch`, the row is completed when Lunate exited 0,
   and no collector failure is recorded
+
+### Requirement: The framing is a committed file the definition names
+
+The framing text an arm runs with SHALL live in its own committed file under
+`eval/swebench/framings/`, and the arm SHALL name that file in `eval/swebench/run.json` rather than
+carry the text inline. The file SHALL carry a comment naming the upstream template it is equivalent
+to — mini-swe-agent 2.4.6's `minisweagent/config/benchmarks/swebench.yaml` SWE-bench template — and
+it SHALL state that template's three parts: the workflow, the modification boundaries and the
+stop. The equivalence SHALL therefore be reviewable by reading the file beside the comment, not
+asserted by the harness. The template SHALL carry the problem statement through exactly one
+placeholder, `{{problem_statement}}`, and no other placeholder SHALL be required to render it. The
+adapter SHALL strip HTML comments from the template before the text becomes the model's prompt, so
+the equivalence note addresses the reader and not the agent.
+
+#### Scenario: The framing names what it is equivalent to
+
+- **GIVEN** the committed framing file the pinned definition names
+- **WHEN** a reader opens it
+- **THEN** its comment names mini-swe-agent 2.4.6's SWE-bench template and the file carries the
+  workflow, the boundaries and the stop that template states
+
+#### Scenario: The reader's comment is not the model's prompt
+
+- **GIVEN** the committed framing file, whose equivalence note is an HTML comment
+- **WHEN** the adapter renders an instance's prompt from it
+- **THEN** the prompt carries the template's prose with the issue and no HTML comment
+
+#### Scenario: The pinned definition references the committed file
+
+- **GIVEN** the committed `eval/swebench/run.json` and `eval/swebench/framings/`
+- **WHEN** the orchestrator loads the definition
+- **THEN** every framing it names resolves to a committed file, and no arm carries template text
+  inline
+
+#### Scenario: The issue travels through the placeholder
+
+- **GIVEN** the committed framing file
+- **WHEN** the adapter renders an instance's prompt from it
+- **THEN** the template's `{{problem_statement}}` is replaced by that instance's problem statement
+  and no `{{problem_statement}}` remains in the rendered prompt

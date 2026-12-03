@@ -207,6 +207,8 @@ def run_baseline_instance(
         "spendUsd": spend,
         "steps": int(stats.get("api_calls") or 0),
         "decisionSteps": 0,
+        "framing": None,
+        "tools": None,
         "seconds": elapsed_seconds(started, finished),
         "inputTokens": 0,
         "outputTokens": 0,

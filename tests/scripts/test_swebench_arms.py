@@ -96,6 +96,65 @@ class SwebenchArmDefinitionTests(unittest.TestCase):
         ])
         self.assertTrue(semantic_search_enabled(loaded["models"][1]))
 
+    def test_a_framing_on_the_baseline_tool_is_refused(self) -> None:
+        self.assert_refused(
+            [
+                lunate_arm("framed", "off", framing="framings/template.md"),
+                {**baseline_arm(), "framing": "framings/template.md"},
+            ],
+            "are Lunate's prompt template",
+        )
+
+    def test_a_tool_selection_on_the_baseline_tool_is_refused(self) -> None:
+        self.assert_refused(
+            [
+                lunate_arm("framed", "off"),
+                {**baseline_arm(), "tools": ["bash"]},
+            ],
+            "are Lunate's prompt template",
+        )
+
+    def test_an_empty_tool_selection_is_refused(self) -> None:
+        self.assert_refused(
+            [lunate_arm("framed-minimal", "off", tools=[])],
+            "names no tools",
+        )
+
+    def test_a_repeated_tool_is_refused(self) -> None:
+        self.assert_refused(
+            [lunate_arm("framed-minimal", "off", tools=["read", "read"])],
+            "empty, repeated or non-string tool",
+        )
+
+    def test_an_empty_framing_is_refused(self) -> None:
+        self.assert_refused(
+            [lunate_arm("framed", "off", framing="  ")],
+            "names an empty framing",
+        )
+
+    def test_a_framed_arm_loads_with_its_template_and_tool_selection(self) -> None:
+        loaded = self.load(
+            [
+                lunate_arm("framed", "off", framing="framings/template.md"),
+                lunate_arm(
+                    "framed-minimal",
+                    "off",
+                    framing="framings/template.md",
+                    tools=["read", "write", "edit", "bash"],
+                ),
+                lunate_arm("off-fresh", "off"),
+            ]
+        )
+
+        self.assertEqual(
+            ["framed", "framed-minimal", "off-fresh"],
+            [arm_id(arm) for arm in loaded["models"]],
+        )
+        self.assertEqual("framings/template.md", loaded["models"][0]["framing"])
+        self.assertEqual(
+            ["read", "write", "edit", "bash"], loaded["models"][1]["tools"]
+        )
+
     def test_a_definition_written_before_the_arm_fields_still_loads(self) -> None:
         loaded = self.load(
             [
@@ -362,7 +421,7 @@ class SwebenchArmMeasurementTests(unittest.TestCase):
 
 
 class SwebenchThreeArmRunTests(unittest.TestCase):
-    """The harness runs the two Lunate arms on one sample, each with its own configuration."""
+    """The harness runs the Lunate arms on one sample, each with its own configuration."""
 
     FAKE_ADAPTER = """\
 import json
@@ -586,6 +645,162 @@ if "--lunate-home" in args:
                     / "semantic-search-on-alpha__one-1"
                 ).is_dir()
             )
+
+    RECORDING_ADAPTER = """\
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+def value(flag):
+    return args[args.index(flag) + 1]
+
+instance = value("--instance")
+output = Path(value("--output-dir"))
+run_id = value("--run-id")
+(output / f"args-{run_id}.json").write_text(json.dumps(args), encoding="utf-8")
+run_dir = output / run_id
+(run_dir / instance).mkdir(parents=True, exist_ok=True)
+(run_dir / instance / "trajectory.jsonl").write_text(
+    json.dumps(
+        {
+            "type": "usage_updated",
+            "modelId": "opencode-go/deepseek-v4.1-flash",
+            "usage": {"inputTokenCount": 1000, "outputTokenCount": 10},
+            "costUsd": 0.01,
+        }
+    )
+    + "\\n",
+    encoding="utf-8",
+)
+(run_dir / "run.json").write_text(
+    json.dumps({"instances": [{"instanceId": instance, "exitCode": 0, "hasPatch": True}]}),
+    encoding="utf-8",
+)
+(run_dir / "official-results.json").write_text(
+    json.dumps({"resolved_instances": 1, "unresolved_instances": 0, "dataset_instances": 1, "resolved_ids": [instance]}),
+    encoding="utf-8",
+)
+"""
+
+    def test_the_framed_arms_pass_their_framing_and_tool_selection_to_the_adapter(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "instances.txt").write_text("alpha__one-1\n", encoding="utf-8")
+            (root / "template.md").write_text(
+                "Frame:\n\n{{problem_statement}}\n", encoding="utf-8"
+            )
+            (root / "run.json").write_text(
+                json.dumps(
+                    definition(
+                        [
+                            lunate_arm("framed", "off", framing="template.md"),
+                            lunate_arm(
+                                "framed-minimal",
+                                "off",
+                                framing="template.md",
+                                tools=["read", "write", "edit", "bash"],
+                            ),
+                            lunate_arm("off-fresh", "off"),
+                        ],
+                        cap=3.0,
+                    )
+                ),
+                encoding="utf-8",
+            )
+            adapter = root / "recording_adapter.py"
+            adapter.write_text(self.RECORDING_ADAPTER, encoding="utf-8")
+            binary = root / "lunate"
+            binary.write_bytes(b"\x7fELF" + b"\x00" * 64)
+            binary.chmod(0o755)
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPOSITORY / "scripts" / "eval" / "swebench_run.py"),
+                    "--config",
+                    str(root / "run.json"),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root / "summary"),
+                    "--run-id",
+                    "run-framed",
+                    "--arm",
+                    "lunate",
+                    "--adapter",
+                    str(adapter),
+                    "--lunate-bin",
+                    str(binary),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "CHAT_KEY": "placeholder"},
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            work = root / "work" / "run-framed" / "lunate"
+            framing = str((root / "template.md").resolve())
+
+            def invoked(arm: str) -> list[str]:
+                return json.loads(
+                    (work / f"args-{arm}-alpha__one-1.json").read_text(encoding="utf-8")
+                )
+
+            # The framed arm wraps the issue and keeps the product's full tool set.
+            self.assertEqual(framing, invoked("framed")[invoked("framed").index("--framing") + 1])
+            self.assertNotIn("--tools", invoked("framed"))
+            # The minimal arm carries the same template and exactly the CLI's own tool list.
+            minimal = invoked("framed-minimal")
+            self.assertEqual(framing, minimal[minimal.index("--framing") + 1])
+            self.assertEqual("read,write,edit,bash", minimal[minimal.index("--tools") + 1])
+            # The off control names neither, so it runs the old off arm's command.
+            self.assertNotIn("--framing", invoked("off-fresh"))
+            self.assertNotIn("--tools", invoked("off-fresh"))
+
+            summary = json.loads(
+                (root / "summary" / "run-framed.lunate.json").read_text(encoding="utf-8")
+            )
+            by_name = {arm["armId"]: arm for arm in summary["arms"]}
+            self.assertEqual("template.md", by_name["framed"]["framing"])
+            self.assertIsNone(by_name["framed"]["tools"])
+            self.assertEqual(
+                ["read", "write", "edit", "bash"], by_name["framed-minimal"]["tools"]
+            )
+            self.assertIsNone(by_name["off-fresh"]["framing"])
+            self.assertIsNone(by_name["off-fresh"]["tools"])
+            # The row carries the arm's own framing and selection, not only the arm report.
+            for arm in summary["arms"]:
+                self.assertEqual(arm["framing"], arm["instances"][0]["framing"])
+                self.assertEqual(arm["tools"], arm["instances"][0]["tools"])
+
+            merged = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPOSITORY / "scripts" / "eval" / "swebench_run.py"),
+                    "--config",
+                    str(root / "run.json"),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root / "summary"),
+                    "--run-id",
+                    "run-framed",
+                    "--arm",
+                    "merge",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(0, merged.returncode, merged.stderr)
+            markdown = (root / "summary" / "summary.md").read_text(encoding="utf-8")
+            self.assertIn("Framing", markdown)
+            self.assertIn("Tools", markdown)
+            self.assertIn("read,write,edit,bash", markdown)
+            self.assertIn("all tools", markdown)
+            self.assertIn("none", markdown)
 
 
 if __name__ == "__main__":

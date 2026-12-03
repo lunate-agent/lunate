@@ -99,6 +99,7 @@ def load_definition(path: Path) -> dict:
         else:
             validate_single_model_arm(model)
         validate_semantic_search(model, tool)
+        validate_framing_and_tools(model, tool)
     lunate_models = {arm_chat_model(model) for model in models if arm_tool(model) == "lunate"}
     if not lunate_models:
         raise ValueError("run.json must name at least one lunate arm")
@@ -154,6 +155,39 @@ def validate_semantic_search(model: dict, tool: str) -> None:
         )
 
 
+def validate_framing_and_tools(model: dict, tool: str) -> None:
+    """A framing and a tool selection are Lunate's prompt template and Lunate's own flag.
+
+    mini-swe-agent's prompt and tool set come from its own configuration, so a framing or a tool
+    selection on that arm would be dead data that reads as if it were configured. An arm without
+    either is the unframed, unrestricted control and needs nothing here.
+    """
+    framing = model.get("framing")
+    tools = model.get("tools")
+    if framing is None and tools is None:
+        return
+    if tool != "lunate":
+        raise ValueError(
+            f"arm '{arm_id(model)}' names a framing or a tool selection on a '{tool}' arm; they "
+            "are Lunate's prompt template and Lunate's --tools flag"
+        )
+    if framing is not None and (not isinstance(framing, str) or not framing.strip()):
+        raise ValueError(
+            f"arm '{arm_id(model)}' names an empty framing; use the path of a committed template"
+        )
+    if tools is None:
+        return
+    if not isinstance(tools, list) or not tools:
+        raise ValueError(
+            f"arm '{arm_id(model)}' names no tools; its 'tools' list must name at least one"
+        )
+    names = [name.strip() for name in tools if isinstance(name, str) and name.strip()]
+    if len(names) != len(tools) or len(set(names)) != len(names):
+        raise ValueError(
+            f"arm '{arm_id(model)}' names an empty, repeated or non-string tool in its 'tools' list"
+        )
+
+
 def validate_decision_arm(model: dict) -> None:
     """The third Lunate arm names two models, a layer value and why it exists."""
     for role in ("main", "decision"):
@@ -193,6 +227,26 @@ def arm_tool(model: dict) -> str:
 def semantic_search_enabled(model: dict) -> bool:
     """Whether the arm runs with the optional semantic search tool."""
     return model.get("semanticSearch") == "on"
+
+
+def arm_framing(model: dict) -> str | None:
+    """The committed prompt template an arm wraps its issue in, or None when it is unframed."""
+    framing = model.get("framing")
+    return framing if isinstance(framing, str) else None
+
+
+def arm_tools(model: dict) -> list[str] | None:
+    """The exact tool selection an arm gives the product's --tools flag, or None for all tools."""
+    tools = model.get("tools")
+    if not isinstance(tools, list):
+        return None
+    return [str(name).strip() for name in tools]
+
+
+def arm_tools_flag(model: dict) -> str | None:
+    """The comma-separated value the product's own --tools flag receives, or None for no flag."""
+    tools = arm_tools(model)
+    return ",".join(tools) if tools else None
 
 
 def runs_attributed_models(model: dict) -> bool:
@@ -713,9 +767,9 @@ def render_markdown(summary: dict) -> str:
         f"Dataset: `{summary['dataset']}` (`{summary['split']}`), subset: {summary['total']} instances.",
         f"Cost cap: ${summary['maxCostUsd']:.2f}; reported spend: {total}.",
         "",
-        "| Arm | Model | Decision model | Tier | Resolved | Spend | Steps | Search calls "
-        "| Wall time | $/resolved | Failures | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Arm | Model | Decision model | Framing | Tools | Tier | Resolved | Spend | Steps "
+        "| Search calls | Wall time | $/resolved | Failures | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -726,13 +780,26 @@ def render_markdown(summary: dict) -> str:
         # summary as well as in summary.json.
         decision_model = arm.get("decisionModel")
         decision = f"`{decision_model}`" if decision_model else "—"
+        # What the agent was told and which tools it could use are part of the arm's configuration,
+        # so both read from the same row as its numbers; `none` and `all tools` are the deliberate
+        # unframed and unrestricted states, never a missing field. A mini-swe-agent arm carries its
+        # own shipped template and tool set, so it records neither of Lunate's values.
+        baseline_arm = arm.get("tool") == "mini-swe-agent"
+        if arm.get("framing"):
+            framing = f"`{arm['framing']}`"
+        else:
+            framing = "its own" if baseline_arm else "none"
+        if arm.get("tools"):
+            tools = ",".join(arm["tools"])
+        else:
+            tools = "its own" if baseline_arm else "all tools"
         # An arm short of the sample is marked here, not only in summary.json: a short arm must not
         # read as a complete row of the comparison.
         status = "complete"
         if arm.get("failed"):
             status = f"failed ({arm['shortfall']})" if arm.get("shortfall") else "failed"
         lines.append(
-            f"| {name} | `{arm['model']}` | {decision} | {arm['tier']} | "
+            f"| {name} | `{arm['model']}` | {decision} | {framing} | {tools} | {arm['tier']} | "
             f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
             f"{arm.get('semanticSearchCalls', 0)} | "
             f"{format_seconds(arm.get('seconds'))} | "
