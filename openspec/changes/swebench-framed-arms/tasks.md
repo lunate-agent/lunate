@@ -50,7 +50,7 @@
 
 - [x] 5.1 Update `eval/README.md`: the three arms, the framing file and its equivalence comment, the
   two adapter flags, the summary's framing/tools columns, the US$3.00 cap.
-- [ ] 5.2 Write `changes/<pull-request-number>.md`; run `dotnet csharpier format .` and
+- [x] 5.2 Write `changes/<pull-request-number>.md`; run `dotnet csharpier format .` and
   `dotnet csharpier check .` (no C# change, but the gate runs it).
 - [ ] 5.3 Run `openspec validate swebench-framed-arms --type change --strict`, then the sync and
   archive workflows; the archive is the branch's last commit.

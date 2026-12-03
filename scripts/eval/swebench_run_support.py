@@ -181,10 +181,10 @@ def validate_framing_and_tools(model: dict, tool: str) -> None:
         raise ValueError(
             f"arm '{arm_id(model)}' names no tools; its 'tools' list must name at least one"
         )
-    names = [name for name in tools if isinstance(name, str) and name.strip()]
+    names = [name.strip() for name in tools if isinstance(name, str) and name.strip()]
     if len(names) != len(tools) or len(set(names)) != len(names):
         raise ValueError(
-            f"arm '{arm_id(model)}' names an empty or repeated tool in its 'tools' list"
+            f"arm '{arm_id(model)}' names an empty, repeated or non-string tool in its 'tools' list"
         )
 
 
@@ -238,7 +238,9 @@ def arm_framing(model: dict) -> str | None:
 def arm_tools(model: dict) -> list[str] | None:
     """The exact tool selection an arm gives the product's --tools flag, or None for all tools."""
     tools = model.get("tools")
-    return list(tools) if isinstance(tools, list) else None
+    if not isinstance(tools, list):
+        return None
+    return [str(name).strip() for name in tools]
 
 
 def arm_tools_flag(model: dict) -> str | None:

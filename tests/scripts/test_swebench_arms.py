@@ -123,7 +123,7 @@ class SwebenchArmDefinitionTests(unittest.TestCase):
     def test_a_repeated_tool_is_refused(self) -> None:
         self.assert_refused(
             [lunate_arm("framed-minimal", "off", tools=["read", "read"])],
-            "empty or repeated tool",
+            "empty, repeated or non-string tool",
         )
 
     def test_an_empty_framing_is_refused(self) -> None:
