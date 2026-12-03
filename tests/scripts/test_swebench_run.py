@@ -1388,6 +1388,53 @@ class SwebenchRunSummaryTests(unittest.TestCase):
 
 
 class SwebenchRunOrchestrationTests(unittest.TestCase):
+    def test_a_definition_with_no_baseline_arm_starts_no_baseline_instance(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = root / "adapter.py"
+            marker = root / "invoked"
+            adapter.write_text(
+                "import sys\nfrom pathlib import Path\n"
+                f"Path({str(marker)!r}).write_text('invoked', encoding='utf-8')\n"
+                "sys.exit(1)\n",
+                encoding="utf-8",
+            )
+
+            # The pinned definition names three Lunate arms and is read against a committed
+            # baseline, so its baseline pass is complete with no arm and no instance.
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPOSITORY / "scripts" / "eval" / "swebench_run.py"),
+                    "--config",
+                    str(EVAL / "run.json"),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root / "summary"),
+                    "--run-id",
+                    "run-baseline",
+                    "--arm",
+                    "baseline",
+                    "--adapter",
+                    str(adapter),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "OPENCODE_GO_API_KEY": "placeholder"},
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertFalse(marker.exists())
+            baseline = json.loads(
+                (root / "summary" / "run-baseline.baseline.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual([], baseline["arms"])
+            self.assertEqual(0.0, baseline["totalSpendUsd"])
+
     def test_the_lunate_arm_invokes_the_adapter_and_aggregates_the_spend(self) -> None:
         import subprocess
 

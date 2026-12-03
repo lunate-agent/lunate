@@ -292,6 +292,27 @@ def run_arm(
     # The arms are data: the run executes exactly the entries whose tool this arm runs, so two
     # budget arms and one baseline are three independent rows rather than a tier grid.
     models = [model for model in definition["models"] if arm_tool(model) == tool]
+    if not models:
+        # A pinned definition may name no arm for this tool — the framed comparison names three
+        # Lunate arms and is read against a committed baseline — so the arm is a complete, empty
+        # pass rather than a loop that pulls or removes an image for instances it has no arm for.
+        return {
+            "runId": definition["_run_id"],
+            "arm": arm,
+            "startedAt": definition["_started_at"],
+            "finishedAt": utc_now(),
+            "dataset": definition["dataset"],
+            "split": definition["split"],
+            "subset": subset,
+            "maxCostUsd": float(definition["limits"]["maxCostUsd"]),
+            "arms": [],
+            "total": len(subset),
+            "totalSpendUsd": round(initial_spent, 6),
+            "capReached": False,
+            "failed": False,
+            "shortArms": [],
+            "hostArchitecture": platform.machine(),
+        }
     if subset:
         for model in models:
             if semantic_search_enabled(model):
