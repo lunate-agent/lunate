@@ -708,10 +708,16 @@ class DocSearchHarnessTests(unittest.TestCase):
         path = run_dir / "preflight" / arm / "search-attempts.json"
         return json.loads(path.read_text(encoding="utf-8"))
 
+    @contextlib.contextmanager
+    def counting_sleep(self):
+        """Count only the harness's backoff, never the stdlib's own ``time.sleep``."""
+        with patch.object(doc_search, "time") as clock:
+            yield clock.sleep
+
     def test_a_transport_failure_is_retried_once_and_both_attempts_are_recorded(self):
         stderr = io.StringIO()
         with (
-            patch.object(doc_search.time, "sleep") as sleep,
+            self.counting_sleep() as sleep,
             contextlib.redirect_stderr(stderr),
         ):
             code, run_dir = self.execute(FAKE_DOC_SEARCH_TRANSPORT="once")
@@ -759,7 +765,7 @@ class DocSearchHarnessTests(unittest.TestCase):
     def test_a_transport_failure_on_both_attempts_stops_with_both_attempts(self):
         stderr = io.StringIO()
         with (
-            patch.object(doc_search.time, "sleep") as sleep,
+            self.counting_sleep() as sleep,
             contextlib.redirect_stderr(stderr),
         ):
             code, run_dir = self.execute(FAKE_DOC_SEARCH_TRANSPORT="always")
@@ -784,7 +790,7 @@ class DocSearchHarnessTests(unittest.TestCase):
         )
         stderr = io.StringIO()
         with (
-            patch.object(doc_search.time, "sleep") as sleep,
+            self.counting_sleep() as sleep,
             contextlib.redirect_stderr(stderr),
         ):
             code, run_dir = self.execute(FAKE_DOC_SEARCH_ERROR=message)
@@ -808,7 +814,7 @@ class DocSearchHarnessTests(unittest.TestCase):
         )
         stderr = io.StringIO()
         with (
-            patch.object(doc_search.time, "sleep") as sleep,
+            self.counting_sleep() as sleep,
             contextlib.redirect_stderr(stderr),
         ):
             code, run_dir = self.execute(
@@ -833,7 +839,7 @@ class DocSearchHarnessTests(unittest.TestCase):
         )
         stderr = io.StringIO()
         with (
-            patch.object(doc_search.time, "sleep") as sleep,
+            self.counting_sleep() as sleep,
             contextlib.redirect_stderr(stderr),
         ):
             code, run_dir = self.execute(FAKE_DOC_SEARCH_ERROR=message)
