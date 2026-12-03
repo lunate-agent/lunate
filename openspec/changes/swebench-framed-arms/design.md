@@ -51,7 +51,8 @@ submit command, so the stop is stated instead of a `cat patch.txt` command. The 
 as `"framing": "framings/swebench-task-template.md"`, resolved against the definition's own
 directory. `{{problem_statement}}` is the single placeholder; the adapter refuses a framing without
 it, because that framing would silently drop the issue and turn the arm into a generic instruction
-against the repository.
+against the repository. The adapter strips HTML comments before rendering, so the equivalence note
+is read by a person and not sent to the model.
 
 Alternative: inline prompt strings in `run.json`. Rejected: the card asks for a reviewable
 equivalence, and a 20-line markdown template inside a JSON string is not reviewable.

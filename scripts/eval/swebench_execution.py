@@ -7,11 +7,15 @@ invokes ``swebench.harness.run_evaluation``. It contains no scoring logic.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 from swebench_support import fail, instance_image, run_command, utc_now
+
+FRAMING_PLACEHOLDER = "{{problem_statement}}"
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 PATCH_COLLECTOR = '''\
 from __future__ import annotations
@@ -60,6 +64,7 @@ git ls-files --others --exclude-standard > /lunate-run/baseline-untracked.txt 2>
 args=(-p --json --yolo --model "$LUNATE_MODEL")
 if [ -n "${LUNATE_MAX_COST:-}" ]; then args+=(--max-cost "$LUNATE_MAX_COST"); fi
 if [ -n "${LUNATE_MAX_TIME:-}" ]; then args+=(--max-time "$LUNATE_MAX_TIME"); fi
+if [ -n "${LUNATE_TOOLS:-}" ]; then args+=(--tools "$LUNATE_TOOLS"); fi
 /opt/lunate/lunate "${args[@]}" "$(cat /lunate-run/prompt.md)" \\
     > /lunate-run/trajectory.jsonl 2> /lunate-run/lunate.log
 code=$?
@@ -98,12 +103,42 @@ def container_name(instance_id: str, run_id: str) -> str:
     return name[:63]
 
 
+def load_framing(path: Path) -> str:
+    """The framing template text that wraps an instance's problem statement.
+
+    The committed template carries an HTML comment naming the upstream template it is equivalent
+    to; that note is for the reader, so it is removed before the text becomes the model's prompt.
+    A template without the issue placeholder is refused: its prompt would silently drop the issue.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        fail(f"usage: --framing '{path}' could not be read: {error}")
+    text = HTML_COMMENT.sub("", text)
+    if FRAMING_PLACEHOLDER not in text:
+        fail(
+            f"usage: --framing '{path}' names no {FRAMING_PLACEHOLDER}; the issue text "
+            "would be lost"
+        )
+    return text
+
+
+def render_prompt(framing: str | None, problem_statement: str) -> str:
+    """The prompt for one instance: the bare issue, or the framing around the issue."""
+    statement = problem_statement.rstrip()
+    if framing is None:
+        return statement + "\n"
+    return framing.replace(FRAMING_PLACEHOLDER, statement).strip() + "\n"
+
+
 def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str]) -> dict:
     instance_id = str(instance["instance_id"])
     image = instance_image(instance)
     ensure_image(args, image, run_dir)
     (run_dir / "prompt.md").write_text(
-        str(instance["problem_statement"]).rstrip() + "\n", encoding="utf-8", newline="\n"
+        render_prompt(args.framing_text, str(instance["problem_statement"])),
+        encoding="utf-8",
+        newline="\n",
     )
     (run_dir / "run.sh").write_text(CONTAINER_SCRIPT, encoding="utf-8", newline="\n")
     (run_dir / "collect_patch.py").write_text(PATCH_COLLECTOR, encoding="utf-8", newline="\n")
@@ -132,6 +167,8 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         command += ["--env", f"LUNATE_MAX_COST={args.max_cost}"]
     if args.max_time is not None:
         command += ["--env", f"LUNATE_MAX_TIME={args.max_time}"]
+    if args.tools is not None:
+        command += ["--env", f"LUNATE_TOOLS={args.tools}"]
     for variable in forwarded:
         command += ["--env", variable]
     command += ["--entrypoint", "/bin/bash", image, "-lc", "bash /lunate-run/run.sh"]

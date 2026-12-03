@@ -9,7 +9,9 @@ to — mini-swe-agent 2.4.6's `minisweagent/config/benchmarks/swebench.yaml` SWE
 it SHALL state that template's three parts: the workflow, the modification boundaries and the
 stop. The equivalence SHALL therefore be reviewable by reading the file beside the comment, not
 asserted by the harness. The template SHALL carry the problem statement through exactly one
-placeholder, `{{problem_statement}}`, and no other placeholder SHALL be required to render it.
+placeholder, `{{problem_statement}}`, and no other placeholder SHALL be required to render it. The
+adapter SHALL strip HTML comments from the template before the text becomes the model's prompt, so
+the equivalence note addresses the reader and not the agent.
 
 #### Scenario: The framing names what it is equivalent to
 
@@ -17,6 +19,12 @@ placeholder, `{{problem_statement}}`, and no other placeholder SHALL be required
 - **WHEN** a reader opens it
 - **THEN** its comment names mini-swe-agent 2.4.6's SWE-bench template and the file carries the
   workflow, the boundaries and the stop that template states
+
+#### Scenario: The reader's comment is not the model's prompt
+
+- **GIVEN** the committed framing file, whose equivalence note is an HTML comment
+- **WHEN** the adapter renders an instance's prompt from it
+- **THEN** the prompt carries the template's prose with the issue and no HTML comment
 
 #### Scenario: The pinned definition references the committed file
 

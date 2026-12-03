@@ -12,9 +12,12 @@ sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
 from swebench_run_support import (  # noqa: E402
     arm_chat_model,
     arm_credentials,
+    arm_framing,
     arm_id,
     arm_instance_spend,
     arm_tool,
+    arm_tools,
+    arm_tools_flag,
     decision_home_files,
     decision_model_id,
     elapsed_seconds,
@@ -40,6 +43,37 @@ from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
 
 EVAL = REPOSITORY / "eval" / "swebench"
+FRAMING = "framings/swebench-task-template.md"
+
+
+def on_arm() -> dict:
+    """The tool-on arm the prepared-home tests exercise; the pinned definition is framed now."""
+    return {
+        "arm": "semantic-search-on",
+        "tool": "lunate",
+        "tier": "budget",
+        "id": "opencode-go/deepseek-v4.1-flash",
+        "credential": "OPENCODE_GO_API_KEY",
+        "semanticSearch": "on",
+        "embeddings": {
+            "id": "openrouter/openai/text-embedding-3-small",
+            "credential": "OPENROUTER_API_KEY",
+        },
+        "note": "The same budget model with semantic_search enabled.",
+    }
+
+
+def table_rows(markdown: str) -> tuple[list[str], list[dict[str, str]]]:
+    """The rendered arm table's column names and its rows, keyed by column."""
+    lines = markdown.splitlines()
+    header = next(line for line in lines if line.startswith("| Arm |"))
+    columns = [cell.strip() for cell in header.strip("|").split("|")]
+    rows = [
+        dict(zip(columns, [cell.strip() for cell in line.strip("|").split("|")]))
+        for line in lines
+        if line.startswith("| ") and "---" not in line and not line.startswith("| Arm |")
+    ]
+    return columns, rows
 
 
 class SwebenchRunDefinitionTests(unittest.TestCase):
@@ -63,48 +97,84 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         arms = definition["models"]
 
         self.assertEqual(
-            ["semantic-search-off", "semantic-search-on", "baseline"],
+            ["framed", "framed-minimal", "off-fresh"],
             [arm_id(arm) for arm in arms],
         )
-        self.assertEqual(
-            ["lunate", "lunate", "mini-swe-agent"], [arm_tool(arm) for arm in arms]
-        )
+        self.assertEqual({"lunate"}, {arm_tool(arm) for arm in arms})
         self.assertEqual("SWE-bench/SWE-bench_Verified", definition["dataset"])
         self.assertIn("Every 10th instance id", definition["selection"])
-        # The card's cap: one run stops at US$4.00 and reports what it got.
-        self.assertEqual(4, definition["limits"]["maxCostUsd"])
-        # All three arms run the one budget model, so the comparison is the tool, not the model.
+        # The card's cap: one run stops at US$3.00 and reports what it got.
+        self.assertEqual(3, definition["limits"]["maxCostUsd"])
+        self.assertEqual(3, definition["baseline"]["costLimitUsd"])
+        # All three arms run the one budget model, so the comparison is the framing and the tools.
         self.assertEqual(
             {"opencode-go/deepseek-v4.1-flash"}, {arm_chat_model(arm) for arm in arms}
         )
 
-    def test_the_comparison_arms_name_the_tool_state_as_data(self) -> None:
+    def test_the_framed_pair_names_the_template_and_the_minimal_tool_set(self) -> None:
         definition = load_definition(EVAL / "run.json")
-        off, on, baseline = definition["models"]
+        framed, minimal, off = definition["models"]
 
-        self.assertEqual("off", off["semanticSearch"])
+        self.assertEqual(FRAMING, arm_framing(framed))
+        self.assertEqual(FRAMING, arm_framing(minimal))
+        # The framed arm runs the product's full set; only the minimal arm restricts it, through
+        # the CLI's own --tools list, which the orchestrator passes verbatim.
+        self.assertIsNone(arm_tools(framed))
+        self.assertIsNone(arm_tools_flag(framed))
+        self.assertEqual(["read", "write", "edit", "bash"], arm_tools(minimal))
+        self.assertEqual("read,write,edit,bash", arm_tools_flag(minimal))
+        self.assertIsNone(arm_framing(off))
+        self.assertIsNone(arm_tools(off))
+
+    def test_the_off_fresh_arm_is_the_unchanged_off_arm(self) -> None:
+        off = next(
+            arm
+            for arm in load_definition(EVAL / "run.json")["models"]
+            if arm_id(arm) == "off-fresh"
+        )
+
+        # fifty-instance-off-baseline's off arm: budget model, semantic_search off, no home, all
+        # tools. Only the name and note differ, so its numbers move with the collector fix alone.
+        self.assertEqual(
+            {
+                "arm": "off-fresh",
+                "tool": "lunate",
+                "tier": "budget",
+                "id": "opencode-go/deepseek-v4.1-flash",
+                "credential": "OPENCODE_GO_API_KEY",
+                "semanticSearch": "off",
+            },
+            {key: value for key, value in off.items() if key != "note"},
+        )
         self.assertFalse(semantic_search_enabled(off))
         self.assertIsNone(embeddings_model_id(off))
-        self.assertEqual(["OPENCODE_GO_API_KEY"], arm_credentials(off))
-        self.assertEqual("on", on["semanticSearch"])
-        self.assertTrue(semantic_search_enabled(on))
-        self.assertEqual("openrouter/openai/text-embedding-3-small", embeddings_model_id(on))
-        self.assertEqual(
-            {"OPENCODE_GO_API_KEY", "OPENROUTER_API_KEY"}, set(arm_credentials(on))
-        )
-        # Apart from the tool's state and the note, the two Lunate arms are the same arm.
-        tool_only = ("arm", "semanticSearch", "embeddings", "note")
-        self.assertEqual(
-            {key: value for key, value in on.items() if key not in tool_only},
-            {key: value for key, value in off.items() if key not in tool_only},
-        )
-        self.assertNotIn("semanticSearch", baseline)
-        self.assertEqual("mini-swe-agent", arm_tool(baseline))
+        self.assertIn("fifty-instance-off-baseline", off["note"])
+
+    def test_the_pinned_framing_is_a_committed_file_that_names_its_equivalent(self) -> None:
+        framing = EVAL / FRAMING
+        text = framing.read_text(encoding="utf-8")
+
+        self.assertTrue(framing.is_file())
+        # The equivalence is reviewable in the file, not asserted by the harness.
+        self.assertIn("mini-swe-agent 2.4.6", text)
+        self.assertIn("minisweagent/config/benchmarks/swebench.yaml", text)
+        self.assertIn("{{problem_statement}}", text)
+        # The template's three parts: the workflow, the boundaries and the stop.
+        for step in (
+            "Analyze the codebase by finding and reading relevant files",
+            "Create a script to reproduce the issue",
+            "Edit the source code to resolve the issue",
+            "Verify your fix works by running your script again",
+            "Test edge cases to ensure your fix is robust",
+        ):
+            self.assertIn(step, text)
+        self.assertIn("MODIFY: Regular source code files in /testbed", text)
+        self.assertIn("DO NOT MODIFY: Tests, configuration files", text)
+        self.assertIn("You CANNOT continue working", text)
+        self.assertIn("stop", text)
 
     def test_the_on_arm_carries_a_prepared_home(self) -> None:
-        on = next(
-            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
-        )
+        on = on_arm()
 
         home = semantic_search_home_files(on)
         settings = home["settings.json"]
@@ -145,9 +215,7 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertNotIn("OPENROUTER_API_KEY", json.dumps(home).replace("env:OPENROUTER_API_KEY", ""))
 
     def test_the_generated_home_is_the_fixture_the_csharp_binding_test_reads(self) -> None:
-        on = next(
-            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
-        )
+        on = on_arm()
 
         home = semantic_search_home_files(on)
         fixture = REPOSITORY / "tests" / "fixtures" / "eval" / "semantic-search-on"
@@ -164,9 +232,7 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
                 )
 
     def test_the_home_overlays_the_openrouter_embedding_model(self) -> None:
-        on = next(
-            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
-        )
+        on = on_arm()
 
         overlay = semantic_search_home_files(on)["models.json"]["models"][0]
 
@@ -177,9 +243,7 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual(["embeddings"], overlay["capabilities"]["apis"])
 
     def test_the_on_arms_home_credential_is_the_one_the_run_forwards(self) -> None:
-        on = next(
-            arm for arm in load_definition(EVAL / "run.json")["models"] if semantic_search_enabled(arm)
-        )
+        on = on_arm()
 
         with tempfile.TemporaryDirectory() as directory:
             home = swebench_run.write_semantic_search_home(Path(directory), on)
@@ -278,7 +342,13 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
 
     def test_the_baseline_command_carries_the_registry_and_session_header(self) -> None:
         definition = load_definition(EVAL / "run.json")
-        baseline = next(arm for arm in definition["models"] if arm_tool(arm) == "mini-swe-agent")
+        baseline = {
+            "arm": "baseline",
+            "tool": "mini-swe-agent",
+            "tier": "budget",
+            "id": "opencode-go/deepseek-v4.1-flash",
+            "credential": "OPENCODE_GO_API_KEY",
+        }
 
         command = baseline_command(
             definition,
@@ -295,7 +365,7 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertTrue(any("model.litellm_model_registry=" in part for part in command))
         self.assertTrue(any("model.model_kwargs.api_base=" in part for part in command))
         self.assertIn("agent.step_limit=50", command)
-        self.assertIn("agent.cost_limit=4.0000", command)
+        self.assertIn("agent.cost_limit=3.0000", command)
 
 
 class SwebenchRunAdapterCommandTests(unittest.TestCase):
@@ -304,6 +374,7 @@ class SwebenchRunAdapterCommandTests(unittest.TestCase):
             "_adapter": str(REPOSITORY / "scripts" / "eval" / "swebench.py"),
             "_lunate_bin": str(REPOSITORY / "artifacts" / "linux-x64" / "lunate"),
             "_lunate_home": home,
+            "_config_dir": str(EVAL),
             "_eval_python": sys.executable,
             "_docker": "docker",
             "dataset": "SWE-bench/SWE-bench_Verified",
@@ -328,6 +399,43 @@ class SwebenchRunAdapterCommandTests(unittest.TestCase):
             [part for part in without_home if part != "--lunate-home"],
             [part for part in with_home if part not in ("--lunate-home", "/tmp/prepared-home")],
         )
+
+    def test_the_framed_minimal_arm_passes_exactly_its_tool_selection(self) -> None:
+        definition = load_definition(EVAL / "run.json")
+        minimal = next(arm for arm in definition["models"] if arm_id(arm) == "framed-minimal")
+
+        command = swebench_run.adapter_command(
+            {**self.definition(None), "_config_dir": str(EVAL)},
+            "alpha__one-1",
+            minimal,
+            5.0,
+            Path("/tmp/out"),
+        )
+
+        self.assertEqual("read,write,edit,bash", command[command.index("--tools") + 1])
+        self.assertEqual(
+            str((EVAL / FRAMING).resolve()), command[command.index("--framing") + 1]
+        )
+
+    def test_the_framed_arm_passes_the_template_and_the_off_arm_passes_neither(self) -> None:
+        definition = load_definition(EVAL / "run.json")
+        framed = next(arm for arm in definition["models"] if arm_id(arm) == "framed")
+        off = next(arm for arm in definition["models"] if arm_id(arm) == "off-fresh")
+        prepared = {**self.definition(None), "_config_dir": str(EVAL)}
+
+        framed_command = swebench_run.adapter_command(
+            prepared, "alpha__one-1", framed, 5.0, Path("/tmp/out")
+        )
+        off_command = swebench_run.adapter_command(
+            prepared, "alpha__one-1", off, 5.0, Path("/tmp/out")
+        )
+
+        # The framed arm wraps the issue and keeps the product's full tool set; the off control
+        # names neither, so its command is the same one the old off arm ran.
+        self.assertIn("--framing", framed_command)
+        self.assertNotIn("--tools", framed_command)
+        self.assertNotIn("--framing", off_command)
+        self.assertNotIn("--tools", off_command)
 
     def test_the_decision_arm_passes_the_main_model_home_and_credential(self) -> None:
         model = {
@@ -637,7 +745,15 @@ class SwebenchRunBaselinePricingTests(unittest.TestCase):
 
     def pinned(self) -> tuple[dict, dict]:
         definition = load_definition(EVAL / "run.json")
-        model = next(arm for arm in definition["models"] if arm_tool(arm) == "mini-swe-agent")
+        # The pinned definition runs no baseline arm of its own: it records the baseline whose
+        # committed numbers its arms are read against. Price that record's one model.
+        model = {
+            "arm": "baseline",
+            "tool": "mini-swe-agent",
+            "tier": "budget",
+            "id": "opencode-go/deepseek-v4.1-flash",
+            "credential": "OPENCODE_GO_API_KEY",
+        }
         return definition, model
 
     def registry(self) -> dict:
@@ -1175,17 +1291,80 @@ class SwebenchRunSummaryTests(unittest.TestCase):
 
         markdown = render_markdown(summary)
         header = next(line for line in markdown.splitlines() if line.startswith("| Arm |"))
-        rows = [line for line in markdown.splitlines() if line.startswith("| lunate |")]
+        _, rows = table_rows(markdown)
 
         self.assertIn("Decision model", header)
         self.assertEqual(2, len(rows))
-        by_tier = {row.split("|")[4].strip(): row for row in rows}
-        decision_cells = [cell.strip() for cell in by_tier["decision"].strip("|").split("|")]
-        single_cells = [cell.strip() for cell in by_tier["budget"].strip("|").split("|")]
-        self.assertEqual(f"`{main}`", decision_cells[1])
-        self.assertEqual(f"`{decision}`", decision_cells[2])
-        self.assertEqual(f"`{main}`", single_cells[1])
-        self.assertEqual("—", single_cells[2])
+        by_tier = {row["Tier"]: row for row in rows}
+        self.assertEqual(f"`{main}`", by_tier["decision"]["Model"])
+        self.assertEqual(f"`{decision}`", by_tier["decision"]["Decision model"])
+        self.assertEqual(f"`{main}`", by_tier["budget"]["Model"])
+        self.assertEqual("—", by_tier["budget"]["Decision model"])
+
+    def test_the_markdown_shows_each_arms_framing_and_tool_selection(self) -> None:
+        summary = {
+            "runId": "run-1",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "total": 3,
+            "maxCostUsd": 3.0,
+            "totalSpendUsd": 0.3,
+            "capReached": False,
+            "arms": [
+                {
+                    "arm": "lunate",
+                    "armId": "framed",
+                    "tier": "budget",
+                    "model": "opencode-go/deepseek-v4.1-flash",
+                    "framing": FRAMING,
+                    "tools": None,
+                    "resolved": 1,
+                    "total": 1,
+                    "spendUsd": 0.1,
+                    "steps": 7,
+                    "failures": [],
+                },
+                {
+                    "arm": "lunate",
+                    "armId": "framed-minimal",
+                    "tier": "budget",
+                    "model": "opencode-go/deepseek-v4.1-flash",
+                    "framing": FRAMING,
+                    "tools": ["read", "write", "edit", "bash"],
+                    "resolved": 0,
+                    "total": 1,
+                    "spendUsd": 0.1,
+                    "steps": 9,
+                    "failures": [],
+                },
+                {
+                    "arm": "lunate",
+                    "armId": "off-fresh",
+                    "tier": "budget",
+                    "model": "opencode-go/deepseek-v4.1-flash",
+                    "framing": None,
+                    "tools": None,
+                    "resolved": 1,
+                    "total": 1,
+                    "spendUsd": 0.1,
+                    "steps": 6,
+                    "failures": [],
+                },
+            ],
+        }
+
+        markdown = render_markdown(summary)
+        header = next(line for line in markdown.splitlines() if line.startswith("| Arm |"))
+        _, rows = table_rows(markdown)
+        by_name = {row["Arm"]: row for row in rows}
+
+        self.assertIn("Framing", header)
+        self.assertIn("Tools", header)
+        self.assertEqual(f"`{FRAMING}`", by_name["framed"]["Framing"])
+        self.assertEqual("all tools", by_name["framed"]["Tools"])
+        self.assertEqual("read,write,edit,bash", by_name["framed-minimal"]["Tools"])
+        self.assertEqual("none", by_name["off-fresh"]["Framing"])
+        self.assertEqual("all tools", by_name["off-fresh"]["Tools"])
 
     def test_official_counts_come_from_the_harness_summary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -1529,7 +1708,7 @@ if "--lunate-home" in args:
             decision_line = next(
                 line
                 for line in markdown.splitlines()
-                if line.startswith("| lunate |") and line.split("|")[4].strip() == "decision"
+                if line.startswith("| lunate |") and f"`{decision_model}`" in line
             )
             self.assertIn(f"`{decision_main}`", decision_line)
             self.assertIn(f"`{decision_model}`", decision_line)

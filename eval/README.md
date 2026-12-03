@@ -94,6 +94,8 @@ the selected official records, so the evaluation sees exactly the instances that
 | `--max-cost <usd>` | Pass `--max-cost` to Lunate inside the container so one instance cannot spend past this amount. |
 | `--max-time <seconds>` | Pass `--max-time` to Lunate inside the container so one instance cannot run past this wall clock. |
 | `--lunate-home <dir>` | Copy `<dir>/settings.json` and `<dir>/providers.json`, plus an optional `<dir>/models.json` user catalog, into the run's `LUNATE_HOME`, so an arm can enable optional tools and bind usages. Credentials stay environment-only. |
+| `--framing <path>` | Prompt template whose text wraps the instance's problem statement, which replaces its `{{problem_statement}}` placeholder. HTML comments are stripped, so the template's equivalence note is not sent to the model. Without it the prompt is the bare issue text, exactly as before. A missing file or a template without the placeholder is a usage error before any container starts. |
+| `--tools <list>` | Comma-separated tool names passed to Lunate's own `--tools` selection inside the image, so the arm runs with exactly that tool set. Without it Lunate composes its full set. |
 | `--preflight` | Run the three semantic-search probes in the one `--instance` image with the prepared home: the binding refusal probe, the composed tool-list probe, and one real search. Write each log and exit nonzero on the first failure, including the search's own error or empty result. The sample prompt, patch and prediction are not produced. |
 | `--max-workers <n>` | Official-evaluation workers (default `1`). |
 | `--eval-python <path>` | Interpreter that can import the official `swebench` package (default: this Python). |
@@ -104,7 +106,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, forwarded environment variable *names*, per-instance exit code and relative artifact paths, a collector failure and its traceback when the patch collector failed, official evaluation command and exit code, redaction count. |
+| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code and relative artifact paths, a collector failure and its traceback when the patch collector failed, official evaluation command and exit code, redaction count. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -152,28 +154,49 @@ official `programbench` CLI.
 
 ### The three-arm comparison sample
 
-`semantic_search` is off unless `tools.extra` names it and `usages.embeddings` resolves to an
-embedding profile, so a comparison of the tool is two arms that differ in it, plus the baseline:
+The arms ask whether the gap to mini-swe-agent is what the agent is told to do rather than the step
+limit. mini-swe-agent ships a SWE-bench task template — workflow, boundaries and a hard stop — while
+a bare Lunate arm gets only the issue text, so the comparison is two framed arms against that off
+control:
 
-| Arm | Tool | `semanticSearch` | Model |
-| --- | --- | --- | --- |
-| `semantic-search-off` | lunate | off, no prepared home | `opencode-go/deepseek-v4.1-flash` |
-| `semantic-search-on` | lunate | on, `openrouter/openai/text-embedding-3-small` | `opencode-go/deepseek-v4.1-flash` |
-| `baseline` | mini-swe-agent | — | `opencode-go/deepseek-v4.1-flash` |
+| Arm | Tool | Framing | Tools | Model |
+| --- | --- | --- | --- | --- |
+| `framed` | lunate | `framings/swebench-task-template.md` | all | `opencode-go/deepseek-v4.1-flash` |
+| `framed-minimal` | lunate | the same template | `read,write,edit,bash` | `opencode-go/deepseek-v4.1-flash` |
+| `off-fresh` | lunate | none, the bare issue | all | `opencode-go/deepseek-v4.1-flash` |
+
+The framing is a committed file, not harness prose: `eval/swebench/framings/swebench-task-template.md`
+carries a comment naming mini-swe-agent 2.4.6's
+`minisweagent/config/benchmarks/swebench.yaml` as the template it is equivalent to, and the file
+itself states that template's five-step workflow, its modify/do-not-modify boundaries and its stop.
+The one deliberate difference is the submission command: Lunate has no in-session submit, and the
+harness collects the working-tree diff itself, so the baseline's stop is stated as a stop. The
+adapter substitutes the issue for the file's `{{problem_statement}}`; a template without that
+placeholder is refused, because its prompt would drop the issue.
 
 The arms are data in `eval/swebench/run.json`: each names its `tool` (`lunate` or `mini-swe-agent`),
 its `tier`, its model id and the credential variable that serves it, and a Lunate arm names
-`semanticSearch` (`on` or `off`). An `on` arm also names the embeddings model and that model's
-credential (`OPENROUTER_API_KEY` for `openrouter/openai/text-embedding-3-small`); an `off` arm names neither, and a
-`mini-swe-agent` arm cannot enable a Lunate tool. The definition loader refuses a malformed arm
-instead of skipping it, a baseline arm whose model no Lunate arm runs, and a decision arm that names
-any tool but `lunate` — mini-swe-agent has no decision layer to run it.
+`semanticSearch` (`on` or `off`). A Lunate arm may also name its `framing` — a path relative to the
+definition — and its `tools`, the exact list it gives the product's own `--tools` flag; a
+`mini-swe-agent` arm may name neither, because those are Lunate's prompt and Lunate's flag. An `on`
+arm also names the embeddings model and that model's credential (`OPENROUTER_API_KEY` for
+`openrouter/openai/text-embedding-3-small`); an `off` arm names neither, and a `mini-swe-agent` arm
+cannot enable a Lunate tool. The definition loader refuses a malformed arm instead of skipping it, a
+baseline arm whose model no Lunate arm runs, an empty or repeated tool name, and a decision arm that
+names any tool but `lunate` — mini-swe-agent has no decision layer to run it.
+
+The `off-fresh` arm is the off arm of `fifty-instance-off-baseline`, configuration unchanged: no
+framing, all tools, no prepared home. It is rerun in the same run so its numbers differ from
+`fifty-instance-off-baseline` by #1088's collector fix alone, and the framed pair is read against
+that control rather than against a pre-fix arm. `run.json` still records the committed baseline
+(`fifty-instance-baseline-3`: mini-swe-agent 2.4.6, the `opencode_go/…` alias, the price registry)
+whose 24/27 the run is compared with; it runs no baseline arm of its own.
 
 The orchestrator turns an `on` arm into a prepared home in the run tree
 (`<run>/lunate-home/semantic-search-on/settings.json`, `providers.json` and, when needed,
 `models.json`): `tools.extra` names the tool, `usages.embeddings` is bound to the embeddings profile,
-and no chat profile is written because the chat model still comes from `--model`. The off arm runs
-with no home at all, so the two container commands differ only by `--lunate-home`. As in a decision
+and no chat profile is written because the chat model still comes from `--model`. The off arms run
+with no home at all. As in a decision
 arm's home, the provider entry is the preset's endpoints, models URL and headers with
 `credentialReference: "env:<variable>"`, so the value stays in the environment and the arm's
 `credential` fields drive the `--env` forwarding. Every family URL is derived from the preset: when
@@ -202,19 +225,21 @@ session, a missing tool, a call that never happens, the tool's own error (includ
 failure. A binding probe that composed its tool set and then ended by its limit still advances to the
 tool-list and search probes; the probes are not instance rows.
 
-`--arm all` runs the two Lunate arms and then the baseline arm on the one pinned sample:
+`--arm all` runs every arm the definition names — the pinned definition's three Lunate arms, and no
+baseline arm — on the one pinned sample:
 
 ```bash
-export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
+export OPENCODE_GO_API_KEY=...
 python3 scripts/eval/swebench_run.py --arm all \
-  --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
+  --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
 ```
 
 Every `env:` credential the prepared home names is forwarded, not only the chat model's, so the
 embedding provider resolves inside the container — a home that names a variable that is not set stops
 the run instead of silently dropping the tool. Every instance row records resolved, spend, steps,
-input and output tokens, wall time, `semanticSearchCalls` and `embeddingCalls`; every arm records its
-own name, the sum of its rows' search calls and `costPerResolvedUsd`. A `semantic_search` call is
+input and output tokens, wall time, `semanticSearchCalls`, `embeddingCalls`, the `framing` and the
+`tools` it ran with; every arm records its own name, the sum of its rows' search calls, its framing
+and tool selection and `costPerResolvedUsd`. A `semantic_search` call is
 counted from the `tool_call_start` event that names the tool, so a call inside a step never becomes a
 step, and an embeddings usage record is not an agent step either. An arm that runs a non-chat usage
 model — a decision model or an embeddings model — is priced from the per-record prices on its usage
@@ -249,7 +274,7 @@ provider billed from the price map, so the model is priced from the run's regist
 forwards `OPENCODE_GO_API_KEY` under its own name for that provider (and the OpenAI-shaped pair, so
 the endpoint is unchanged), and `litellm-models.json` prices `opencode_go/…` at the rate the Lunate
 arms' catalog charges the same model — 0.15 / 0.60 / 0.003 per million input / output / cache-read
-tokens — so the three arms' spend and cost per resolved instance are comparable. Registering the
+tokens — so the arms' spend and cost per resolved instance are comparable. Registering the
 model under the alias's own provider key is what makes the price apply; an entry keyed by another
 provider does not.
 
@@ -298,9 +323,11 @@ python3 scripts/eval/swebench_run.py --arm all --lunate-bin artifacts/linux-x64/
   --mini-extra mini-extra --run-id <run-id>
 ```
 
-That one command runs every arm the definition names — the pinned definition's two Lunate arms and
-its baseline arm — on the one pinned sample under the definition's one cap; reaching it stops the
-run and the summary reports the spend and the limit stop.
+That one command runs every arm the definition names — the pinned definition's three framed Lunate
+arms and no baseline arm — and the baseline pass records no arm for a definition that names none, on
+the one pinned sample under the definition's one cap; reaching it stops the run and the summary
+reports the spend and the limit stop. For the pinned definition the same run is `--arm lunate`
+followed by `--arm merge`:
 
 ## Published SWE-bench run
 
@@ -309,7 +336,7 @@ The current run definition is pinned in `eval/swebench/`:
 | File | Contents |
 | --- | --- |
 | `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
-| `run.json` | The dataset, split and selection rule; the three arms (`semantic-search-off`, `semantic-search-on`, `baseline`) with their tool, tier, model, credential and tool state; one run cost cap (US$4.00); the timeout, the evaluation worker count and the mini-swe-agent settings. |
+| `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, and the committed baseline's version, alias and price registry. |
 | `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 
@@ -319,33 +346,31 @@ under `runs/rerun-624-bosgame-2/definition/`, so the numbers can still be read a
 definition that produced them. A run of the pinned 50-instance definition writes its own summary
 and its evidence under `runs/<run-id>/`.
 
-Run every arm and write the summary:
+Run the framed comparison and write the summary (the three arms need only the chat credential,
+because none of them uses a prepared home):
 
 ```bash
 dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true \
   -p:PublishSingleFile=true -o artifacts/linux-x64
-export OPENCODE_GO_API_KEY=... OPENROUTER_API_KEY=...
-python3 scripts/eval/swebench_run.py --arm all \
-  --lunate-bin artifacts/linux-x64/lunate --mini-extra mini-extra --run-id <run-id>
-```
-
-The arms can also be run and merged separately (for example when one arm resumes after an
-interruption):
-
-```bash
-python3 scripts/eval/swebench_run.py --arm lunate --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
-python3 scripts/eval/swebench_run.py --arm baseline --mini-extra mini-extra --run-id <run-id>
+export OPENCODE_GO_API_KEY=...
+python3 scripts/eval/swebench_run.py --arm lunate \
+  --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
 python3 scripts/eval/swebench_run.py --arm merge --run-id <run-id>
 ```
 
-The first two write `<run-id>.lunate.json` and `<run-id>.baseline.json`; `merge` writes the
-committed `summary.json` and `summary.md`. `--resume` reuses a completed Lunate instance run.
+`--arm all` runs every arm the definition names and then the baseline arms it names (none in the
+pinned definition), and merges; a definition that names a `mini-swe-agent` arm also needs
+`--mini-extra mini-extra`. `--arm lunate` and `--arm baseline` can also be run and merged
+separately (for example when one resumes after an interruption): they write `<run-id>.lunate.json`
+and `<run-id>.baseline.json`, and `--arm merge` writes the committed `summary.json` and
+`summary.md`. `--resume` reuses a completed Lunate instance run.
 
 The orchestrator passes the run's remaining budget to each Lunate invocation as `--max-cost`, runs
 mini-swe-agent on the same subset and model with its own cost limit, and takes every
 resolved count from `swebench.harness.run_evaluation`. The summary records each arm's resolved
-count, spend, steps, wall time and cost per resolved instance, and each instance row's own resolved
-verdict, spend, steps, tokens, search calls and `seconds`. When an instance's spend cannot be priced in either arm,
+count, spend, steps, wall time, framing and tool selection, and cost per resolved instance, and
+each instance row's own resolved
+verdict, spend, steps, tokens, search calls, framing, tools and `seconds`. When an instance's spend cannot be priced in either arm,
 the run stops and the summary reports that instance as unpriced and the run total as unknown —
 never the cap or a number above it. A mini-swe-agent trajectory whose `instance_cost` is missing or
 non-positive is unpriced, not zero spend. Every arm's total is the number of instances it
