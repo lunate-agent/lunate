@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -713,6 +714,11 @@ class DocSearchHarnessTests(unittest.TestCase):
         """Count only the harness's backoff, never the stdlib's own ``time.sleep``."""
         with patch.object(doc_search, "time") as clock:
             yield clock.sleep
+
+    def test_counting_sleep_leaves_the_stdlibs_own_sleep_alone(self):
+        with self.counting_sleep() as sleep:
+            time.sleep(0)
+            self.assertEqual(sleep.call_count, 0)
 
     def test_a_transport_failure_is_retried_once_and_both_attempts_are_recorded(self):
         stderr = io.StringIO()
