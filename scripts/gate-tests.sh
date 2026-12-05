@@ -237,6 +237,25 @@ if ! run_comparison BUDGET_MS=300 PERF_MARGIN_PCT=25 \
   gate_fail "perf.sh failed a head 12 ms against a 10 ms release (20% within a 25% margin)"
 fi
 
+# A machine that drifts across the four passes (#1101, run 47501549878): the head is over the margin
+# against the release pass measured before it and within it against the release pass measured after it.
+write_timing "${SHIM_DIR}/head-a.json" 0.016 0.013
+write_timing "${SHIM_DIR}/head-b.json" 0.019 0.016
+write_timing "${SHIM_DIR}/release-b.json" 0.018 0.015
+shim_hyperfine_sequence \
+  "${SHIM_DIR}/release-a.json" "${SHIM_DIR}/head-a.json" \
+  "${SHIM_DIR}/head-b.json" "${SHIM_DIR}/release-b.json"
+gate_check "perf.sh must pass a head over the margin in one measurement order only"
+rm -f "${SHIM_DIR}/counter"
+if ! run_comparison BUDGET_MS=300 PERF_MARGIN_PCT=25 \
+  PERF_RESULTS=artifacts/perf-gate-compare-drift.json >/dev/null; then
+  rm -rf "$SHIM_DIR"
+  gate_fail "perf.sh failed a head 13 ms against 10 ms before it and 16 ms against 15 ms after it: the runner drifted, the head did not"
+fi
+write_timing "${SHIM_DIR}/head-a.json" 0.013 0.012
+write_timing "${SHIM_DIR}/head-b.json" 0.013 0.012
+write_timing "${SHIM_DIR}/release-b.json" 0.012 0.010
+
 gate_check "perf.sh must not fail on the absolute budget when the head is within the margin"
 rm -f "${SHIM_DIR}/counter"
 if ! run_comparison BUDGET_MS=5 PERF_MARGIN_PCT=25 \

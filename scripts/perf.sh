@@ -217,19 +217,22 @@ measure_labelled() {
 #   * each binary is measured by one hyperfine invocation — 3 warmups, 20 runs — the same method the
 #     single-binary gate uses;
 #   * the order is release, head, head, release: each binary is measured once before and once after the
-#     other, so a machine that drifts over the four measurements moves both by the same amount and a
-#     warming or cooling runner cannot read as the head's regression;
+#     other, so every head pass has a release pass beside it;
 #   * each binary's floor is the faster of its two measurements and its median the lower of the two,
 #     because interference only ever adds time;
-#   * the gate is the ratio of the two floors. A busy runner inflates both sides, so the ratio is blind
-#     to it; a real startup regression moves the head's floor alone.
+#   * the gate is measured in BOTH orders: the step fails only when the head is over the margin
+#     against the release pass measured after it AND against the release pass measured before it. A
+#     runner that gets busier or quieter across the four passes lands in one order and not the other,
+#     which is what run 47501549878 measured on unchanged code — head floors 216 and 297 ms against
+#     release floors 122 and 155 ms, the release's floor always the first, quietest pass (#1101).
 #
 # There is no retry here: the noise policy exists to separate a burst from a sustained slowdown in one
-# measurement on one machine, and the pair is already measured on that machine moments apart. A second
-# pair would only add time to a red.
+# measurement on one machine, and the two orders already separate a drift over the window from the
+# head's cost. A second pair would only add time to a red.
 compare_startup() {
   local reference_name head_floor head_median reference_floor reference_median
-  local stem ratio detail
+  local reference_floor_a reference_floor_b head_floor_a head_floor_b
+  local stem ratio ratio_after ratio_before detail verdict
 
   reference_name="previous release"
   if [ -n "$REFERENCE_VERSION" ]; then
@@ -241,15 +244,19 @@ compare_startup() {
 
   stem="${RESULTS_ABS%.json}"
   measure_labelled "release (first pass)" "$REFERENCE_CMD" "${stem}-release-a.json"
+  reference_floor_a="$FLOOR_MS"
   reference_floor="$FLOOR_MS"
   reference_median="$MEDIAN_MS"
   measure_labelled "head (first pass)" "$HYPERFINE_CMD" "${stem}-head-a.json"
+  head_floor_a="$FLOOR_MS"
   head_floor="$FLOOR_MS"
   head_median="$MEDIAN_MS"
   measure_labelled "head (second pass)" "$HYPERFINE_CMD" "${stem}-head-b.json"
+  head_floor_b="$FLOOR_MS"
   head_floor="$(min_of "$head_floor" "$FLOOR_MS")"
   head_median="$(min_of "$head_median" "$MEDIAN_MS")"
   measure_labelled "release (second pass)" "$REFERENCE_CMD" "${stem}-release-b.json"
+  reference_floor_b="$FLOOR_MS"
   reference_floor="$(min_of "$reference_floor" "$FLOOR_MS")"
   reference_median="$(min_of "$reference_median" "$MEDIAN_MS")"
 
@@ -257,16 +264,27 @@ compare_startup() {
     fail_step "cannot compare: the ${reference_name} floor measured ${reference_floor} ms"
   fi
   ratio="$(ratio_of "$head_floor" "$reference_floor")"
+  # Each head pass against the release pass measured beside it, so a machine that drifts across the
+  # four passes cannot land on one side: it inflates one order and deflates the other (#1101).
+  ratio_after="$(ratio_of "$head_floor_a" "$reference_floor_a")"
+  ratio_before="$(ratio_of "$head_floor_b" "$reference_floor_b")"
   detail="head floor ${head_floor} ms (median ${head_median} ms) vs ${reference_name} floor ${reference_floor} ms (median ${reference_median} ms): ${ratio}%, "
+  verdict="(${ratio_after}% after a release pass, ${ratio_before}% before one)"
 
-  if over_margin "$head_floor" "$reference_floor" "$MARGIN_PCT"; then
-    detail="startup regression: ${detail}over the ${MARGIN_PCT}% margin; absolute budget ${BUDGET_MS} ms (information only)"
+  if over_margin "$head_floor_a" "$reference_floor_a" "$MARGIN_PCT" &&
+    over_margin "$head_floor_b" "$reference_floor_b" "$MARGIN_PCT"; then
+    detail="startup regression: ${detail}over the ${MARGIN_PCT}% margin in both measurement orders ${verdict}; absolute budget ${BUDGET_MS} ms (information only)"
     echo "perf: ${detail}" >&2
     report_failure "$detail"
     exit 1
   fi
 
-  detail="${detail}within the ${MARGIN_PCT}% margin; absolute budget ${BUDGET_MS} ms (information only)"
+  if over_margin "$head_floor_a" "$reference_floor_a" "$MARGIN_PCT" ||
+    over_margin "$head_floor_b" "$reference_floor_b" "$MARGIN_PCT"; then
+    detail="${detail}within the ${MARGIN_PCT}% margin in one measurement order only ${verdict}, which is a machine that drifted across the four passes, not a regression; absolute budget ${BUDGET_MS} ms (information only)"
+  else
+    detail="${detail}within the ${MARGIN_PCT}% margin in both measurement orders ${verdict}; absolute budget ${BUDGET_MS} ms (information only)"
+  fi
   echo "startup: ${detail}"
   report_information "$detail"
 }
