@@ -266,36 +266,49 @@ budget, plus the first attempt's floor when the noise policy retried (#950).
 
 The startup gate on `perf (macos-latest)` is a relative regression, not an absolute budget
 ([#1077](https://github.com/lunate-agent/lunate/issues/1077),
-[ADR 0005's second addendum](adr/0005-addendum-relative-startup-gate.md)). The job measures the newest
+[ADR 0005's second addendum](adr/0005-addendum-relative-startup-gate.md), and the verdict reads both
+measurement orders by
+[ADR 0005's third addendum](adr/0005-addendum-paired-order-verdict.md)). The job measures the newest
 published stable release's `osx-arm64` binary beside the freshly published head — same runner, same
-job, moments apart — and fails only when the head's floor is more than the margin slower than the
-release's. A runner that is busy for the length of the job adds the same delay to both measurements,
-so the machine cancels in the ratio; a real regression moves the head's floor alone. The method is
-fixed, and it is the one to reproduce locally with both binaries:
+job, moments apart — and fails only when the head is over the margin in both measurement orders. A
+runner that is busy for the length of the job adds the same delay to both measurements, so the
+machine cancels in the ratio; a real regression moves the head's floor alone. The method is fixed,
+and it is the one to reproduce locally with both binaries:
 
 - each binary is measured by one `hyperfine` invocation — 3 warmups, 20 runs — the same measurement
   the verify legs take;
-- the order is release, head, head, release, so each binary is measured once before and once after
-  the other and a machine that drifts over the four measurements moves both alike;
+- the order is release, head, head, release, so every head pass has a release pass measured just
+  before or just after it;
 - each binary's floor is the faster of its two measurements and its median the lower of the two,
-  because interference only ever adds time;
-- the gate is the two floors: the head fails when `head_floor * 100 > release_floor * (100 +
-  PERF_MARGIN_PCT)`, exact integer arithmetic rather than the rounded percentage the run prints.
-  `PERF_MARGIN_PCT` is 25 (`.github/workflows/ci.yml`'s `perf` matrix carries the same number) until
-  the first weeks of real pairs set it from the observed spread.
+  because interference only ever adds time. That pair is what the run reports, not the verdict;
+- the verdict is measured in **both orders**: the head fails when a head pass is over the margin
+  against the release pass measured before it *and* a head pass is over the margin against the
+  release pass measured after it. A runner that gets busier (or quieter) across the four passes
+  inflates one order and deflates the other, so it cannot redden the step; a head that is really
+  slower is over the margin both ways. Run 47501549878 is the case: `main` was red twice on a head
+  whose only difference from the release was a docs commit, at head floors 216 and 297 ms against
+  release floors 122 and 155 ms, while a local publish of the same head measured 116 ms against the
+  release's 125 ms and the same job had measured that head at 91 ms against 83 ms two hours earlier
+  (#1101). The comparison is exact integer arithmetic, `head * 100 > release * (100 +
+  PERF_MARGIN_PCT)`, rather than the rounded percentage the run prints. `PERF_MARGIN_PCT` is 25
+  (`.github/workflows/ci.yml`'s `perf` matrix carries the same number) until the first weeks of real
+  pairs set it from the observed spread.
 
 The absolute 300 ms budget is information on that leg: the step summary and a notice annotation carry
-the head's floor and median, the release's floor and median, the ratio, the margin and the budget, and
-a miss there never fails the step. The verify legs keep their own absolute budgets (ADR 0005),
-including macOS's measure-not-enforce leg and the noise policy's single retry.
+the head's floor and median, the release's floor and median, the ratio of the floored pair, both order
+ratios, the margin and the budget, and a miss there never fails the step. The verify legs keep their
+own absolute budgets (ADR 0005), including macOS's measure-not-enforce leg and the noise policy's
+single retry.
 
-A red `perf (macos-latest)` carries both numbers and the margin in its annotation, so it is read from
-the run: a head over the margin is a card against the startup path — the head got slower than the
-binary users have — and a busy runner is not a red at all, because both measurements rose together.
-What is still a machine question is a measurement the job could not take: a release asset that did not
+A red `perf (macos-latest)` carries both numbers, both order ratios and the margin in its annotation,
+so it is read from the run: a head over the margin in both orders is a card against the startup path —
+the head got slower than the binary users have — and a busy runner is not a red at all, because both
+measurements rose together and the drift lands in one order only, which the notice names. What is
+still a machine question is a measurement the job could not take: a release asset that did not
 download, a binary that would not start, or a hyperfine JSON without timing fails the step naming what
-could not be read, and that red is a rerun. Never lower the margin or raise a budget to clear a red; a
-pair whose ratio moved is the finding.
+could not be read, and that red is a rerun. A burst shorter than the head's two passes is the one
+shape the two orders cannot separate, and its rerun is read against that. Never lower the margin or
+raise a budget to clear a red; a pair whose ratio moved is the finding.
 
 A red test step is read against the legs that ran the same commit before a test or its subject is
 edited, because the gate's own flake budget has already been spent: `scripts/verify.sh` retries a

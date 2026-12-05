@@ -9,9 +9,18 @@ regression over `PERF_MARGIN_PCT` (#1077, ADR 0005's second addendum).
 
 These tests pin the decision and the report: a head over the margin fails naming both floors, both
 medians and the margin; a head inside it passes; an absolute-budget miss alone passes with the budget
-in the notice and the job summary; the four measurements alternate so a drifting machine moves both
-binaries alike; each binary's floor is the faster of its two measurements; and a reference that cannot
-be run or read fails closed instead of falling back to the absolute budget.
+in the notice and the job summary; each binary's floor is the faster of its two measurements; and a
+reference that cannot be run or read fails closed instead of falling back to the absolute budget.
+
+The verdict is measured in both orders (#1101, ADR 0005's third addendum). Run 47501549878 failed
+`main` twice on a head whose only difference from the release it was compared with is a docs commit —
+head floors 216 and 297 ms against release floors 122 and 155 ms — while a local publish of the same
+head measured 116 ms against the release's 125 ms and the same job had measured it at 91 against 83 ms
+two hours earlier. The floors rose on both sides and the release's less, because the release's floor
+came from the first pass and the head's from the middle two: a runner getting busier over the four
+passes, read as the head's regression. So the head must now be over the margin against the release
+pass measured before it AND against the release pass measured after it; a drift lands in one order
+only, and a head that is really slower is over the margin in both.
 
 `hyperfine` and both binaries are stubs, so the tests need neither a published build nor a
 measurement.
@@ -171,7 +180,7 @@ class PerfComparisonTests(unittest.TestCase):
         )
 
     def test_a_head_over_the_margin_fails_naming_both_numbers_and_the_margin(self) -> None:
-        """The red is triaged from the run: both floors, both medians and the margin are the message."""
+        """The red is triaged from the run: both floors, both medians, both orders and the margin."""
         self.hyperfine(
             [
                 timing(0.100, 0.110),
@@ -186,8 +195,54 @@ class PerfComparisonTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertIn(
             "::error::perf: startup regression: head floor 130 ms (median 140 ms) vs release 0.1.0 "
-            "floor 100 ms (median 110 ms): +30%, over the 25% margin; absolute budget 300 ms "
-            "(information only)",
+            "floor 100 ms (median 110 ms): +30%, over the 25% margin in both measurement orders "
+            "(+30% after a release pass, +30% before one); absolute budget 300 ms (information only)",
+            result.stdout,
+        )
+
+    def test_a_machine_that_gets_busier_does_not_redden_the_leg(self) -> None:
+        """Run 47501549878's shape: the head is measured while the runner gets slower."""
+        self.hyperfine(
+            [
+                timing(0.122, 0.180),
+                timing(0.216, 0.320),
+                timing(0.297, 0.355),
+                timing(0.310, 0.370),
+            ]
+        )
+
+        result = self.run_perf()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("::error::", result.stdout)
+        self.assertIn(
+            "head floor 216 ms (median 320 ms) vs release 0.1.0 floor 122 ms (median 180 ms): "
+            "+77%, within the 25% margin in one measurement order only (+77% after a release pass, "
+            "-4% before one), which is a machine that drifted across the four passes, not a "
+            "regression; absolute budget 300 ms (information only)",
+            result.stdout,
+        )
+
+    def test_a_machine_that_gets_quieter_does_not_redden_the_leg(self) -> None:
+        """The mirrored drift cancels too: the release measured last is the slow one."""
+        self.hyperfine(
+            [
+                timing(0.300, 0.330),
+                timing(0.310, 0.340),
+                timing(0.200, 0.230),
+                timing(0.150, 0.180),
+            ]
+        )
+
+        result = self.run_perf()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("::error::", result.stdout)
+        self.assertIn(
+            "head floor 200 ms (median 230 ms) vs release 0.1.0 floor 150 ms (median 180 ms): "
+            "+33%, within the 25% margin in one measurement order only (+3% after a release pass, "
+            "+33% before one), which is a machine that drifted across the four passes, not a "
+            "regression; absolute budget 300 ms (information only)",
             result.stdout,
         )
 
@@ -206,7 +261,11 @@ class PerfComparisonTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("::error::", result.stdout)
-        self.assertIn("+25%, within the 25% margin", result.stdout)
+        self.assertIn(
+            "+25%, within the 25% margin in both measurement orders (+25% after a release pass, "
+            "+25% before one)",
+            result.stdout,
+        )
 
     def test_an_absolute_budget_miss_alone_does_not_fail(self) -> None:
         """The budget is information on this leg: a busy runner over it is not a red."""
@@ -242,11 +301,12 @@ class PerfComparisonTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("head floor 120 ms (median 130 ms)", written)
         self.assertIn("release 0.1.0 floor 100 ms (median 110 ms)", written)
-        self.assertIn("+20%, within the 25% margin", written)
+        self.assertIn("+20%, within the 25% margin in both measurement orders", written)
+        self.assertIn("+20% after a release pass, +20% before one", written)
         self.assertIn("absolute budget 300 ms", written)
 
     def test_the_release_is_measured_before_then_after_the_head(self) -> None:
-        """The order is release, head, head, release: a drifting machine moves both alike."""
+        """The order is release, head, head, release: each head pass is paired with a release pass."""
         self.hyperfine(
             [
                 timing(0.100, 0.110),

@@ -742,10 +742,12 @@ jobs:
   # here; add a matrix entry below only when a runner's numbers ask for it.
   #
   # This leg gates on the head's regression against the newest published release, measured in
-  # the same job beside it (#1077, ADR 0005's second addendum). A busy runner moves both
-  # measurements, so the machine cancels in the ratio; the absolute budget is reported and
-  # never fails the step. `scripts/perf.sh` owns the method (four measurements, release →
-  # head → head → release) and CONTRIBUTING's perf triage owns how a red is read.
+  # the same job beside it (#1077, ADR 0005's second addendum), in both measurement orders (#1101,
+  # ADR 0005's third addendum). A busy runner moves both measurements, so the machine cancels in the
+  # ratio; a runner that drifts across the four passes lands in one order only and does not redden
+  # the step. The absolute budget is reported and never fails the step. `scripts/perf.sh` owns the
+  # method (four measurements, release → head → head → release) and CONTRIBUTING's perf triage owns
+  # how a red is read.
   perf:
     name: perf (${{ matrix.os }})
     needs: plan
@@ -836,8 +838,9 @@ jobs:
             --nologo
 
       # The head and the previous release, measured in one job on one runner: the step fails only when
-      # the head's floor is over the margin against the release's, and reports the absolute budget as
-      # information in the job summary and a notice annotation.
+      # the head's floor is over the margin against the release pass before it AND against the release
+      # pass after it, so a machine that drifts across the four passes is not read as a regression. The
+      # absolute budget is information in the job summary and a notice annotation.
       - name: Startup regression (against the previous release)
         env:
           BUDGET_MS: ${{ matrix.budget_ms }}
