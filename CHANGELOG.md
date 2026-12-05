@@ -8,6 +8,446 @@ Notable changes to Lunate, one section per release. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-05
+
+### Added
+
+- **A third Lunate arm on SWE-bench: the decision layer.** `eval/swebench/run.json` names a
+  `decision` arm — a `main` chat model with a `decision` model advising it, `decisionLayer: "on"`
+  and the note that explains it — so the configuration the numbers came from is committed data,
+  not a command-line flag. The orchestrator turns that entry into the arm's `LUNATE_HOME`
+  (`lunate-home/decision/settings.json` beside the run, copied into every instance run), whose
+  `decisions` block runs routing and the approval gate in shadow — the two subjects its note
+  declares, advice only — and forwards each model entry's credential variable by name, and starts
+  no decision arm for mini-swe-agent, which has no decision layer. The run's one cap is US$2.00;
+  reaching it stops the run and reports the spend and the limit stop (#859).
+
+- **The SWE-bench summary measures all four numbers and cost per resolved instance.** Every
+  instance row records resolved, spend, steps, `decisionSteps` and wall time in seconds, and every
+  arm records `costPerResolvedUsd`; a decision model's call is a decision step, never an agent step,
+  so the arms compare like for like. A decision arm's spend is the sum of the per-record prices the
+  run stamped on its usage events — the main and decision models at their own rates — and one
+  unpriced record makes the instance unpriced. `summary.md` shows wall time and cost per resolved
+  instance beside the resolved count, spend and steps, and names a decision arm under both of its
+  model ids in a `Decision model` column, so the rendered summary carries the arm's configuration
+  and not only `summary.json` (#859).
+
+- **`generate_image`, the image-generation tool.** A prompt in, an image out: the tool asks the
+  profile named by `usages.image` for one image with the optional workspace `path` argument, keeps
+  the bytes content-addressed in the session's own sidecar directory and attaches them to the
+  conversation as the typed image part, so the transcript shows `[image <w>x<h>]` and never base64.
+  With a path the same bytes are written into the workspace under the write tool's path rules and
+  approval. The tool is offered only when the usage resolves, so an unset `usages.image` changes
+  nothing (#1027).
+
+- **The `image` usage.** `usages.image` gains the role ADR-0027 named but left unbuilt: its declared
+  requirement is the model's image output, it is served on the `openai-chat` family only, and its
+  calls are charged and recorded as usage `image` with their profile, provider and model, so `/cost`
+  groups them under their own usage. No session schema change: schema 4's attribution usage is a
+  free string (#1027).
+
+- **A prose doc-search eval for `semantic_search`, and the Markdown indexing it needs.**
+  `eval/doc-search/questions.json` fixes 25 questions whose answers are a requirement, a decision
+  or a documented fact in `openspec/specs/`, `adr/` or `docs/`, each recording the expected file
+  and section heading and phrased differently from that heading. `eval/doc-search/run.json` names
+  the three arms as data — tool off, tool on, and tool on with an explicit `semantic_search`-first
+  hint — on the budget model under one US$2.00 cap, with the two on arms binding the OpenRouter
+  embeddings route the #1028 comparison used, and `scripts/eval/doc_search.py` runs every
+  arm over every question with that arm's declared model passed as `--model`, so an ambient profile
+  cannot change the comparison, and records the right file/section, steps, input and output tokens,
+  spend and `semantic_search` call count per question and per arm, with the definition embedded in
+  the summary. To make the comparison fair, the semantic index now chunks a `.md` file by ATX
+  headings of level 1 to 3 — indented by up to three spaces, as Markdown allows, while four spaces
+  make the line an indented code block — so a requirement keeps its `#### Scenario:` blocks, a
+  section is never split, and a `#` line inside a fenced code block starts no section, because a
+  fence closes only on a run of its own marker that is at least as long as the one that opened it
+  and carries nothing after it, so a `` ```not-a-closer `` line stays content. A fence-like line
+  indented four spaces opens no fence either, so a document's chunks still cover it whole, while a
+  fence in a list item starts at that item's content column and a closing line may be outdented
+  from it; two regression tests cover the top-level and the list case. Markdown also gets its own
+  20,000-chunk budget beside the 2,000 for other files, so this repository's documentation is
+  indexed whole instead of being cut off at the shared cap. The harness is tested with a fake
+  Lunate binary; the three-arm run needs live credentials and lands under
+  `eval/doc-search/runs/` with its results card (#1063).
+
+- **A fourth doc-search arm, `tool-off-grep-hint`, so a hinted `semantic_search` win is
+  attributable.** The prose eval's hinted arm was the only one that told the model to locate the
+  answer first, so its lead over `tool-off` could have come from the instruction rather than the
+  tool. `eval/doc-search/run.json` now names the control: `semantic_search` off, no prepared home,
+  and a prompt hint to locate the relevant file with `grep`/`find` first. The harness's off/hint rule
+  is now a rule about what the hint points at — a hint must name exactly one locator,
+  `semantic_search` or `grep`/`find`; an off arm may carry a grep hint but not one that points at the
+  tool it does not offer; a three-arm definition still loads unchanged — and every per-question row
+  and arm report records the hint and the locator it names, so the per-question flips off →
+  grep-hint → semantic-hint read from one summary (#1089).
+
+- **Two framed SWE-bench arms, so the gap to mini-swe-agent can be read as the framing rather than
+  the step limit.** `eval/swebench/run.json` now names three Lunate budget arms: `framed`, the
+  budget model with a committed SWE-bench task template around the issue and the product's full
+  tool set; `framed-minimal`, the same template with `--tools read,write,edit,bash`; and
+  `off-fresh`, the old off arm's configuration unchanged, rerun on the fixed patch collector so the
+  framed pair is read against a control from the same run. The template lives in
+  `eval/swebench/framings/swebench-task-template.md`, whose comment names the mini-swe-agent 2.4.6
+  SWE-bench template it is equivalent to, and the adapter gains `--framing` (the issue is
+  substituted for the template's one placeholder; a template without it is refused before a
+  container starts) and `--tools` (the arm's exact selection reaches Lunate's own flag inside the
+  image). Every instance row and arm report records the `framing` and `tools` it ran with, and
+  `summary.md` gains a column for each, so the comparison reads from one summary (#1094).
+
+### Changed
+
+- **The verify shards place whole test projects by recorded weight, and the process suite is its own
+  project.** The Windows lane recorded 561 s, 900 s, 162 s and 467 s, with shard 2/4 at 43 % of the
+  lane because it owned `Lunate.Coding.Tests` and five small projects. The shard scheduler now places
+  one whole test project, both culture passes together, largest recorded weight first into the
+  least-loaded shard, so every `lunate.slnx` test project is in exactly one shard. The process-bound
+  Bash and Process tests moved into `Lunate.Coding.Process.Tests`, linked from their old source
+  folders, so one shard no longer carries the whole slow Coding suite. On the recorded table the
+  Ubuntu and Windows four-shard loads are 704 s, 960 s, 704 s and 704 s of 3072 s, a pole of 31.25 %
+  (inside the third). The before/after is measured: the position partition's own `main` run
+  (`46105412860`, commit 218aa75d) took 748 s, 887 s, 134 s and 480 s on the Windows verify step (a
+  887 s pole; the issue's earlier record was 900 s), and the split's measurement run
+  (`measure-timing-win-x64-*`, run 46114774702, commit 7fb6c096) took 715 s, 759 s, 517 s and 331 s, so
+  the pole fell to 759 s (14.4 % below the same run's 887 s and 15.7 % below 900 s). The final table's
+  `#primary` row moves the 480 s `Lunate.Extensibility.Testing.Tests` out of the 715 s shard into a
+  shard of its own, while `Lunate.Coding.Tests` remains the measured 759 s shard; the 759 s split-run
+  pole is the recorded reference for the final assignment. macOS keeps its two-shard cap and is
+  measured as well:
+  on the same machine the position partition's test phase took 172 s and 3627 s (its de-AT shard
+  includes the sandbox's process-tree timeout, recorded as skew) and the weight partition 624 s and
+  938 s, so its busiest shard fell from 3627 s to 938 s; the position partition's own CI run measured
+  398 s and 913 s. The gate reports the recorded-weight comparison of 1536 s against 2216 s and the
+  predicted wall pole of 960 s against 1070 s. The weights live in
+  `scripts/verify-shard-weights.tsv`, including the `#primary` row for shard 1's non-test steps, and
+  are refreshed from a run's own records through `scripts/shard-weights.sh` rather than estimated
+  (#1043).
+
+- **Every gate test path now leaves those records.** A pass that fails after its retry budget and each
+  pass of the opt-in pooled runner used to exit without calling the per-project recorder; both now
+  write their records before the leg exits, and `tests/scripts/test_verify_project_recording.py` pins
+  those paths. `scripts/gate-tests.sh` keeps checking completeness, non-overlap, determinism, the
+  `#primary` row, the longest-processing-time bound and the third at the Ubuntu and Windows shard
+  count (#1043).
+
+- **A failed per-project recording is a warning, never a red gate.** Recording is attempted on every
+  gate run; if it fails, `scripts/verify.sh` prints the warning to the job log and the step summary,
+  keeps the gate green because timings are telemetry rather than a product check, and the shard plan
+  falls back to the last known weights in `scripts/verify-shard-weights.tsv` instead of the default
+  weight. `tests/scripts/test_verify_project_recording.py` pins that path: both logs carry the
+  warning, the pass still exits zero, the table is unchanged and the plan still uses its recorded
+  rows (#1043).
+
+- **Every CI job is bounded by a timeout, so a hung step can no longer hold a runner for six hours.**
+  No job in `.github/workflows/ci.yml` set `timeout-minutes`, so a stuck test kept its runner — and
+  the pull request behind it — for GitHub's default of 360 minutes; the `verify` shards were seen
+  waiting over an hour on steps whose own wall time is 3–12 minutes. Each job now carries a number
+  about three times its measured duration: the verify legs take theirs from the plan's matrix, 30
+  minutes on Ubuntu (the #1045 shard's 12m19s), 45 on Windows and 120 on the bimodal macOS runner,
+  with `verify-powershell` at 60, `perf` at 90, `platform` at 12 and a five-minute floor for the
+  sub-minute jobs. A comment at the top of the file records every number with the runs it was
+  measured from, so the next change to a job can move its timeout with it (#1049).
+
+- **The SWE-bench sample is 50 Verified instances and the run names three arms as data.** The pinned
+  subset is every 10th id in lexicographic order of the 500-instance Verified test split (indices 0,
+  10, …, 490), recorded in `eval/swebench/instances.txt` with its rule, and `eval/swebench/run.json`
+  names the three arms the numbers will come from: the budget model with `semantic_search` off, the
+  same model with it on, and the mini-swe-agent budget baseline (no frontier arm). Each arm entry
+  names its `tool`, `tier`, model id and credential variable, and a Lunate arm names
+  `semanticSearch`; the on arm also names its embeddings model and that model's credential, from
+  which the orchestrator generates a `LUNATE_HOME` whose `tools.extra` enables the tool and whose
+  `usages.embeddings` binds the profile, while the off arm runs with no home at all. The definition
+  loader refuses an unknown tool, a duplicate arm, an on arm without an embeddings model, a
+  baseline whose model no Lunate arm runs, and a decision arm that names any tool but `lunate`
+  (mini-swe-agent has no decision layer, so such an arm would be a baseline nothing can run). One
+  run costs no more than the US$4.00 cap. The summary records each arm's own name and the
+  `semantic_search` call count per instance and per arm —
+  counted from `tool_call_start` events, never as a step — and an arm that mixes a chat model with
+  an embeddings model is priced from the per-record prices its trajectory carries. The committed
+  five-instance summary stays the record of the run that produced it, with that run's definition
+  beside its evidence (#1052).
+
+- **The verify shard weights are recorded per lane, and the Windows lane plans with its own rows.**
+  `scripts/verify-shard-weights.tsv` held one measurement — the reference macOS run — and every lane
+  partitioned from it, which is why the first push run carrying #1043 (`46242361928`, commit
+  `903acb9d`) still missed the third on Windows: `796 / 227 / 676 / 590 s`, summed 2289 s, a 34.8 %
+  pole where a third is 763 s. The run's own artifacts say what the shared table cannot: shard 1's
+  `verify-timing-win-x64-1-of-4` record carries `primary: 575 s` of its 796 s (796 s wall time less
+  221 s of tests), five times the table's 110 s, so the leg that pays the publish, the budgets and the
+  roundtrips was planned as if it were nearly free and given ~221 s of test work on top. A weight row
+  may now name the lane that measured it (`<project>@<rid>`, `#primary@<rid>`): a lane partitions from
+  its own rows where the table has them and from the lane-agnostic ones otherwise, so the Windows
+  shard 1 starts at its recorded 575 s, and the Ubuntu and macOS assignments stay byte-identical — the
+  gate checks that too, by requiring a lane-scoped row to leave every other lane's plan unchanged. On
+  the recorded table the Windows four-shard loads are 645 s, 646 s, 646 s and 644 s of 2581 s, a pole
+  of 646 s (25.0 %) where a third is 860 s; the reference project rows with only the Windows pre-load
+  planned 861 / 960 / 860 / 856 s of 3537 s, and the lane-agnostic rows still plan
+  704 / 960 / 704 / 704 s of 3072 s. `scripts/shard-weights.sh weights --from` writes each recorded
+  value into the scope of the lane its records name and refuses a directory whose records name two
+  lanes, so refreshing one lane never moves another; `scripts/gate-tests.sh` now checks completeness,
+  non-overlap, determinism, the `#primary` row, the third and the longest-processing-time bound for
+  every lane the table records, on whichever OS leg runs it, and fails naming the lane; it also fails a
+  lane-scoped row whose lane is malformed or that names no lane a verify leg runs (`@win/x64`,
+  `@win-arm64`), where the shape-filtered lane reader used to skip the row and the gate passed it unread
+  (#1064).
+
+- **The Windows lane's project rows are its own recorded times, and the fold reads the path shape
+  Windows wrote.** The run's `verify-timing-win-x64-<shard>-of-4-<pass>-projects.jsonl` artifacts
+  record one wall time per project per culture pass;
+  `scripts/shard-weights.sh weights --from` folds the slower of a project's two passes into a
+  `<project>@win-x64` row. The Windows weights are not a scaled copy of the macOS ones — for example
+  `Lunate.Extensibility.Testing.Tests` falls from 480 s to 47 s, `Lunate.Coding.Tests` from 300 s to
+  295 s, `Lunate.Protocols.Tests` from 196 s to 187 s and `Lunate.Roslyn.Tests` from 119 s to 114 s,
+  while `Lunate.Agent.Tests` rises from 22 s to 39 s and `Lunate.Extensibility.Compile.Tests` from
+  29 s to 49 s — which is why the shared rows parked the 47 s project in a 227 s shard. The recorder
+  that ran on Windows compared a backslash module path to a forward-slash root and wrote the dll's
+  absolute path twice; `record` now folds the module path to forward slashes, and the fold maps that
+  shape back to the `lunate.slnx` project, so a folded row is never a runner's absolute path and the
+  next Windows refresh writes relative projects. The measured after numbers come from the first push
+  or nightly run on `main` after this lands, quoted from its `verify-timing-win-x64-*` artifacts
+  (#1064).
+
+- **`perf` triage carries run 46380909002's reading, so a startup miss of that shape is read as the
+  runner.** `CONTRIBUTING`'s perf triage now records #1069's red `perf (macos-latest)` — 376 ms fastest
+  of 20 runs, a 467 ms median and a 405 ms first attempt against the 300 ms budget, on the head that
+  chunks Markdown for `semantic_search` and touches nothing on the `--version` path, while the push ten
+  minutes earlier passed the same job and the same published head floors at 136-139 ms locally — beside
+  the two misses before it. The gate itself is unchanged: `scripts/perf.sh` still names only a failing
+  measurement in the check run, and a breach still reddens the step (#1070).
+
+- **The `perf (macos-latest)` startup gate measures the previous release beside the head and fails only
+  on a relative regression.** The job downloads the newest published release's `osx-arm64` binary,
+  measures it in the same job as the freshly published head in release → head → head → release order
+  (3 warmups, 20 runs each; each binary's floor is the faster of its two measurements), and fails when
+  the head's floor is more than 25 % slower than the release's (`PERF_MARGIN_PCT`). A busy runner moves
+  both measurements, so the machine cancels and a red is a card against the startup path. The absolute
+  300 ms budget is reported in the job summary and a notice annotation, with both floors and medians,
+  and never fails the step; the failure annotation names both floors, both medians and the margin. The
+  method and the margin are documented in `CONTRIBUTING`'s perf triage (#1078).
+
+### Fixed
+
+- **A session file that two appends reach at once is no longer corrupted.** A tool that records a
+  usage during its call — `generate_image` charges its run as usage `image` — appends that record
+  while the run appends the message the call produced. Both appends read the file's end at the same
+  moment, so the second line landed on top of the first one's head and the session no longer loaded:
+  that is what failed `verify (macos-latest, 2/2)` in run 46122054216. The append is one critical
+  section now (entry id, parent, line and in-memory entry), so a session has one writer inside the
+  process as well as across processes (#1051).
+
+- **The SWE-bench adapter forwards the prepared home's credentials.** `scripts/eval/swebench.py`
+  forwarded only the chat model's credential, so a `--lunate-home` that binds `usages.embeddings` could
+  not resolve its own provider inside the container: the optional tool was not offered at all, and the
+  "tool on" arm silently measured the "tool off" arm. Every `env:` reference the home names is
+  forwarded too, and a reference to an unset variable stops the run instead of dropping the tool.
+  This restores the existing `benchmark-harness` requirement whose scenario "A prepared home makes
+  the tool-on arm reproducible" needs the home's own provider to resolve inside the container, so
+  the change adds no capability or spec delta (#1055).
+
+- **A committed run summary names its evidence by its place in the repository, never by the run
+  host's path.** `workDir` was written as an absolute path whenever the run happened outside the
+  repository — the usual case, since the harness needs Docker and a live credential — so a committed
+  summary carried the maintainer's home directory. A row now names the committed run tree
+  (`eval/swebench/runs/<run-id>/…`), which is exactly what the evidence check reads (#1055).
+
+- **The committed #1028 comparison records the tool's call count.** Every instance row and arm in
+  `eval/swebench/summary.json` now records `semanticSearchCalls` — zero in every row — and the
+  rendered summary shows the per-arm count beside the arm's resolved count, spend and steps. Wall
+  time is recorded as unknown because the per-instance `run.json` records were not retained (#1055).
+
+- **The gate self-tests run on macOS again, so a partition that is right no longer reddens a push to
+  `main`.** `scripts/gate-tests.sh` looped over the shard indices with `seq`, which the macOS runner's
+  `/usr/bin` does not ship (it is GNU coreutils): a `for i in $(seq 1 n)` whose command is missing
+  iterates zero times instead of failing, so the check that every culture pass is partitioned
+  collected an empty union and `set -o pipefail` turned that into the exit 1 that failed
+  `verify (macos-latest, 1/2)`'s `Gate self-tests` twice in a row in run 46242361928, while the
+  Ubuntu and Windows legs — where `seq` exists — passed the same script. Every index loop now goes
+  through `shard_indices`, an arithmetic loop that needs no external command, and a self-check puts
+  an unusable `seq` first in `PATH` and requires the loop to still print `1 2 3 4`, so a shard check
+  that grows a tool dependency again fails by name on every leg, not only on macOS. This restores
+  the existing `ci-pipeline` requirement that the partition checks hold on every platform, so the
+  change adds no capability or spec delta (#1057).
+
+- **A red `Gate self-tests` step now names the check that failed, where a session without an account
+  can read it.** A red leg on `main` is triaged from the run's check run, not from its log — the job
+  page of a public run answers "Sign in to view logs", while GitHub keeps every `::error::` line in
+  the check run's annotations, which the API returns anonymously. `scripts/gate-tests.sh` printed its
+  thirty-eight check names, and the failing one, into the log alone, so the red
+  `verify (macos-latest, 1/2)` of run 46251147648 carried nothing but "Process completed with exit
+  code 1" and could not be triaged. Every failure now goes through one `gate_fail`, which writes the
+  check's own sentence to stderr and to `report_gate_failure` in `scripts/lib.sh` — the annotation
+  plus the step summary — as `scripts/verify.sh` and `scripts/perf.sh` already do for their own
+  steps. The recorder self-tests' output was discarded, so their failure said only that they failed;
+  it is printed now and its `self-test: FAIL` line becomes the annotation. A check announces itself
+  before it runs, so a failure that reaches no report at all — a command dying under `set -e`, a
+  runner that kills the step — still names the check it died in, and the retry wrapper names the
+  status the first attempt actually exited with instead of the `0` an untaken `if` leaves behind. A
+  check that fails once and passes on the retry ends the step green, so its name was in the step
+  summary and the log alone; it is a `::warning::` annotation now (`report_gate_flake` in
+  `scripts/lib.sh`), which is what tells an account-less reader whether a red leg was a one-off flake
+  and which check flaked (#1059).
+
+- **The `shard-weights.sh` self-test passes on the macOS runner again, so the macOS gate no longer
+  reddens on a recorder that recorded correctly.** The runner's `TMPDIR` ends with a slash
+  (`/var/folders/.../T/`), so the self-test's `mktemp -d` handed back `.../T//lunate-...` while the
+  recorder stripped `root="${PWD}/"`, which bash normalizes to single slashes: every project was
+  written as an absolute path instead of the project it names, six assertions failed, and
+  `verify (macos-latest, 1/2)`'s `Gate self-tests` stayed red in run 46251147648 and again in the
+  nightly. The self-test normalizes the temp directory, the recorder compares its root and the module
+  path with slash runs collapsed, and a self-test case and a platform test pin both (#1059).
+
+- **The pinned on arm no longer names an embeddings credential no run environment holds.** Its embeddings run
+  through OpenRouter (`openrouter/openai/text-embedding-3-small`, `OPENROUTER_API_KEY`) — the route the #1028
+  comparison used, so the two runs stay comparable — instead of a Google key the harness would stop on, because
+  it builds the arm's home from the repository's own provider presets (#860).
+
+- **A SWE-bench run with an arm short of its sample now fails instead of exiting 0.** `#860`'s
+  `fifty-instance-off-baseline` run stopped its baseline arm after one instance — an empty patch
+  whose `instance_cost` was unpriced — and still exited 0 with `{"resolved": 0, "total": 1,
+  "spendUsd": null}` as if it had produced a comparison. The orchestrator now records every arm's
+  own attempt count (`attempted` and `sampleSize`) and its `failed`/`shortfall`; when any arm
+  attempted fewer instances than the selected sample it exits 1 and `summary.json`/`summary.md`
+  record the run as failed and name the short arms, so one short arm can never leave a green run
+  behind. `baseline_counts()` also aggregates every per-instance `*.<run-id>.json` an arm wrote
+  rather than reading the latest one, because mini-swe-agent runs one instance per invocation and
+  each of those reports says `dataset_instances: 1`; it selects them by the arm's exact run id, so a
+  prefix-related arm (`baseline-budget` beside `baseline-budget-plus`) is never counted (#1068).
+
+- **A CI-failure card asks its worker only for what a worker can do.** The reporter's standing paragraph
+  ended on "If it is a runner flake, rerun the run and comment what you saw instead of opening a second
+  card", which a sandboxed worker can neither do — it has no GitHub credentials — so cards parked on a
+  person (#1069, #1064). `scripts/nightly-issue.sh` now keeps `Triage the failing step.` in the prose and
+  writes the rerun-and-comment instruction under its own `## Maintainer steps` heading after it, and the
+  reporter's self-test asserts the heading and that the instruction is not in the prose above it (#1073).
+
+- **A red `main` run is rerun once before its card is filed, so a runner flake no longer becomes a
+  task.** #889 delivered the filing but not the rerun before it: `perf (macos-latest)` went red in run
+  46380909002 on `52ebe30734` at 376 ms on a busy pool — a measurement the same job had passed on a
+  retry in the run before — and it was filed as #1069. The reporter now files nothing at a red run's
+  first attempt: it names the red jobs in the run summary and fails, and
+  `.github/workflows/ci-flake-retry.yml` reruns the run's failed jobs once when it completes. The card
+  is filed at the rerun, for a leg that is red again, and its body names both attempts (the first red
+  and the rerun); a leg the rerun cleared files no card and comments what happened at both attempts on
+  the card that is already open for it. The jobs document is read with `filter=all` so both attempts
+  are in it, and `scripts/ci-issue-triage` gained `--attempt`, `--flake-json` (the capacity decision's
+  complement) and `--flaked-json`. The capacity retry keeps its own behaviour — a run whose red jobs
+  never acquired a runner is still retried once and never filed — and the two decisions are disjoint,
+  so one run is retried at most once. The card's prose says the run was already rerun once before it was
+  filed, and the person-only rerun instruction keeps its own `## Maintainer steps` section (#1073).
+  `scripts/nightly-issue-test.sh` and `tests/scripts/test_ci_flake_retry.py` cover the flake that passes,
+  the flake that persists and the capacity path (#1072).
+
+- **The SWE-bench baseline arm runs its whole sample again, priced as the provider it actually
+  calls.** `#1068` made a short arm fail the run, but the arm still attempted one instance of fifty:
+  every instance aborted at its first model call with `Cost must be > 0.0, got 0.0, perhaps it's not
+  registered?`, because the pinned run named the model `openai/deepseek-v4.1-flash` against the
+  OpenCode Go endpoint and a current LiteLLM bills a provider-stated `usage.cost` before the price
+  map — and OpenCode Go's `usage.cost` is the prepaid-plan charge, 0 inside the plan — so the price
+  registry was never consulted. The pinned definition now runs the baseline as
+  `opencode_go/deepseek-v4.1-flash`, the provider LiteLLM bills from the price map, and
+  `eval/swebench/litellm-models.json` prices that alias at the same per-token rate the Lunate arms'
+  catalog charges (0.15 / 0.60 / 0.003 per million input / output / cache-read tokens), so each
+  instance has a positive cost and the three arms' spend stays comparable. The arm also forwards
+  `OPENCODE_GO_API_KEY`, the variable that provider reads, and the runner's container engine
+  (`--docker`) as `MSWEA_DOCKER_EXECUTABLE`, because mini-swe-agent drives the container through the
+  `docker` CLI itself; `eval/README.md` states the `docker`→`podman` shim a mini-swe-agent that
+  ignores that variable still needs. Tests bind the command's alias to its registry price and to the
+  Lunate arms' rate, and keep the aggregation and short-arm failure together — a priced arm's own
+  per-instance reports total the sample, a zero-priced one stops the arm and fails the run (#1076).
+
+- **`-p --json` now reports startup warnings in the stream.** A warning print mode raises while it
+  composes a run — before the first event — reached stderr only, so an adapter that keeps the
+  `--json` stdout as its trajectory recorded nothing about it: #1079's `semantic_search` arm ran three
+  times and 70+ sessions with `tools.extra` naming a tool whose embeddings profile could not bind, and
+  nothing said so. With `--json`, every such warning is now the `lunate: …` stderr line and one
+  `{"type":"warning","message":"…"}` line in the stream, written before `run_started`. It is a host
+  notice, not a run event (no `runId`, not an extension-subscribable kind), so the closed `AgentEvent`
+  set and its wire vocabulary are unchanged; a warning whose event is already in the stream (a retry,
+  a reached limit) stays a stderr line only. `docs/json-events.md` and `docs/print.md` document the
+  line (#1080).
+
+- **A tool named explicitly in `tools.extra` that cannot be offered now fails the startup instead of
+  disappearing.** `tools.extra` (and `LUNATE_EXTRA_TOOLS` / `--extra-tools`) is a request, and a
+  request that cannot be honoured is an error: `semantic_search` without a bindable
+  `usages.embeddings` profile exits 2 with the embeddings-profile message on stderr (and, with
+  `--json`, in the stream) before any model request, instead of the run continuing with the tool
+  silently dropped. The interactive session refuses the same startup: the message is an error
+  notice, no session composes and the process exits 2, rather than a session running without the
+  tool. An ACP `session/new` fails with it rather than serving a session whose tool set is reduced.
+  A bindable profile still offers the tool and warns about nothing (#1080).
+
+- **The semantic-search benchmark arms now actually run with semantic_search.** A generated "on"
+  home derives every provider family URL from the repository preset, including `baseUrls.openai-chat`,
+  and carries a user `models.json` overlay for OpenRouter's embeddings route that the embedded catalog
+  does not list. The adapter copies that optional catalog beside the settings and provider store into
+  each instance's `LUNATE_HOME`, which it previously did not do. Both the doc-search and SWE-bench
+  harnesses now run three preflight probes before sample spend: the home binds (the startup does
+  not refuse it), `semantic_search` is in the first session's composed tool list, and one real search in
+  the first repo returns at least one hit. A missing tool, a search `HTTP 400` or an empty result
+  stops the run with that call's own error instead of recording a plausible "on" number for a tool
+  that never worked (#1083). The tool-list and real-search probes pass no tool-selection flag: a
+  launch `--extra-tools` replaces the prepared home's `tools.extra` list, so forcing the tool there
+  would report it as offered even when the home does not enable it. Both probes now observe the
+  home's own composition — the same tool set the sample runs with — and a home that binds embeddings
+  but never enables the tool fails the preflight before the first question or instance (#1083).
+
+- **The preflights name the failure an un-bindable on arm now hits.** `#1082` made an enabled
+  optional tool whose usage cannot bind refuse the startup (`semantic_search is enabled in
+  'tools.extra' but ...`, exit 2) instead of dropping it with a warning. Both harnesses recognise that
+  refusal in the binding probe — its line, or the nonzero exit that carries it — and stop the run with
+  the product's own words, naming the arm (#1083).
+
+- **`semantic_search` answers on a workspace with an oversized chunk instead of failing every query.**
+  The index now caps each chunk at the resolved embedding model's input token limit (the catalog's
+  context window, lowered by the profile's `contextWindow`), splits an over-limit line chunk or
+  Markdown section before sending, and records the limit in its cache so a changed model or limit
+  rebuilds it. A provider 400 that names the input length is retried in halves, a chunk that still
+  cannot be embedded is reported as `skipped: <path>:<start>-<end>  <reason>` while the other chunks
+  are searched, and a search-level embeddings failure names the model and the profile with the
+  provider's response-body message and the next step instead of `HTTP 400 (: )` (#1084).
+
+- **The channel-manifest guard survives one lost answer from the release host.** The push to `main` at
+  `a79e5dec` (run 46502416455) was red in `platform` at its "channel manifests" step, which failed in one
+  second: the step's only non-deterministic work is one read of the newest published release's
+  `SHA256SUMS`, and nothing it compares had moved — `packaging/**` was unchanged from the green push 63
+  minutes earlier and the release was `v0.8.0` from 2026-11-26 — so the host's answer, not the manifests,
+  was the failure. `scripts/published_release.py` now retries an answer that says nothing about the
+  release — a dropped connection, a timeout, a truncated body, HTTP 408/425/429 or 5xx — within a bounded
+  budget of four attempts with 2/4/8 s waits, writing one line per retry to stderr, and raises the
+  unchanged `ReleaseUnavailable` (naming the URL, the attempts and the last error) once the budget is
+  spent. HTTP 404/410 still means "this tag attached no assets" and is stepped back from on its first
+  answer, a malformed `SHA256SUMS` and any other 4xx still fail at once, so a drifted manifest or a real
+  outage stays red. `scripts/check-channel-manifests.py` and `scripts/docs-sync --check` both read through
+  that one function, so neither gate step can be reddened by a single blip (#1085).
+
+- **The doc-search preflight survives one transient embeddings transport failure.** The on arm's
+  real-search probe now retries once after a two-second backoff when the failed attempt never reached
+  the embeddings endpoint (`An error occurred while sending the request.`, a dropped or refused
+  connection, a name-resolution or TLS handshake failure, a client timeout), writes every attempt's
+  trajectory and log plus a `search-attempts.json` record under the preflight directory, and names
+  the failed attempt of the two and its own output. A startup refusal, a provider or model rejection,
+  an input-length or chunk-limit `HTTP 400`, a missing tool, a probe with no call and an empty result
+  still stop the run at once, so a configuration defect is not retried (#1090, #1087).
+
+- **The SWE-bench patch collector runs on the images' Python 3.8.** The collector the adapter writes
+  into an instance now defers its annotations with `from __future__ import annotations`, so
+  `subprocess.CompletedProcess[bytes]` is not evaluated at definition time and the collector no longer
+  raises `TypeError: 'type' object is not subscriptable` before it reads `/testbed`. The container
+  script keeps the collector's exit code and output in `collector-exit-code` and `collector.log`, and a
+  nonzero collector exit is recorded as `patch collector failed` with its traceback on the instance
+  row and in the committed summary instead of `empty patch`; the instance is not completed, gets an
+  empty prediction, and is not sent to the official evaluation, so a harness bug cannot be read as a
+  model result. A test parses the collector as Python 3.8 syntax and enforces the deferred-annotation
+  form, and the CI gate installs a Python 3.8 and executes the collector with it, so the next
+  annotation the images cannot evaluate is caught before a fifty-instance run (#1091).
+
+- **The doc-search "not retried" tests count only the harness's own backoff.** The five tests
+  patched `doc_search.time.sleep`, and `time` is one module object shared with the standard
+  library's `subprocess.run(timeout=...)` polling loop, so on a loaded runner a subprocess wait's
+  poll sleeps were counted as retries and the "not retried" tests failed at random. A
+  `counting_sleep()` helper replaces the `time` module on `doc_search` alone, so only the harness's
+  own backoff is counted and the retry/no-retry assertions are unchanged; a test of its own holds
+  the seam, a real `time.sleep` inside the helper records no backoff (#1098, #1097).
+
 ## [0.8.0] - 2026-11-26
 
 ### Added
