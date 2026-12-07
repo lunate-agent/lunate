@@ -111,14 +111,24 @@ would exceed the limit, or a Markdown section that exceeds it, SHALL be split at
 into consecutive chunks; a single line that still exceeds the limit SHALL be split at character
 boundaries into consecutive chunks that each fit. A chunk SHALL carry its path, its 1-based start
 and end lines, the digest of its text and its vector. A chunk whose text digest and path are
-unchanged SHALL be reused instead of being embedded again. The index SHALL be capped at 2,000
-chunks for files other than Markdown and at 20,000 chunks for Markdown files, both in deterministic
-path order; a file whose own budget is exhausted SHALL be skipped without stopping the walk, and the
-cap SHALL be stated in the search result when it was reached.
+unchanged SHALL be reused instead of being embedded again. The index SHALL be capped at
+`tools.semanticSearch.maxChunks` chunks for files other than Markdown — 2,000 when the setting is
+unset — and at 20,000 chunks for Markdown files, both in deterministic path order; a file whose own
+budget is exhausted SHALL be skipped without stopping the walk. The cap SHALL be stated in the
+search result when it was reached, and that marker SHALL say that the index is incomplete and name
+the setting that bounds it.
 
-Building and updating the index SHALL happen on the first search call, never at startup, and SHALL
-batch the embedding requests (at most 64 inputs per request). A failed rebuild SHALL leave the
-previous cache usable.
+Building and updating the index SHALL start in the background at session start in every frontend
+when the tool is enabled, without a file watcher, and SHALL never block session composition.
+Updating it SHALL also happen on a search: a search walks the workspace and re-embeds changed
+chunks, so an edit made during the session is indexed by the next search. A search issued before
+the warm-up is ready SHALL NOT wait for it: it SHALL rank the chunks already available — the
+cache's chunks plus the chunks embedded so far — and SHALL state how far the index has got as the
+number of chunks embedded of the number discovered. A search whose only outcome is that state SHALL
+return that state rather than a "no files" result. A warm-up that fails SHALL leave the previous
+cache usable and SHALL be silent; the next search SHALL rebuild synchronously, so the failure is
+reported there with the provider's reason. Embedding requests SHALL be batched (at most 64 inputs
+per request).
 
 #### Scenario: The first search builds the index and the second reuses it
 
@@ -181,7 +191,8 @@ previous cache usable.
   cap
 - **WHEN** the index builds
 - **THEN** every Markdown section within the Markdown budget is indexed, the other files are capped
-  at 2,000, and the search result states that the cap was reached
+  at `tools.semanticSearch.maxChunks`, and the search result states that the cap was reached and
+  that the index is incomplete
 
 #### Scenario: A chunk over the input limit is split and searchable
 
@@ -204,6 +215,35 @@ previous cache usable.
 - **WHEN** `semantic_search` runs with the same workspace and model but a different input token
   limit
 - **THEN** the cache is not reused and every chunk is embedded again with the new limit
+
+#### Scenario: The warm-up starts with the session
+
+- **GIVEN** `tools.extra` naming `semantic_search` with a resolvable `usages.embeddings` profile
+- **WHEN** the session is composed
+- **THEN** the index starts embedding the workspace in the background before any search or model
+  request, and composition does not wait for it
+
+#### Scenario: A search before the warm-up is ready reports how far it has got
+
+- **GIVEN** a warm-up that has embedded only part of the workspace
+- **WHEN** `semantic_search` runs
+- **THEN** the result ranks the chunks already embedded, does not wait for the rest, and states how
+  many chunks are embedded of how many were discovered
+
+#### Scenario: A failed warm-up is retried by the next search and keeps the cache usable
+
+- **GIVEN** a built index and a warm-up whose embeddings request fails
+- **WHEN** `semantic_search` runs
+- **THEN** the search rebuilds synchronously, reuses the cached chunks, and reports the provider's
+  reason instead of failing silently
+
+#### Scenario: The code chunk cap is the configured setting
+
+- **GIVEN** `tools.semanticSearch.maxChunks` set to a value below the number of code chunks in the
+  workspace
+- **WHEN** the index builds and `semantic_search` runs
+- **THEN** exactly that many code chunks are indexed, and the result says the index is incomplete
+  and names `tools.semanticSearch.maxChunks`
 
 ### Requirement: A failing chunk is skipped, never fatal to the search
 
@@ -237,3 +277,67 @@ left out.
 - **WHEN** `semantic_search` reports the failure
 - **THEN** the error contains that provider message and names the model, the profile and the next
   step, not `HTTP 400 (: )`
+
+### Requirement: Index cache commands
+
+`lunate index status` SHALL report the cached indexes of the workspace the command runs in, one
+report per cache: the embeddings model the cache was built with, its chunk count, its size, the
+input token limit it was built with and its path under the state root. It SHALL report that there
+is no cache without creating one, and it SHALL make no embeddings request. An unreadable cache file
+SHALL be reported as unreadable rather than as absent.
+
+`lunate index clear` SHALL delete exactly the cached indexes of the workspace the command runs in
+and nothing else: no other workspace's cache, no workspace file and no session file. It SHALL refuse
+with the failure exit and a message naming `LUNATE_HOME` when the state root would be inside the
+workspace, before anything is read or deleted, because a delete there answers to the repository
+rather than to the user. Both commands SHALL resolve the workspace from the working directory the
+way a session does, SHALL print their own `Usage:` line and exit 2 on an unknown argument, and SHALL
+exit 1 when the cache directory cannot be read or a cache cannot be deleted.
+
+#### Scenario: Status lists the current workspace's cache
+
+- **GIVEN** a built index for the workspace the command runs in
+- **WHEN** `lunate index status` runs
+- **THEN** it prints the model, the chunk count, the size and the cache path, and exits 0
+
+#### Scenario: Status without a cache builds nothing
+
+- **GIVEN** no cache for the workspace and no provider credential
+- **WHEN** `lunate index status` runs
+- **THEN** it says there is no cached index, exits 0, makes no embeddings request and creates no
+  file
+
+#### Scenario: Clear deletes only this workspace's cache
+
+- **GIVEN** a cache for this workspace and a cache for another workspace
+- **WHEN** `lunate index clear` runs in this workspace
+- **THEN** this workspace's cache file is deleted, the other workspace's cache file remains, and
+  the workspace's own files are untouched
+
+#### Scenario: Clear with nothing cached
+
+- **GIVEN** no cache for the workspace
+- **WHEN** `lunate index clear` runs
+- **THEN** it reports that there was nothing to clear and exits 0
+
+#### Scenario: An unknown argument is a usage error
+
+- **GIVEN** `lunate index status unexpected` or `lunate index prune`
+- **WHEN** the command validates its arguments
+- **THEN** it prints the usage line and exits 2
+
+### Requirement: The upload to the embeddings provider is disclosed
+
+The documentation SHALL state, where the user enables `semantic_search`, that enabling it uploads
+the workspace's indexed file text to the embeddings provider, that the local cache under the state
+root holds only what was embedded, and that the provider is the one the `usages.embeddings` profile
+names. The disclosure SHALL name the setting that bounds the upload (`tools.semanticSearch.maxChunks`)
+and the command that reports or clears the cache (`lunate index status`, `lunate index clear`).
+
+#### Scenario: The embeddings documentation states the upload
+
+- **GIVEN** `docs/models-and-providers.md`'s `embeddings` usage section and the settings reference's
+  `tools.extra` and `usages.embeddings` entries
+- **WHEN** a reader looks up how to enable `semantic_search`
+- **THEN** the text says that the workspace's file text is uploaded to the embeddings provider, and
+  names the chunk cap setting and the two index commands
