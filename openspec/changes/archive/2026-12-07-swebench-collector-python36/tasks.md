@@ -42,4 +42,4 @@
 
 - [x] 3.4 Add the change line to `changes/<pull-request-number>.md`.
 
-- [ ] 3.5 Archive the change with `openspec archive swebench-collector-python36 --yes` as the last commit.
+- [x] 3.5 Archive the change with `openspec archive swebench-collector-python36 --yes` as the last commit.
