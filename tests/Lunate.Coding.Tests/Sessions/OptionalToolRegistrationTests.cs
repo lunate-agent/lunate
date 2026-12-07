@@ -186,6 +186,31 @@ public sealed class OptionalToolRegistrationTests
     }
 
     [Fact]
+    public void Semantic_search_takes_its_code_chunk_cap_from_the_setting()
+    {
+        using var temp = new TempDirectory();
+
+        ToolRegistry tools = HarnessFactory.CreateTools(
+            new Workspace(temp.Root),
+            extraTools: [OptionalTools.SemanticSearch],
+            embeddings: () =>
+                new EmbeddingsBinding(
+                    new StubEmbeddingsClient(),
+                    "embedding-profile",
+                    "fake-provider",
+                    "openai",
+                    "fake/embed"
+                ),
+            semanticSearchMaxChunks: 17
+        );
+
+        SemanticSearchTool tool = Assert.IsType<SemanticSearchTool>(
+            tools.Find(OptionalTools.SemanticSearch)
+        );
+        Assert.Equal(17, tool.Index.CodeChunkCap);
+    }
+
+    [Fact]
     public void Semantic_search_is_an_accepted_optional_name()
     {
         using var temp = new TempDirectory();

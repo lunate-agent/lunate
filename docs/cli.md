@@ -44,6 +44,8 @@ validation.
 | `lunate extensions build <id\|path> [--json]` | compile one single-file extension now |
 | `lunate extensions reload <id\|path> [--json]` | reload one extension in the running session |
 | `lunate cache prune [--json]` | delete the extension builds no discovered extension points at; an installed package's entry stays, because a reinstall is its repair ([single-file extensions](extensions/single-file.md)) |
+| `lunate index status` | report this workspace's cached `semantic_search` index — the embeddings model, chunks, size, input token limit and path — without building one or sending a request |
+| `lunate index clear` | delete this workspace's cached `semantic_search` index and nothing else; another workspace's cache and the workspace's own files are untouched ([Models and providers](models-and-providers.md)) |
 | `lunate trust` | show this repository's trust records and pending project-extension, `mcp.json` and server decisions (exit 3 when pending) |
 | `lunate trust --yes [--digest <sha>] [--json] [--clear]` | record exactly what it prints — for checkouts you control, never untrusted pull requests; gate CI with `--digest <sha>`; `--clear` removes this repository's records |
 

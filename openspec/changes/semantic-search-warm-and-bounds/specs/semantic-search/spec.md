@@ -173,11 +173,11 @@ SHALL be reported as unreadable rather than as absent.
 
 `lunate index clear` SHALL delete exactly the cached indexes of the workspace the command runs in
 and nothing else: no other workspace's cache, no workspace file and no session file. It SHALL refuse
-with exit 2 when the state root would be inside the workspace, naming `LUNATE_HOME`, because a
-delete there answers to the repository rather than to the user. Both commands SHALL resolve the
-workspace from the working directory the way a session does, SHALL print their own `Usage:` line
-and exit 2 on an unknown argument, and SHALL exit 1 when the cache directory cannot be read or a
-cache cannot be deleted.
+with the failure exit and a message naming `LUNATE_HOME` when the state root would be inside the
+workspace, before anything is read or deleted, because a delete there answers to the repository
+rather than to the user. Both commands SHALL resolve the workspace from the working directory the
+way a session does, SHALL print their own `Usage:` line and exit 2 on an unknown argument, and SHALL
+exit 1 when the cache directory cannot be read or a cache cannot be deleted.
 
 #### Scenario: Status lists the current workspace's cache
 

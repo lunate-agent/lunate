@@ -86,6 +86,9 @@ internal sealed class SemanticSearchTool : ITool
     internal void Warm(CancellationToken cancellationToken) =>
         _ = _index.WarmAsync(_binding.Client, onUsage: null, cancellationToken);
 
+    /// <summary>The index behind the tool; the composition tests pin the configured chunk cap.</summary>
+    internal SemanticIndex Index => _index;
+
     public async Task<ToolResult> ExecuteAsync(
         JsonElement args,
         ToolContext ctx,

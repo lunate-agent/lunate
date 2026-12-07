@@ -46,6 +46,9 @@ public sealed class SemanticSearchSessionTests
             await host.WaitUntilAsync(() => transport.Requests > 0);
             Assert.Empty(host.Client.RequestOptions);
 
+            // Wait for the warm-up's own cache write before the session stops, so the cleanup below
+            // cannot race a still-running background task.
+            await host.WaitUntilAsync(() => File.Exists(WarmCacheFile(host)));
             host.Console.Complete();
             await run;
         }
@@ -124,12 +127,12 @@ public sealed class SemanticSearchSessionTests
     /// The default index cache is keyed by the workspace's canonical root (the tool's
     /// <see cref="Workspace"/> resolves symlinks), which is what the session warmed and wrote.
     /// </summary>
+    private static string WarmCacheFile(InteractiveSessionHost host) =>
+        SemanticIndex.CacheFile(new Workspace(host.Temp.Root).WorktreeRoot, "embedding-model");
+
     private static void DeleteCache(InteractiveSessionHost host)
     {
-        string cache = SemanticIndex.CacheFile(
-            new Workspace(host.Temp.Root).WorktreeRoot,
-            "embedding-model"
-        );
+        string cache = WarmCacheFile(host);
         if (File.Exists(cache))
         {
             File.Delete(cache);
