@@ -8,6 +8,7 @@ maps to a nonzero exit; no container and no model call happens.
 
 import json
 import subprocess
+import unittest
 import sys
 from pathlib import Path
 
@@ -176,7 +177,7 @@ class CollectorPreflightTests(AdapterTestCase):
         )
         self.assertFalse((self.run_root("collector-preflight") / "predictions.jsonl").exists())
 
-    def test_an_unreadable_python_version_names_the_image(self) -> None:
+    def test_an_unreadable_python_version_names_the_image_and_its_instance(self) -> None:
         dataset = self.sample(["alpha__one-1"])
 
         result = self.preflight(
@@ -186,9 +187,15 @@ class CollectorPreflightTests(AdapterTestCase):
         )
 
         self.assertEqual(1, result.returncode)
+        # The requirement names the image, the instance it was read from and the container's
+        # own output, so a reader can find the sample row and re-run the probe.
         self.assertIn(IMAGES["alpha__one-1"], result.stderr)
+        self.assertIn("alpha__one-1", result.stderr)
         self.assertIn("python3 version", result.stderr)
         self.assertIn("not-a-version", result.stderr)
+        self.assertIn(IMAGES["alpha__one-1"], self.record()["failure"])
+        self.assertIn("alpha__one-1", self.record()["failure"])
+        self.assertIn("not-a-version", self.record()["failure"])
 
     def test_the_preflight_needs_no_model_binary_or_credential(self) -> None:
         # Nothing here runs the product: the collector needs Docker and the image, not a model, a
@@ -236,3 +243,7 @@ class CollectorPreflightTests(AdapterTestCase):
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual([], [call for call in self.calls() if call["kind"] == "rmi"])
+
+
+if __name__ == "__main__":
+    unittest.main()

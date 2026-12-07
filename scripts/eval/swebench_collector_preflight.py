@@ -33,7 +33,7 @@ VERSION_PATTERN = re.compile(r"^\d+\.\d+\.\d+$")
 RECORD_NAME = "collector-preflight.json"
 
 
-def python_version(args, image: str) -> str:
+def python_version(args, image: str, instance_id: str) -> str:
     """The ``python3`` version an image runs, read in that image."""
     result = run_command(
         [
@@ -54,8 +54,9 @@ def python_version(args, image: str) -> str:
     if result.returncode != 0 or not VERSION_PATTERN.match(version):
         detail = (result.stderr or result.stdout).strip() or f"exit {result.returncode}"
         fail(
-            f"could not read the python3 version of image '{image}': {detail}; the image "
-            "must run python3 for the patch collector to work"
+            f"could not read the python3 version of image '{image}' (instance "
+            f"'{instance_id}'): {detail}; the image must run python3 for the patch "
+            "collector to work"
         )
     return version
 
@@ -164,7 +165,7 @@ def run_preflight(args, selected: list[dict], run_root: Path) -> dict:
             present = image_present(args, image)
             ensure_image(args, image, directory)
             try:
-                version = python_version(args, image)
+                version = python_version(args, image, instance_id)
                 record["images"].append(
                     {"instanceId": instance_id, "image": image, "version": version}
                 )

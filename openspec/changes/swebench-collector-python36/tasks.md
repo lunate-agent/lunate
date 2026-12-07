@@ -68,3 +68,18 @@
 - [x] 4.6 Document the preflight in `eval/README.md` and the run-tree evidence table, run the touched
       test classes and the fast gate, `openspec validate --all --strict`, then re-archive the change
       with `openspec archive swebench-collector-python36 --yes` as the last commit.
+
+## 5. The unreadable-version failure names the instance (rework after review)
+
+- [x] 5.1 Tests first: the unreadable-version test asserts the image, the instance it was read from
+      and the container's own output, in both the run's message and the recorded failure.
+
+- [x] 5.2 Pass the instance id into `python_version`, so one failure path cannot name the image and
+      the output while omitting the sample row the requirement names.
+
+- [x] 5.3 Give `test_swebench_collector_preflight.py` its `unittest.main()` entry point, as its sibling
+      SWE-bench test modules have one, so the suite the gate runs executes these tests.
+
+- [x] 5.4 Run the touched test classes and the fast gate, `openspec validate --all --strict`, then
+      re-archive the change with `openspec archive swebench-collector-python36 --yes` as the last
+      commit.
