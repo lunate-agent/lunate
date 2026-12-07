@@ -108,6 +108,48 @@ public sealed class IndexCommandTests
         Assert.Contains("nothing to clear", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// A cache directory the process may not read is a failure (exit 1), not "no cache":
+    /// <see cref="Directory.Exists(string)"/> is false both for an absent directory and for one it
+    /// was denied, so only a genuinely absent directory may become the empty list. The permissions
+    /// are process-wide, so this runs in its own process with its own <c>LUNATE_HOME</c>.
+    /// </summary>
+    [PosixFact]
+    public async Task An_unreadable_cache_directory_is_a_failure_not_an_empty_cache()
+    {
+        const string Method = nameof(An_unreadable_cache_directory_is_a_failure_not_an_empty_cache);
+        if (TestChildProcess.IsChild(Method))
+        {
+            ProbeUnreadableCacheDirectory();
+            return;
+        }
+
+        using var temp = new TempDirectory();
+        string worktree = temp.File("worktree");
+        Directory.CreateDirectory(worktree);
+        var environment = new Dictionary<string, string?>(StringComparer.Ordinal)
+        {
+            ["LUNATE_HOME"] = Path.Combine(temp.Root, "state"),
+            [WorktreeVariable] = worktree,
+        };
+
+        (int exitCode, string output) = await TestChildProcess.RunAsync(
+            typeof(IndexCommandTests),
+            Method,
+            environment
+        );
+
+        if (output.Contains(SkipRootMarker, StringComparison.Ordinal))
+        {
+            Assert.Skip("Unix permissions do not deny root; the probe needs a non-root process.");
+        }
+
+        Assert.True(
+            exitCode == 0,
+            $"the unreadable-cache-directory probe failed (exit {exitCode}):{Environment.NewLine}{output}"
+        );
+    }
+
     [Fact]
     public void An_unknown_command_is_a_usage_error()
     {
@@ -195,6 +237,60 @@ public sealed class IndexCommandTests
     }
 
     private const string WorktreeVariable = "LUNATE_TEST_INDEX_WORKTREE";
+
+    private const string SkipRootMarker = "lunate-test: unix permissions do not deny root";
+
+    /// <summary>
+    /// The child-process half: the cache's parent directory is made unreadable, both commands must
+    /// fail instead of claiming there is nothing cached, and the mode is restored so the temp tree
+    /// can be deleted.
+    /// </summary>
+    private static void ProbeUnreadableCacheDirectory()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string worktree = Environment.GetEnvironmentVariable(WorktreeVariable)!;
+        string cacheDirectory = Path.GetDirectoryName(SemanticIndex.CacheDirectory)!;
+        Directory.CreateDirectory(cacheDirectory);
+        UnixFileMode mode = File.GetUnixFileMode(cacheDirectory);
+        File.SetUnixFileMode(cacheDirectory, UnixFileMode.None);
+        try
+        {
+            bool denied;
+            try
+            {
+                _ = Directory.GetFileSystemEntries(cacheDirectory);
+                denied = false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                denied = true;
+            }
+
+            if (!denied)
+            {
+                Console.Out.WriteLine(SkipRootMarker);
+                return;
+            }
+
+            (int statusExit, string statusOutput, string statusErrors) = Run(["status"], worktree);
+            Assert.Equal(IndexCommand.ExitFailure, statusExit);
+            Assert.Equal("", statusOutput);
+            Assert.Contains("lunate: ", statusErrors, StringComparison.Ordinal);
+
+            (int clearExit, string clearOutput, string clearErrors) = Run(["clear"], worktree);
+            Assert.Equal(IndexCommand.ExitFailure, clearExit);
+            Assert.Equal("", clearOutput);
+            Assert.Contains("lunate: ", clearErrors, StringComparison.Ordinal);
+        }
+        finally
+        {
+            File.SetUnixFileMode(cacheDirectory, mode);
+        }
+    }
 
     /// <summary>
     /// The child-process half: the store is inside the worktree, so <c>clear</c> refuses with the

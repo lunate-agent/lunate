@@ -41,24 +41,31 @@ internal static class SemanticIndexCache
 
     /// <summary>
     /// Every cache file of one workspace, in deterministic order. The model is hashed into the name,
-    /// so the workspace's prefix finds the cache of every model it was built with. An unreadable
-    /// directory throws: the command reports that instead of claiming there is no cache.
+    /// so the workspace's prefix finds the cache of every model it was built with. An absent cache
+    /// directory is an empty list; one the process cannot read throws instead, because
+    /// <see cref="Directory.Exists(string)"/> answers false for both and the command must not report
+    /// "no cache" for a directory it was denied.
     /// </summary>
     internal static IReadOnlyList<string> FilesFor(string workspaceRoot)
     {
-        if (!Directory.Exists(Root))
+        string prefix = Hash8(Path.GetFullPath(workspaceRoot)) + "-";
+        try
         {
+            return
+            [
+                .. Directory
+                    .EnumerateFiles(Root, "*.json")
+                    .Where(file =>
+                        Path.GetFileName(file).StartsWith(prefix, StringComparison.Ordinal)
+                    )
+                    .Order(StringComparer.Ordinal),
+            ];
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // The directory is not there at all — a workspace with no cache, not a failure.
             return [];
         }
-
-        string prefix = Hash8(Path.GetFullPath(workspaceRoot)) + "-";
-        return
-        [
-            .. Directory
-                .EnumerateFiles(Root, "*.json")
-                .Where(file => Path.GetFileName(file).StartsWith(prefix, StringComparison.Ordinal))
-                .Order(StringComparer.Ordinal),
-        ];
     }
 
     /// <summary>
