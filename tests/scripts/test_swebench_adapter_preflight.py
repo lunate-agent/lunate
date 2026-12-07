@@ -15,26 +15,104 @@ from swebench_adapter_support import (
 )
 
 
-def python38_problems(source: str) -> list[str]:
-    """Why the collector source is not safe on the images' Python 3.8, empty when it is.
+POST_36_SUBPROCESS_KEYWORDS = ("capture_output", "text")
 
-    `ast.parse(feature_version=(3, 8))` rejects syntax 3.8 cannot compile, but a PEP 585
-    subscript is legal syntax there and only fails when it is evaluated: the future import defers
-    annotations, while a module-level value such as `NAMES = list[int]` is still evaluated at
-    import time, so the source must have the one and no such value.
+PYTHON36 = ("LUNATE_PYTHON36", (3, 6))
+PYTHON38 = ("LUNATE_PYTHON38", (3, 8))
+
+
+def typing_rooted(node: ast.expr) -> bool:
+    """Whether an annotation expression is a `typing` name, which Python 3.6 can subscript."""
+    if isinstance(node, ast.Name):
+        return node.id == "typing"
+    if isinstance(node, ast.Attribute):
+        return typing_rooted(node.value)
+    return False
+
+
+def annotation_problems(annotation: ast.expr) -> list[str]:
+    """Why an annotation Python 3.6 evaluates at definition time is not safe there.
+
+    A string annotation is never evaluated, and a `typing` subscript is allowed because
+    `typing.List[bytes]` works on 3.6; a builtin or library subscript (PEP 585) and a `|` union
+    (PEP 604) raise `TypeError` when the function is defined.
     """
-    tree = ast.parse(source, feature_version=(3, 8))
+    if isinstance(annotation, ast.Constant) and isinstance(annotation.value, str):
+        return []
     problems = []
-    deferred = any(
-        isinstance(node, ast.ImportFrom)
-        and node.module == "__future__"
-        and any(alias.name == "annotations" for alias in node.names)
-        for node in tree.body
-    )
-    if not deferred:
-        problems.append(
-            "the collector must defer its annotations for the images' Python 3.8"
-        )
+    for node in ast.walk(annotation):
+        if (
+            isinstance(node, ast.Subscript)
+            and not isinstance(node.slice, ast.Slice)
+            and not typing_rooted(node.value)
+        ):
+            problems.append(
+                "the collector evaluates a PEP 585 subscript in an annotation "
+                f"on line {node.lineno}; quote it or use typing"
+            )
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+            problems.append(
+                "the collector evaluates a PEP 604 union in an annotation "
+                f"on line {node.lineno}; quote it or use typing.Optional"
+            )
+    return problems
+
+
+def evaluated_annotations(tree: ast.Module):
+    """Every annotation Python 3.6 evaluates when the module is imported or a function defined."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation is not None:
+            yield node.annotation
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.returns is not None:
+                yield node.returns
+        elif isinstance(node, ast.AnnAssign):
+            yield node.annotation
+
+
+def subprocess_keyword_problems(tree: ast.Module) -> list[str]:
+    """Why a `subprocess` call passes a keyword Python 3.6 rejects with `TypeError`."""
+    problems = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        callee = node.func
+        if not (
+            isinstance(callee, ast.Attribute)
+            and isinstance(callee.value, ast.Name)
+            and callee.value.id == "subprocess"
+        ):
+            continue
+        for keyword in node.keywords:
+            if keyword.arg in POST_36_SUBPROCESS_KEYWORDS:
+                problems.append(
+                    f"`subprocess.{callee.attr}({keyword.arg}=...)` is Python 3.7 "
+                    f"on line {node.lineno}; use a stdout/stderr pipe"
+                )
+    return problems
+
+
+def python36_problems(source: str) -> list[str]:
+    """Why the collector source is not safe on the images' Python 3.6, empty when it is.
+
+    The oldest official images ship Python 3.6. `ast.parse(feature_version=(3, 6))` rejects syntax
+    3.6 cannot compile and accepts the rest: `from __future__ import annotations` is 3.7, an
+    annotation such as `subprocess.CompletedProcess[bytes]` is evaluated when the function is
+    defined, and `subprocess.run(capture_output=...)` is 3.7, so each parsed form is checked by
+    walking the tree rather than trusted to the parse.
+    """
+    tree = ast.parse(source, feature_version=(3, 6))
+    problems = []
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.ImportFrom)
+            and node.module == "__future__"
+            and any(alias.name == "annotations" for alias in node.names)
+        ):
+            problems.append(
+                "the collector must not use `from __future__ import annotations`: it is "
+                "Python 3.7 and a SyntaxError on the images' Python 3.6"
+            )
     for statement in tree.body:
         if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
@@ -44,19 +122,24 @@ def python38_problems(source: str) -> list[str]:
                     "the collector evaluates a PEP 585 subscript at module level "
                     f"on line {node.lineno}"
                 )
-    return problems
+    for annotation in evaluated_annotations(tree):
+        problems.extend(annotation_problems(annotation))
+    return problems + subprocess_keyword_problems(tree)
 
 
-def python38_interpreter() -> str | None:
-    """The Python 3.8 interpreter to execute the collector with, None when the host has none.
+def pinned_interpreter(
+    variable: str, version: tuple[int, int], command: str
+) -> str | None:
+    """The interpreter `variable` or `command` names, when it really is `version`.
 
-    `LUNATE_PYTHON38` names the interpreter the CI gate installs; a value that is set but cannot run
-    or is not 3.8 fails the calling test instead of skipping it, so a leg that lost its interpreter
-    cannot quietly pass without executing the collector on the images' oldest Python.
+    The variable names the interpreter a lane installs; a value that is set but cannot run or is
+    another version fails the calling test instead of skipping it, so a lane that lost its
+    interpreter cannot quietly pass without executing the collector on an old Python.
     """
-    named = os.environ.get("LUNATE_PYTHON38")
+    wanted = "%d.%d" % version
+    named = os.environ.get(variable)
     candidates = [named] if named else []
-    found = shutil.which("python3.8")
+    found = shutil.which(command)
     if found:
         candidates.append(found)
     for candidate in candidates:
@@ -67,15 +150,28 @@ def python38_interpreter() -> str | None:
                 text=True,
                 check=False,
             )
-            version = result.stdout.strip()
+            reported = result.stdout.strip()
         except OSError as error:
-            version = f"cannot run: {error}"
-        if version == "3.8":
+            reported = f"cannot run: {error}"
+        if reported == wanted:
             return candidate
         if candidate == named:
             raise AssertionError(
-                f"LUNATE_PYTHON38={candidate} is not a Python 3.8 interpreter ({version})"
+                f"{variable}={candidate} is not a Python {wanted} interpreter ({reported})"
             )
+    return None
+
+
+def oldest_interpreter() -> str | None:
+    """The oldest Python to execute the collector with, None when the host has neither floor.
+
+    The collector runs under the image's `python3`, so the executing check takes 3.6 when the host
+    has one and the 3.8 the CI gate installs otherwise.
+    """
+    for variable, version in (PYTHON36, PYTHON38):
+        interpreter = pinned_interpreter(variable, version, f"python{version[0]}.{version[1]}")
+        if interpreter is not None:
+            return interpreter
     return None
 
 
@@ -469,26 +565,47 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
 
         self.assertEqual("SWE-bench/SWE-bench_Verified", module.DEFAULT_DATASET)
 
-    def test_the_patch_collector_parses_as_python38_and_defers_its_annotations(self) -> None:
-        module = load_adapter_module("swebench_adapter_patch_python38")
+    def test_the_patch_collector_parses_as_python36_and_quotes_its_annotations(self) -> None:
+        module = load_adapter_module("swebench_adapter_patch_python36")
 
-        self.assertEqual([], python38_problems(module.PATCH_COLLECTOR))
+        self.assertEqual([], python36_problems(module.PATCH_COLLECTOR))
 
-    def test_the_python38_check_fails_a_collector_a_38_image_cannot_import(self) -> None:
-        problems = python38_problems(
+    def test_the_python36_check_fails_a_collector_a_36_image_cannot_import(self) -> None:
+        problems = python36_problems(
+            "from __future__ import annotations\n"
             "import subprocess\n"
             "NAMES = list[int]\n"
             "def git(*args: str) -> subprocess.CompletedProcess[bytes]:\n"
+            "    return subprocess.run([], capture_output=True)\n"
+            "def later() -> int | None:\n"
             "    return None\n"
         )
 
         self.assertTrue(
-            any("defer its annotations" in problem for problem in problems), problems
-        )
-        self.assertTrue(
-            any("PEP 585 subscript at module level on line 2" in problem for problem in problems),
+            any("from __future__ import annotations" in problem for problem in problems),
             problems,
         )
+        self.assertTrue(
+            any("PEP 585 subscript at module level on line 3" in problem for problem in problems),
+            problems,
+        )
+        self.assertTrue(
+            any("PEP 585 subscript in an annotation on line 4" in problem for problem in problems),
+            problems,
+        )
+        self.assertTrue(
+            any("capture_output" in problem for problem in problems), problems
+        )
+        self.assertTrue(any("PEP 604 union" in problem for problem in problems), problems)
+
+    def test_the_python36_check_accepts_an_annotation_typing_can_subscript(self) -> None:
+        problems = python36_problems(
+            "import typing\n"
+            "def git() -> typing.List[bytes]:\n"
+            "    return []\n"
+        )
+
+        self.assertEqual([], problems)
 
     def collect_a_patch(
         self, interpreter: str, source: str | None = None
@@ -541,28 +658,38 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         self.assertNotIn("qemu_lunate", patch)
         self.assertNotIn("core.1234", patch)
 
-    def python38_or_skip(self) -> str:
-        interpreter = python38_interpreter()
+    def python36_or_skip(self) -> str:
+        variable, version = PYTHON36
+        interpreter = pinned_interpreter(variable, version, "python3.6")
         if interpreter is None:
             self.skipTest(
-                "no Python 3.8 interpreter on this host; install one (uv python install 3.8) "
-                "and export LUNATE_PYTHON38; the CI gate installs one"
+                "no Python 3.6 interpreter on this host; install one (conda-forge still "
+                "publishes 3.6.15) and export LUNATE_PYTHON36"
             )
         return interpreter
 
-    def test_the_patch_collector_runs_on_the_images_python_38(self) -> None:
-        interpreter = self.python38_or_skip()
+    def oldest_interpreter_or_skip(self) -> str:
+        interpreter = oldest_interpreter()
+        if interpreter is None:
+            self.skipTest(
+                "no Python 3.6 or 3.8 interpreter on this host; export LUNATE_PYTHON36 or "
+                "LUNATE_PYTHON38; the CI gate installs a 3.8"
+            )
+        return interpreter
+
+    def test_the_oldest_interpreter_on_the_host_collects_a_patch(self) -> None:
+        interpreter = self.oldest_interpreter_or_skip()
 
         result = self.collect_a_patch(interpreter)
 
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("", result.stderr, "the collector raised on the images' Python 3.8")
+        self.assertEqual("", result.stderr, "the collector raised on the images' oldest Python")
         patch = (self.tmp / "patch.diff").read_text(encoding="utf-8")
         self.assertIn("new-file.txt", patch)
         self.assertIn("tracked.txt", patch)
 
-    def test_the_python38_run_reproduces_the_subscript_the_images_cannot_evaluate(self) -> None:
-        interpreter = self.python38_or_skip()
+    def test_the_executing_check_proves_its_interpreter_is_old(self) -> None:
+        interpreter = self.oldest_interpreter_or_skip()
 
         result = self.collect_a_patch(
             interpreter,
@@ -574,9 +701,27 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         )
 
         # A newer interpreter would define this function and exit 0, so the failure is what proves
-        # the check above executed a real 3.8 rather than the host's own Python.
+        # the check above executed an old interpreter rather than the host's own Python.
         self.assertNotEqual(0, result.returncode)
         self.assertIn("TypeError: 'type' object is not subscriptable", result.stderr)
+
+    def test_a_python36_interpreter_rejects_the_pre_fix_future_import(self) -> None:
+        interpreter = self.python36_or_skip()
+
+        result = self.collect_a_patch(
+            interpreter,
+            source=(
+                "from __future__ import annotations\n"
+                "import subprocess\n"
+                "def git(*args: str) -> subprocess.CompletedProcess[bytes]:\n"
+                "    return None\n"
+            ),
+        )
+
+        # The defect #1105 reports: only a 3.6 rejects the future import, so this is what proves the
+        # interpreter above is the images' floor rather than a newer one.
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("future feature annotations is not defined", result.stderr)
 
     def test_programbench_is_documented_as_out_of_scope(self) -> None:
         documentation = (REPOSITORY_ROOT / "eval" / "README.md").read_text(encoding="utf-8")

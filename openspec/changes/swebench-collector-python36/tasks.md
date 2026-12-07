@@ -1,45 +1,45 @@
 ## 1. Tests first
 
-- [ ] 1.1 Replace the collector's Python 3.8 check with a Python 3.6 check: parse at
+- [x] 1.1 Replace the collector's Python 3.8 check with a Python 3.6 check: parse at
       `feature_version=(3, 6)`, reject `from __future__ import annotations`, reject an annotation that is
       not a string or `typing`-rooted, reject a module-level PEP 585 subscript, and reject a
       `subprocess` keyword 3.6 does not accept (`capture_output`, `text`).
 
-- [ ] 1.2 Add a test that the check fails a collector carrying each rejected form, naming it, so the
+- [x] 1.2 Add a test that the check fails a collector carrying each rejected form, naming it, so the
       check cannot pass everything and stay green.
 
-- [ ] 1.3 Make the executing tests take the oldest interpreter on the host: `LUNATE_PYTHON36` or
+- [x] 1.3 Make the executing tests take the oldest interpreter on the host: `LUNATE_PYTHON36` or
       `python3.6` first, then `LUNATE_PYTHON38` or `python3.8`, and fail rather than skip when a named
       variable holds another version.
 
-- [ ] 1.4 Add a 3.6-only test that executes the pre-#1105 collector form and requires
+- [x] 1.4 Add a 3.6-only test that executes the pre-#1105 collector form and requires
       `SyntaxError: future feature annotations is not defined`, so a host with a 3.6 proves the floor by
       execution.
 
-- [ ] 1.5 Confirm each new test fails before the collector change: the floor check on the current source
+- [x] 1.5 Confirm each new test fails before the collector change: the floor check on the current source
       (future import, unquoted PEP 585 annotation, `capture_output`), and the 3.6-executed collector on
       CPython 3.6.15.
 
 ## 2. The collector
 
-- [ ] 2.1 Rewrite the collector source for Python 3.6: no future import, the `git` return annotation as a
+- [x] 2.1 Rewrite the collector source for Python 3.6: no future import, the `git` return annotation as a
       string, and `stdout`/`stderr` pipes instead of `capture_output=True`.
 
-- [ ] 2.2 Execute the new collector with CPython 3.6.15 over a repository holding a tracked edit, an
+- [x] 2.2 Execute the new collector with CPython 3.6.15 over a repository holding a tracked edit, an
       untracked new file and a crash dump; assert exit 0 and the patch content.
 
 ## 3. Docs, gate comment and tasks
 
-- [ ] 3.1 Update `eval/README.md`: the collector's floor is 3.6, how the check pins it, and which
+- [x] 3.1 Update `eval/README.md`: the collector's floor is 3.6, how the check pins it, and which
       interpreter the CI gate executes.
 
-- [ ] 3.2 Update the `platform` job's Python 3.8 comment and step name in `.github/workflows/ci.yml` so
+- [x] 3.2 Update the `platform` job's Python 3.8 comment and step name in `.github/workflows/ci.yml` so
       it says what the leg is now: the executed check on the oldest interpreter a standalone build
       exists for, not the collector's floor.
 
-- [ ] 3.3 Run the touched test class, `openspec validate swebench-collector-python36 --type change
+- [x] 3.3 Run the touched test class, `openspec validate swebench-collector-python36 --type change
       --strict` and `openspec validate --all --strict`.
 
-- [ ] 3.4 Add the change line to `changes/<pull-request-number>.md`.
+- [x] 3.4 Add the change line to `changes/<pull-request-number>.md`.
 
 - [ ] 3.5 Archive the change with `openspec archive swebench-collector-python36 --yes` as the last commit.

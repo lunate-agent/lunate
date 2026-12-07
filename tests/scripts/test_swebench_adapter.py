@@ -69,10 +69,9 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertIn("prompt.md", container_script)
         self.assertIn("collector.log", container_script)
         self.assertIn("collector-exit-code", container_script)
-        self.assertIn(
-            "from __future__ import annotations",
-            (instance / "collect_patch.py").read_text(),
-        )
+        collector = (instance / "collect_patch.py").read_text()
+        self.assertIn('def git(*args: str) -> "subprocess.CompletedProcess[bytes]":', collector)
+        self.assertNotIn("from __future__ import annotations", collector)
         self.assertIn("Fix the alpha parser.", (instance / "prompt.md").read_text())
         environment = (self.docker_args.parent / (self.docker_args.name + ".envs")).read_text()
         self.assertIn("FAKE_API_KEY", environment)

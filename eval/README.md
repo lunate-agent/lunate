@@ -132,17 +132,23 @@ images: it uses the image named by the dataset, or derives the official
 It sets `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` because the official images ship no libicu, and
 it keeps crash core dumps out of the patch.
 
-The collector is written for Python 3.8, the oldest interpreter the official images ship:
-`from __future__ import annotations` keeps its byte-typed annotations from being evaluated when the
-collector's functions are defined. A nonzero collector exit is recorded as `patch collector failed`
+The collector is written for Python 3.6, the oldest interpreter the official images ship: an
+annotation is evaluated when its function is defined there, so the collector's byte-typed return type
+is a string, and it names `stdout`/`stderr` pipes because `subprocess.run(capture_output=...)` is 3.7.
+A nonzero collector exit is recorded as `patch collector failed`
 with its traceback on the instance row, its prediction is empty, and no official evaluation is
 requested for it, so a harness bug cannot be read as an agent's empty patch. The collector's own
 `collector.log` and `collector-exit-code` stay beside the diff as evidence.
 
-The CI gate installs a Python 3.8 and executes the collector with it over a repository holding an
-edit, a new file and a crash dump; it also runs the collector's pre-fix annotation form, whose
-`TypeError` proves the interpreter is really 3.8. A host without a 3.8 interpreter parses the
-collector as 3.8 syntax, requires its deferred annotations and skips the execution.
+The collector check parses the source as Python 3.6 syntax and rejects the forms 3.6 fails where it
+counts: `from __future__ import annotations`, an annotation that evaluates a PEP 585 subscript or a
+PEP 604 union, a module-level PEP 585 subscript, and the 3.7 `subprocess` keywords. It needs no 3.6
+interpreter, so the gate enforces the floor on every run. The CI gate also installs a Python 3.8 --
+the oldest interpreter a standalone build exists for -- and executes the collector with it over a
+repository holding an edit, a new file and a crash dump; it also runs the collector's pre-#1091
+annotation form, whose `TypeError` proves the interpreter is really old. The executing check takes a
+3.6 interpreter (`LUNATE_PYTHON36` or `python3.6`) when the host has one, and a host without one
+keeps the executed 3.8 check.
 
 ### ProgramBench is out of scope
 
