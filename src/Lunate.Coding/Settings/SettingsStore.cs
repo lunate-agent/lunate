@@ -210,6 +210,9 @@ public sealed record ToolsSettings
     /// native search cannot be approved per call.
     /// </summary>
     public bool NativeSearch { get; init; }
+
+    /// <summary>The optional <c>semantic_search</c> settings: its code chunk cap.</summary>
+    public SemanticSearchSettings SemanticSearch { get; init; } = new();
 }
 
 /// <summary>
@@ -1244,9 +1247,9 @@ public static partial class SettingsStore
 
     /// <summary>
     /// Reads the <c>tools</c> section: <c>extra</c>, an array of optional search tool names,
-    /// <c>webSearch</c>, the local search backend, and <c>nativeSearch</c>, the provider-native
-    /// search opt-in. A missing key keeps the documented default (empty, DuckDuckGo, off); every
-    /// bad entry is collected.
+    /// <c>webSearch</c>, the local search backend, <c>nativeSearch</c>, the provider-native
+    /// search opt-in, and <c>semanticSearch</c>, the semantic index's code chunk cap. A missing key
+    /// keeps the documented default (empty, DuckDuckGo, off, 2,000); every bad entry is collected.
     /// </summary>
     private static ToolsSettings ReadTools(JsonElement value, List<string> problems)
     {
@@ -1274,6 +1277,12 @@ public static partial class SettingsStore
                     settings = settings with
                     {
                         NativeSearch = ReadNativeSearch(property.Value, problems),
+                    };
+                    break;
+                case "semanticSearch":
+                    settings = settings with
+                    {
+                        SemanticSearch = ReadSemanticSearch(property.Value, problems),
                     };
                     break;
                 default:

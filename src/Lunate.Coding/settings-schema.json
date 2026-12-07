@@ -399,7 +399,7 @@
       "default": "[]",
       "scope": "user",
       "allowed": ["grep", "find", "ls", "semantic_search"],
-      "description": "Optional search tools to register beside the core set; empty means none. `LUNATE_EXTRA_TOOLS` overrides it."
+      "description": "Optional search tools to register beside the core set; empty means none. `LUNATE_EXTRA_TOOLS` overrides it. Enabling `semantic_search` uploads the workspace's indexed file text to the embeddings provider the `usages.embeddings` profile names, and `tools.semanticSearch.maxChunks` bounds how much of the workspace is indexed."
     },
     {
       "name": "tools.nativeSearch",
@@ -408,6 +408,13 @@
       "scope": "user",
       "allowed": [],
       "description": "Explicit opt-in for provider-native web search: when on and the chat model's capability features include `web_search`, the request declares the provider's built-in search and does not declare the local `web_search`; the search is billed and attributed to the chat call. Off by default because a native search cannot be approved per call; a project settings file may not carry the key. There is no environment-variable override."
+    },
+    {
+      "name": "tools.semanticSearch.maxChunks",
+      "type": "integer",
+      "default": "2000",
+      "scope": "user",
+      "description": "The cap on indexed chunks for files other than Markdown, in deterministic path order; Markdown keeps its own 20,000-chunk budget. A result whose index hit the cap says the index is incomplete. User scope: a project settings file may not raise it. There is no environment-variable override."
     },
     {
       "name": "tools.webSearch.backend",

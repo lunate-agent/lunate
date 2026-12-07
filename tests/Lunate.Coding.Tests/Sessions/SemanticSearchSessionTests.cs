@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Lunate.Agent;
 using Lunate.Ai;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -16,6 +19,52 @@ public sealed class SemanticSearchSessionTests
     public async Task A_search_records_an_embeddings_usage_the_cost_report_shows()
     {
         using var temp = new TempDirectory();
+        using InteractiveSessionHost host = CreateHost(temp, out _);
+        try
+        {
+            await DriveSessionAsync(host);
+        }
+        finally
+        {
+            DeleteCache(host);
+        }
+    }
+
+    [Fact]
+    public async Task A_composed_session_starts_the_index_warm_up_before_any_prompt()
+    {
+        using var temp = new TempDirectory();
+        using InteractiveSessionHost host = CreateHost(temp, out EmbeddingsTransport transport);
+        try
+        {
+            host.Client.Enqueue(Scripts.Text("unused"), Scripts.Stop());
+            Task run = host.RunAsync();
+            await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+            // The warm-up is a background request: it arrives after composition and before the
+            // prompt the user never sent, and no chat request was made for it.
+            await host.WaitUntilAsync(() => transport.Requests > 0);
+            Assert.Empty(host.Client.RequestOptions);
+
+            host.Console.Complete();
+            await run;
+        }
+        finally
+        {
+            DeleteCache(host);
+        }
+    }
+
+    /// <summary>
+    /// The session host with the fixture's models, settings and provider, and the embeddings wire as
+    /// the provider transport. The caller writes the workspace files before running the session: the
+    /// workspace is the host's own temp root, and the session composes on its first run.
+    /// </summary>
+    private static InteractiveSessionHost CreateHost(
+        TempDirectory temp,
+        out EmbeddingsTransport transport
+    )
+    {
         string modelsPath = temp.File("models.json");
         File.WriteAllText(
             modelsPath,
@@ -33,6 +82,8 @@ public sealed class SemanticSearchSessionTests
         );
 
         GatedChatClient chat = null!;
+        var embeddings = new EmbeddingsTransport();
+        transport = embeddings;
         var factory = new ChatClientFactory(
             NullLoggerFactory.Instance,
             enableOpenTelemetry: false,
@@ -40,9 +91,9 @@ public sealed class SemanticSearchSessionTests
             namedKeySource: _ => "sk-test"
         )
         {
-            BaseTransportFactory = () => new EmbeddingsTransport(),
+            BaseTransportFactory = () => embeddings,
         };
-        using var host = new InteractiveSessionHost(
+        var host = new InteractiveSessionHost(
             factory: factory,
             modelsPath: modelsPath,
             settingsJson: """
@@ -64,25 +115,24 @@ public sealed class SemanticSearchSessionTests
             AuthStore.ProviderStoreFilePath(host.Temp.File("auth.json")),
             [Provider("chat-provider")]
         );
-        // The session's workspace is the host's own temp root, not this test's.
         File.WriteAllText(host.Temp.File("workspace-note.txt"), "alpha goes here\n");
         chat = host.Client;
-        try
+        return host;
+    }
+
+    /// <summary>
+    /// The default index cache is keyed by the workspace's canonical root (the tool's
+    /// <see cref="Workspace"/> resolves symlinks), which is what the session warmed and wrote.
+    /// </summary>
+    private static void DeleteCache(InteractiveSessionHost host)
+    {
+        string cache = SemanticIndex.CacheFile(
+            new Workspace(host.Temp.Root).WorktreeRoot,
+            "embedding-model"
+        );
+        if (File.Exists(cache))
         {
-            await DriveSessionAsync(host);
-        }
-        finally
-        {
-            // The default index cache is keyed by the workspace's canonical root (the tool's
-            // Workspace resolves symlinks), which is what this deletes.
-            string cache = SemanticIndex.CacheFile(
-                new Workspace(host.Temp.Root).WorktreeRoot,
-                "embedding-model"
-            );
-            if (File.Exists(cache))
-            {
-                File.Delete(cache);
-            }
+            File.Delete(cache);
         }
     }
 
@@ -115,12 +165,18 @@ public sealed class SemanticSearchSessionTests
         Session session = Session.Load(
             Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl"))
         );
-        SessionModelUsageEntry usage = Assert.Single(
-            session.Entries.OfType<SessionModelUsageEntry>(),
-            entry => entry.Attribution?.Usage == "embeddings"
-        );
-        Assert.Equal("embedding-profile", usage.Attribution!.ProfileName);
-        Assert.Equal("embedding-model", usage.Model);
+        SessionModelUsageEntry[] usages =
+        [
+            .. session
+                .Entries.OfType<SessionModelUsageEntry>()
+                .Where(entry => entry.Attribution?.Usage == "embeddings"),
+        ];
+        Assert.NotEmpty(usages);
+        Assert.All(usages, usage =>
+        {
+            Assert.Equal("embedding-profile", usage.Attribution!.ProfileName);
+            Assert.Equal("embedding-model", usage.Model);
+        });
         Assert.Equal(4, session.Header.Schema);
 
         host.Console.Complete();
@@ -144,31 +200,61 @@ public sealed class SemanticSearchSessionTests
         return Assert.IsType<ProviderEntry>(provider);
     }
 
-    /// <summary>The provider's embeddings wire: one vector per one-input request, with usage.</summary>
+    /// <summary>
+    /// The provider's embeddings wire: one vector per input, with usage, and a request count so a
+    /// test can tell that the warm-up reached the provider.
+    /// </summary>
     private sealed class EmbeddingsTransport : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(
+        private int _requests;
+
+        public int Requests => Volatile.Read(ref _requests);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken
-        ) =>
-            Task.FromResult(
-                new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        )
+        {
+            Interlocked.Increment(ref _requests);
+            string body = request.Content is null
+                ? "{}"
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            using JsonDocument document = JsonDocument.Parse(body);
+            JsonElement input = document.RootElement.GetProperty("input");
+            JsonElement[] items =
+                input.ValueKind == JsonValueKind.Array ? [.. input.EnumerateArray()] : [input];
+            var data = new JsonArray();
+            for (var index = 0; index < items.Length; index++)
+            {
+                data.Add(
+                    new JsonObject
+                    {
+                        ["object"] = "embedding",
+                        ["index"] = index,
+                        ["embedding"] = new JsonArray(0.1f, 0.2f),
+                    }
+                );
+            }
+
+            var payload = new JsonObject
+            {
+                ["object"] = "list",
+                ["data"] = data,
+                ["model"] = "embedding-model",
+                ["usage"] = new JsonObject
                 {
-                    Content = new StringContent(
-                        """
-                        {
-                            "object": "list",
-                            "data": [
-                                {"object": "embedding", "index": 0, "embedding": [0.1, 0.2]}
-                            ],
-                            "model": "embedding-model",
-                            "usage": {"prompt_tokens": 2, "total_tokens": 2}
-                        }
-                        """,
-                        System.Text.Encoding.UTF8,
-                        "application/json"
-                    ),
-                }
-            );
+                    ["prompt_tokens"] = items.Length,
+                    ["total_tokens"] = items.Length,
+                },
+            };
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(
+                    payload.ToJsonString(),
+                    Encoding.UTF8,
+                    "application/json"
+                ),
+            };
+        }
     }
 }

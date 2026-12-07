@@ -688,7 +688,8 @@ internal sealed partial class InteractiveSession : IDisposable
             bashJobs: _bashJobs,
             embeddings: ResolveEmbeddingsBinding,
             imageGeneration: ResolveImageGenerationBinding,
-            webSearch: webSearch
+            webSearch: webSearch,
+            semanticSearchMaxChunks: _settings.Tools.SemanticSearch.MaxChunks
         );
         _tools.Add(new AskUserTool());
         await ComposeMcpConfigAsync(ct);
@@ -707,6 +708,9 @@ internal sealed partial class InteractiveSession : IDisposable
             throw new ToolFilterException(toolError!);
         }
 
+        // The index warms here, once per session and only when the final tool set kept the tool:
+        // composition never waits for it, and a search during the warm-up reports its progress.
+        HarnessFactory.WarmSemanticIndex(_tools, ct);
         _workspaceTools = HarnessFactory.CreateWorkspaceTools(
             root => _extensions?.ComposeTools(new Workspace(root)) ?? [],
             [.. _inheritedTools.Where(tool => _extensions?.IsWorkspaceBoundTool(tool) != true)],
@@ -722,7 +726,8 @@ internal sealed partial class InteractiveSession : IDisposable
             bashJobs: _bashJobs,
             embeddings: ResolveEmbeddingsBinding,
             imageGeneration: ResolveImageGenerationBinding,
-            webSearch: webSearch
+            webSearch: webSearch,
+            semanticSearchMaxChunks: _settings.Tools.SemanticSearch.MaxChunks
         );
         // The model resolves after the extension host: the configured id may name a virtual or
         // extension-registered model, which only the registry knows.

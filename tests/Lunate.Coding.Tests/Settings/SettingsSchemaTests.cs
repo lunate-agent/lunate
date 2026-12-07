@@ -50,6 +50,7 @@ public sealed partial class SettingsSchemaTests
         ["maxTime"] = 90,
         ["tools.extra"] = new[] { "grep" },
         ["tools.nativeSearch"] = true,
+        ["tools.semanticSearch.maxChunks"] = 500,
         ["tools.webSearch.backend"] = "searxng",
         ["tools.webSearch.credential"] = "env:PROBE_SEARCH_TOKEN",
         ["tools.webSearch.url"] = "https://search.probe.test/",
@@ -146,6 +147,7 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(0.5, settings.Decisions.ApprovalsThreshold);
         Assert.Equal(55, settings.MaxSteps);
         Assert.True(settings.Tools.NativeSearch);
+        Assert.Equal(500, settings.Tools.SemanticSearch.MaxChunks);
         Assert.Equal(WebSearchBackendKind.SearXng, settings.Tools.WebSearch.Backend);
         Assert.Equal("https://search.probe.test/", settings.Tools.WebSearch.Url?.AbsoluteUri);
         Assert.Equal("env:PROBE_SEARCH_TOKEN", settings.Tools.WebSearch.Credential);
@@ -549,6 +551,7 @@ public sealed partial class SettingsSchemaTests
         ["ReadSubagents"] = "subagents.",
         ["ReadRoslyn"] = "roslyn.",
         ["ReadTools"] = "tools.",
+        ["ReadSemanticSearch"] = "tools.semanticSearch.",
         ["ReadWebSearch"] = "tools.webSearch.",
         ["ReadToolEnvironment"] = "toolEnvironment.",
         ["ReadDecisions"] = "decisions.",
@@ -579,7 +582,11 @@ public sealed partial class SettingsSchemaTests
                 "skills",
             },
             ["ReadTui"] = new HashSet<string>(StringComparer.Ordinal) { "keys" },
-            ["ReadTools"] = new HashSet<string>(StringComparer.Ordinal) { "webSearch" },
+            ["ReadTools"] = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "webSearch",
+                "semanticSearch",
+            },
             ["ReadProfiles"] = new HashSet<string>(StringComparer.Ordinal) { "capabilities" },
         };
 

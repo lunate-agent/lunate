@@ -171,7 +171,8 @@ internal static class AcpMode
                     // The decision profile degrades to no gate on resolve failure; the degrade goes
                     // to the host log, never stdout (only protocol frames own it).
                     context =>
-                        CreateHarness(
+                    {
+                        AgentHarness harness = CreateHarness(
                             context,
                             host,
                             mcpTools,
@@ -179,7 +180,12 @@ internal static class AcpMode
                             launch,
                             bashJobs: TrackBashJobs(),
                             warn: notice => interaction.Notify(notice)
-                        ),
+                        );
+                        // The index warms per session/new: the editor's first search should not pay
+                        // the walk. The warm-up never blocks the session and never throws.
+                        HarnessFactory.WarmSemanticIndex(harness.Tools, ct);
+                        return harness;
+                    },
                     ct
                 )
                 .GetAwaiter()
@@ -396,7 +402,8 @@ internal static class AcpMode
             bashJobs: bashJobs,
             embeddings: () => ResolveEmbeddingsBinding(session),
             imageGeneration: () => ResolveImageGenerationBinding(session),
-            webSearch: webSearch
+            webSearch: webSearch,
+            semanticSearchMaxChunks: effective.Tools.SemanticSearch.MaxChunks
         );
         tools.Add(new AskUserTool());
         foreach (ITool tool in mcpTools)
@@ -516,7 +523,8 @@ internal static class AcpMode
                 bashJobs: bashJobs,
                 embeddings: () => ResolveEmbeddingsBinding(session),
                 imageGeneration: () => ResolveImageGenerationBinding(session),
-                webSearch: webSearch
+                webSearch: webSearch,
+                semanticSearchMaxChunks: effective.Tools.SemanticSearch.MaxChunks
             ),
         };
 

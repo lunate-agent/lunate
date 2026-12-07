@@ -82,6 +82,14 @@ internal static class CliHelp
         output.WriteLine(
             "                                 remove extension builds nothing declares any more"
         );
+        output.WriteLine("  lunate index status");
+        output.WriteLine(
+            "                                 report this workspace's cached semantic index: model, chunks, size and path"
+        );
+        output.WriteLine("  lunate index clear");
+        output.WriteLine(
+            "                                 delete this workspace's cached semantic index and nothing else"
+        );
         output.WriteLine("  lunate doctor [--json]");
         output.WriteLine(
             "                                 print version, OS, install channel, paths,"

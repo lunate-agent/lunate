@@ -133,6 +133,11 @@ internal static class Cli
             return CacheCommand.Run(args[1..], workingDirectory, output, errors, extensions);
         }
 
+        if (args.Length > 0 && args[0] == "index")
+        {
+            return IndexCommand.Run(args[1..], workingDirectory, output, errors);
+        }
+
         if (args.Length > 0 && args[0] == "sessions")
         {
             return SessionsCommand.Run(args[1..], sessionsRoot, output, errors);

@@ -32,7 +32,8 @@ internal static class HarnessFactory
         BashJobRegistry? bashJobs = null,
         Func<EmbeddingsBinding?>? embeddings = null,
         Func<ImageGenerationBinding?>? imageGeneration = null,
-        WebSearchConfiguration? webSearch = null
+        WebSearchConfiguration? webSearch = null,
+        int semanticSearchMaxChunks = SemanticSearchSettings.DefaultMaxChunks
     )
     {
         refusalTracker ??= new WriteVerificationRefusalTracker();
@@ -91,7 +92,7 @@ internal static class HarnessFactory
             tools.Add(new GenerateImageTool(workspace, imageBinding));
         }
 
-        AddOptionalTools(tools, workspace, extraTools, embeddings);
+        AddOptionalTools(tools, workspace, extraTools, embeddings, semanticSearchMaxChunks);
         return tools;
     }
 
@@ -104,7 +105,8 @@ internal static class HarnessFactory
         ToolRegistry tools,
         Workspace workspace,
         IReadOnlyList<string>? names,
-        Func<EmbeddingsBinding?>? embeddings
+        Func<EmbeddingsBinding?>? embeddings,
+        int semanticSearchMaxChunks
     )
     {
         if (names is not { Count: > 0 })
@@ -135,11 +137,31 @@ internal static class HarnessFactory
                     // resolved embeddings profile registers nothing (the resolver warns once).
                     if (embeddings?.Invoke() is { } binding)
                     {
-                        tools.Add(new SemanticSearchTool(workspace, binding));
+                        tools.Add(
+                            new SemanticSearchTool(
+                                workspace,
+                                binding,
+                                maxChunks: semanticSearchMaxChunks
+                            )
+                        );
                     }
 
                     break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Starts the semantic index's warm-up for a composed session. The frontends call this once,
+    /// right after they build the main tool registry; a registry without the tool (not enabled, or
+    /// not offered) does nothing, and a child workspace factory never calls it.
+    /// </summary>
+    internal static void WarmSemanticIndex(ToolRegistry tools, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tools);
+        if (tools.Find(SemanticSearchTool.ToolName) is SemanticSearchTool semantic)
+        {
+            semantic.Warm(cancellationToken);
         }
     }
 
@@ -165,7 +187,8 @@ internal static class HarnessFactory
         BashJobRegistry? bashJobs = null,
         Func<EmbeddingsBinding?>? embeddings = null,
         Func<ImageGenerationBinding?>? imageGeneration = null,
-        WebSearchConfiguration? webSearch = null
+        WebSearchConfiguration? webSearch = null,
+        int semanticSearchMaxChunks = SemanticSearchSettings.DefaultMaxChunks
     )
     {
         ArgumentNullException.ThrowIfNull(inheritedTools);
@@ -188,7 +211,8 @@ internal static class HarnessFactory
                 bashJobs: bashJobs,
                 embeddings: embeddings,
                 imageGeneration: imageGeneration,
-                webSearch: webSearch
+                webSearch: webSearch,
+                semanticSearchMaxChunks: semanticSearchMaxChunks
             );
             if (extensionTools is not null)
             {

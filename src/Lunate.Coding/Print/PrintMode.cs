@@ -369,7 +369,8 @@ internal static class PrintMode
                     skills,
                     environment,
                     bashJobs,
-                    notice => interaction.Notify(notice)
+                    notice => interaction.Notify(notice),
+                    ct
                 );
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -853,7 +854,8 @@ internal static class PrintMode
         SkillCatalog skills,
         ContainerExecutionEnvironment? environment,
         BashJobRegistry bashJobs,
-        Action<UserNotice> warn
+        Action<UserNotice> warn,
+        CancellationToken ct
     )
     {
         ModelInfo model = chat.Model;
@@ -896,7 +898,8 @@ internal static class PrintMode
                     SessionContext(session),
                     message => warn(new UserNotice(NoticeLevel.Warning, message))
                 ),
-            webSearch: webSearch
+            webSearch: webSearch,
+            semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks
         );
         tools.Add(new AskUserTool());
         foreach (ITool tool in mcpTools)
@@ -910,6 +913,9 @@ internal static class PrintMode
         {
             throw new ToolFilterException(error!);
         }
+
+        // The index warms at session start, before the first prompt, and never blocks composition.
+        HarnessFactory.WarmSemanticIndex(tools, ct);
 
         if (session is { } active)
         {
@@ -1034,7 +1040,8 @@ internal static class PrintMode
                         SessionContext(session),
                         message => warn(new UserNotice(NoticeLevel.Warning, message))
                     ),
-                webSearch: webSearch
+                webSearch: webSearch,
+                semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks
             ),
         };
 
