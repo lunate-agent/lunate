@@ -658,7 +658,7 @@ public sealed class SemanticIndexTests
         Task warm = index.WarmAsync(client, onUsage: null, CancellationToken.None);
         // The second batch is blocked, which means the first one is embedded and published.
         await client.SecondBatchStarted.Task.WaitAsync(
-            TimeSpan.FromSeconds(20),
+            WaitBudgets.InProcess,
             TestContext.Current.CancellationToken
         );
 
@@ -700,7 +700,7 @@ public sealed class SemanticIndexTests
 
         await index
             .WarmAsync(client, onUsage: null, CancellationToken.None)
-            .WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            .WaitAsync(WaitBudgets.InProcess, TestContext.Current.CancellationToken);
 
         // A failed warm-up wrote no cache and threw nothing at the session.
         Assert.False(File.Exists(fixture.CacheFile));
