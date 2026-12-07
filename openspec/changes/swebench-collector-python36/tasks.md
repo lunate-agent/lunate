@@ -42,4 +42,29 @@
 
 - [x] 3.4 Add the change line to `changes/<pull-request-number>.md`.
 
-- [ ] 3.5 Archive the change with `openspec archive swebench-collector-python36 --yes` as the last commit.
+- [x] 3.5 Archive the change with `openspec archive swebench-collector-python36 --yes` as the last
+      commit. The review reopened it for the missing per-version container preflight, so the revert
+      restores this change and 4.6 redoes the archive.
+
+## 4. The per-version container preflight (rework after review)
+
+- [x] 4.1 Tests first: the adapter's preflight reads each sample image's `python3`, executes the
+      collector once per distinct `major.minor` version, writes the record under the run tree, and
+      writes no instance row, patch or prediction; a repeated version is probed but not executed.
+
+- [x] 4.2 Tests first: a version whose collector exits nonzero stops the preflight, naming the
+      version, the image, the instance and the collector's own output.
+
+- [x] 4.3 Tests first: the orchestrator preflights the collector over the whole sample before the
+      first instance call, starts no instance after a failure, does not preflight a baseline-only or
+      merge pass, and reuses the recorded pass on `--resume`.
+
+- [x] 4.4 Add the adapter's `--collector-preflight` mode and the module that probes the images and
+      executes the collector per distinct version, removing an image it pulled once probed.
+
+- [x] 4.5 Call the mode from the orchestrator before the arms, keep its record under the run tree,
+      and raise the preflight error that names the version and stops the run.
+
+- [x] 4.6 Document the preflight in `eval/README.md` and the run-tree evidence table, run the touched
+      test classes and the fast gate, `openspec validate --all --strict`, then re-archive the change
+      with `openspec archive swebench-collector-python36 --yes` as the last commit.

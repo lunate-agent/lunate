@@ -20,7 +20,21 @@ swebench.py
 
 The floor is set by the image, not by the host: only the file the adapter drops into the instance runs
 under the image's `python3`; the adapter and the orchestrator keep running under the operator's
-interpreter. The change is therefore confined to that one embedded source and the check that pins it.
+interpreter. The fix is therefore confined to that one embedded source and the check that pins it, and
+the run proves the source on the interpreters it will meet by executing it in one container per
+distinct version before the sample spends:
+
+```
+Host                               Sample image (docker run --rm)
+----                               -----------------------------
+swebench_run.py
+  └─ preflight_collector ──► adapter --collector-preflight
+                               ├─ per image: python3 -c 'print(sys.version_info)'
+                               └─ per distinct version: run collect_patch.py
+                                                          └─► collector.log, patch.diff
+     only when every version passed:
+  └─ run_arm ──► adapter --instance … ──► the sample
+```
 
 ## Goals / Non-Goals
 
@@ -31,13 +45,17 @@ interpreter. The change is therefore confined to that one embedded source and th
   a `subprocess` keyword 3.6 rejects, so a later convenience cannot raise the floor silently.
 - Where a 3.6 interpreter exists, the collector is executed on it, and the pre-#1105 form is executed to
   prove the interpreter really is 3.6.
+- Before the sample spends, the run executes the collector once in a container of each distinct Python
+  version in the sample, and stops with that version named when it cannot run the collector there.
 
 **Non-Goals:**
 
 - Making the harness's own Python modules run on 3.6; they run on the host.
 - Changing the patch format, the collector's artifacts, the instance row, the summary schema, or the
   agent's exit code. #1091's failure reporting stays as it is.
-- Installing a Python 3.6 in the CI gate, or running an official image in it.
+- Installing a Python 3.6 in the CI gate, or running an official image in the CI gate. The gate proves
+  the collector with a 3.8 and the preflight with a fake Docker; the preflight's real containers run on
+  the operator's host, before the sample.
 
 ## Decisions
 
@@ -95,6 +113,46 @@ skipping it, the rule #1091 introduced: a leg that lost its interpreter cannot p
 step keeps setting `LUNATE_PYTHON38`, so the executed proof is unchanged there and the new 3.6 tests
 skip with their reason.
 
+### The run proves the floor in the images it is about to use
+
+The static check pins the source; it cannot see a form the deny list does not name, and it is a test
+process fact rather than a fact about the sample. So the run also executes the collector, once per
+distinct interpreter it will meet, before the first instance spends:
+
+```
+for each image in the sample:
+    docker run --rm … --entrypoint /bin/bash IMAGE -lc 'python3 -c …version…'   # probe, no model
+    if version not yet executed:
+        docker run --rm … -v <dir>:/lunate-run IMAGE -lc 'python3 …/collect_patch.py /testbed …'
+        exit 0 required; patch.diff, collector.log and the exit code kept
+```
+
+The probe runs in the image, not on the host, because the image's `python3` is what runs the collector
+and the dataset's images disagree about it (#1105). The collector runs against the image's own
+`/testbed` with an empty baseline, so the container exercises the interpreter, the annotation at
+definition time, the `subprocess` call and the destination write; the resulting patch may be empty
+(a clean testbed), so exit 0 is the pass condition. Versions are deduplicated per `major.minor`: a
+patch-level difference does not change what the collector can import, and the record keeps the full
+version and the image it was read from.
+
+The mode is the adapter's (`--collector-preflight`) and the orchestrator calls it for the sample, so
+one run pays for one preflight rather than one per arm or per instance. The orchestrator records the
+pass under the run tree (`preflight/collector/preflight.json`, with the subset) and skips the preflight
+on `--resume` only when that record names the same subset, so a resumed run does not re-pull the whole
+sample's images for a check its first pass already passed. A baseline-only or merge pass writes no
+collector and does not preflight.
+
+The alternative -- probing only the first instance image, as the semantic-search preflight does (#1083)
+-- was rejected: the first image is one version, and the defect this card fixes is exactly that a
+second version exists in the same sample. The alternative of mapping repo/version to the official
+harness's Python spec was rejected too: the run must prove the interpreter the image actually has, not
+the one the spec intended.
+
+The cost is honest and pre-spend: the preflight pulls each sample image once before the first instance.
+An image the preflight pulled is removed again after its probe (unless it was already present), so the
+preflight does not hold fifty images on disk; the sample then pulls each image when it runs. No model
+call is made, and the run writes no instance row, patch or prediction.
+
 ## Risks / Trade-offs
 
 - [A post-3.6 library API the deny list does not name could still fail on an image.] -> The check names
@@ -107,14 +165,22 @@ skip with their reason.
   and collects; the floor is proven by the static check plus the local 3.6 run recorded in the pull
   request.
 - [The next image could ship an even older Python.] -> #1091's failure reporting keeps that visible as a
-  collector failure with its traceback, and lowering the floor is then a one-line parse change plus its
-  test.
+  collector failure with its traceback, and the preflight now stops the run before spend with the
+  version named, so the next floor is a fix plus its test rather than a lost sample.
+- [The preflight doubles image pulls on a fresh host.] -> It pulls every sample image before the sample
+  and removes what it pulled after each probe, so disk stays bounded; the sample pulls each image again
+  when it runs. The alternative (keeping the fifty images) trades the pulls for disk space the host may
+  not have, and the alternative of not probing the sample leaves #1105's failure mode in place.
+- [A preflight probe on an image without `python3` or `/testbed` stops the run.] -> It stops with the
+  image, instance and the container's own output before any spend, which is the honest outcome: the
+  collector would fail in that image exactly as the probe does.
 
 ## Migration Plan
 
 No data migration. The collector is regenerated per instance run, so the next run writes the 3.6 source.
 Committed evidence of earlier runs keeps its shape; a 3.6 image's `collector.log` still holds the old
-`SyntaxError`, which is now readable as the harness failure it was.
+`SyntaxError`, which is now readable as the harness failure it was. The next run's first step is the
+collector preflight; its record lands under the run tree beside the other evidence.
 
 ## Open Questions
 

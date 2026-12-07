@@ -29,7 +29,17 @@ result.
 - Tests that execute the collector and its pre-fix form accept a Python 3.6 interpreter
   (`LUNATE_PYTHON36` or `python3.6` on `PATH`) and run there; the CI gate keeps its Python 3.8 leg, the
   oldest interpreter a standalone build exists for, and executes the collector with it.
-- `eval/README.md` names 3.6 as the collector's floor and how the check pins it.
+- The run preflights the collector in the images it is about to use: the orchestrator asks the adapter,
+  before the first instance spends, to read the `python3` version of every image in the sample and to
+  execute the collector once in a container of each distinct version. A version that cannot run the
+  collector stops the run and is named with the image and instance it came from, so the defect is a
+  pre-spend stop rather than fifteen lost patches.
+- Tests cover the preflight's three answers: two versions executed once each, a clean preflight that
+  writes no sample artifact, and a version whose collector fails, named in the stop. The orchestrator's
+  test shows the preflight before the first adapter instance call, and no instance call after a failed
+  one.
+- `eval/README.md` names 3.6 as the collector's floor, how the check pins it and what the preflight
+  does.
 
 ## Capabilities
 
@@ -40,14 +50,24 @@ None.
 ### Modified Capabilities
 
 - `benchmark-harness`: the patch collector runs on Python 3.6, the oldest interpreter an official image
-  ships, and the collector's check pins that floor instead of deferring annotations with a 3.7 future
-  feature.
+  ships, the collector's check pins that floor instead of deferring annotations with a 3.7 future
+  feature, and the run executes the collector in a container of each distinct Python version in the
+  sample before the sample spends.
 
 ## Impact
 
 - `scripts/eval/swebench_execution.py` — the collector source the adapter writes into an instance.
+- `scripts/eval/swebench_collector_preflight.py` — the pre-spend preflight that reads each sample
+  image's `python3` version and executes the collector once per distinct version.
+- `scripts/eval/swebench.py` — the `--collector-preflight` mode.
+- `scripts/eval/swebench_run.py` — the orchestrator runs that mode over the sample before the arms.
 - `tests/scripts/test_swebench_adapter_preflight.py` — the floor check and the executing checks.
+- `tests/scripts/test_swebench_collector_preflight.py` — the per-version preflight, its failure and its
+  record.
+- `tests/scripts/test_swebench_run.py` — the preflight before the first instance and the stop after it.
 - `.github/workflows/ci.yml` — the comment and step name of the existing Python 3.8 leg, which stays
   the executed check.
 - `eval/README.md`.
-- No product (C#) code, no public API, no new NuGet package, no session-format change, no container run.
+- No product (C#) code, no public API, no new NuGet package, no session-format change. The preflight
+  runs official images in containers before the sample; it makes no model call and writes no
+  prediction.

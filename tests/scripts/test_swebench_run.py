@@ -1761,6 +1761,224 @@ if "--lunate-home" in args:
             self.assertIn(f"`{decision_model}`", decision_line)
 
 
+COLLECTOR_PREFLIGHT_ADAPTER = """\
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+mode = "collector-preflight" if "--collector-preflight" in args else "instance"
+instances = [args[index + 1] for index, value in enumerate(args) if value == "--instance"]
+with Path(@CALLS@).open("a", encoding="utf-8") as handle:
+    handle.write(json.dumps({"mode": mode, "instances": instances}) + "\\n")
+if mode == "collector-preflight" and Path(@FAILURE@).exists():
+    print(
+        "swebench: the patch collector does not run on Python 3.6.15 "
+        "(image 'example/alpha-one:latest', instance 'alpha__one-1'): "
+        "SyntaxError: future feature annotations is not defined",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+if mode == "instance":
+    output = Path(args[args.index("--output-dir") + 1])
+    run_dir = output / args[args.index("--run-id") + 1]
+    (run_dir / instances[0]).mkdir(parents=True, exist_ok=True)
+    (run_dir / instances[0] / "trajectory.jsonl").write_text(
+        json.dumps(
+            {
+                "type": "usage_updated",
+                "usage": {"inputTokenCount": 1000000, "outputTokenCount": 1000},
+                "cacheReadTokens": 0,
+            }
+        )
+        + "\\n",
+        encoding="utf-8",
+    )
+    (run_dir / "run.json").write_text(
+        json.dumps(
+            {"instances": [{"instanceId": instances[0], "exitCode": 0, "hasPatch": True}]}
+        ),
+        encoding="utf-8",
+    )
+sys.exit(0)
+"""
+
+
+class SwebenchRunCollectorPreflightTests(unittest.TestCase):
+    """The collector runs in each Python version of the sample before any instance spends."""
+
+    def write_run(self, root: Path, instances: list[str]) -> tuple[Path, Path, Path]:
+        (root / "instances.txt").write_text(
+            "".join(f"{instance}\n" for instance in instances), encoding="utf-8"
+        )
+        config = root / "run.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "dataset": "SWE-bench/SWE-bench_Verified",
+                    "split": "test",
+                    "instancesFile": "instances.txt",
+                    "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
+                    "instanceTimeoutSeconds": 60,
+                    "models": [
+                        {
+                            "tier": "budget",
+                            "id": "opencode-go/deepseek-v4.1-flash",
+                            "credential": "KEY",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        adapter = root / "adapter.py"
+        adapter.write_text(
+            COLLECTOR_PREFLIGHT_ADAPTER.replace(
+                "@CALLS@", repr(str(root / "calls.jsonl"))
+            ).replace("@FAILURE@", repr(str(root / "failing-preflight"))),
+            encoding="utf-8",
+        )
+        binary = root / "lunate"
+        binary.write_bytes(b"\x7fELF" + b"\x00" * 64)
+        binary.chmod(0o755)
+        return config, adapter, binary
+
+    def run_orchestrator(
+        self, root: Path, config: Path, adapter: Path, binary: Path, *extra: str
+    ):
+        import subprocess
+
+        return subprocess.run(
+            [
+                sys.executable,
+                str(REPOSITORY / "scripts" / "eval" / "swebench_run.py"),
+                "--config",
+                str(config),
+                "--work-dir",
+                str(root / "work"),
+                "--summary-dir",
+                str(root / "summary"),
+                "--run-id",
+                "run-1",
+                "--arm",
+                "lunate",
+                "--adapter",
+                str(adapter),
+                "--lunate-bin",
+                str(binary),
+                *extra,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "KEY": "placeholder"},
+        )
+
+    def calls(self, root: Path) -> list[dict]:
+        path = root / "calls.jsonl"
+        if not path.is_file():
+            return []
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
+
+    def test_the_preflight_runs_over_the_sample_before_the_first_instance(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, adapter, binary = self.write_run(root, instances)
+
+            result = self.run_orchestrator(root, config, adapter, binary)
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            calls = self.calls(root)
+            self.assertEqual(
+                [{"mode": "collector-preflight", "instances": instances}], calls[:1]
+            )
+            self.assertEqual(
+                ["instance", "instance"], [call["mode"] for call in calls[1:]]
+            )
+            self.assertEqual(
+                instances, [call["instances"][0] for call in calls[1:]]
+            )
+            record = json.loads(
+                (
+                    root / "work" / "run-1" / "preflight" / "collector" / "preflight.json"
+                ).read_text(encoding="utf-8")
+            )
+            self.assertTrue(record["passed"])
+            self.assertEqual(instances, record["subset"])
+
+    def test_a_failed_preflight_starts_no_instance_and_names_the_version(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, adapter, binary = self.write_run(root, instances)
+            (root / "failing-preflight").write_text("1", encoding="utf-8")
+
+            result = self.run_orchestrator(root, config, adapter, binary)
+
+            self.assertEqual(1, result.returncode)
+            self.assertIn("patch collector preflight failed", result.stderr)
+            self.assertIn("Python 3.6.15", result.stderr)
+            self.assertEqual(
+                ["collector-preflight"], [call["mode"] for call in self.calls(root)]
+            )
+            self.assertFalse((root / "summary" / "run-1.lunate.json").exists())
+
+    def test_a_resumed_run_reuses_the_recorded_preflight(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, adapter, binary = self.write_run(root, instances)
+            first = self.run_orchestrator(root, config, adapter, binary)
+
+            self.assertEqual(0, first.returncode, first.stderr)
+            recorded = self.calls(root)
+            resumed = self.run_orchestrator(root, config, adapter, binary, "--resume")
+
+            self.assertEqual(0, resumed.returncode, resumed.stderr)
+            # The recorded pass names the same sample, so no image is probed again, and the
+            # completed instances are read from the run tree instead of being run again.
+            self.assertEqual(recorded, self.calls(root))
+
+    def test_a_run_without_a_lunate_arm_never_calls_the_preflight(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config, adapter, binary = self.write_run(root, ["alpha__one-1"])
+            (root / "failing-preflight").write_text("1", encoding="utf-8")
+
+            import subprocess
+
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPOSITORY / "scripts" / "eval" / "swebench_run.py"),
+                    "--config",
+                    str(config),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root / "summary"),
+                    "--run-id",
+                    "run-1",
+                    "--arm",
+                    "baseline",
+                    "--adapter",
+                    str(adapter),
+                    "--lunate-bin",
+                    str(binary),
+                    "--mini-extra",
+                    "missing-mini-extra",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                env={**os.environ, "KEY": "placeholder"},
+            )
+
+            self.assertEqual(0, result.returncode, result.stderr)
+            self.assertEqual([], self.calls(root))
+
+
 class SwebenchRunCapTests(unittest.TestCase):
     def definition(self, cap: float = 30.0) -> dict:
         return {
@@ -2066,7 +2284,10 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
         with mock.patch.object(
             swebench_run, "run_lunate_instance", side_effect=lunate
         ), mock.patch.object(swebench_run, "run_baseline_instance", side_effect=baseline):
-            return swebench_run.main(arguments)
+            # The collector preflight is the adapter's and Docker's; these tests replace the
+            # instance runners, so the pre-spend check is replaced with them.
+            with mock.patch.object(swebench_run, "preflight_collector"):
+                return swebench_run.main(arguments)
 
     def row(self, instance_id: str, spend: object) -> dict:
         return {"instanceId": instance_id, "resolved": False, "spendUsd": spend, "failure": None}

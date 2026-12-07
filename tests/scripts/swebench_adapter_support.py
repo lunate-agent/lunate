@@ -44,19 +44,41 @@ import sys
 from pathlib import Path
 
 args = sys.argv[1:]
+
+def record(kind, image, detail=""):
+    """Append one call to FAKE_DOCKER_CALLS, so a test can count what the harness asked for."""
+    path = os.environ.get("FAKE_DOCKER_CALLS")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps({{"kind": kind, "image": image, "detail": detail}}) + "\\n")
+
 if args[:1] == ["version"]:
     print("25.0.0")
     sys.exit(0)
 if args[:2] == ["image", "inspect"]:
     sys.exit(1 if os.environ.get("FAKE_IMAGE_MISSING") == "1" else 0)
 if args[:1] == ["pull"]:
+    record("pull", args[-1])
     print("pulled", args[-1])
+    sys.exit(0)
+if args[:1] == ["rmi"]:
+    record("rmi", args[-1])
     sys.exit(0)
 if args[:1] == ["kill"] or args[:2] == ["rm", "-f"]:
     sys.exit(0)
 if args[:1] != ["run"]:
     print("fake docker: unsupported " + repr(args), file=sys.stderr)
     sys.exit(64)
+
+image = args[args.index("-lc") - 1] if "-lc" in args else ""
+script = args[args.index("-lc") + 1] if "-lc" in args else ""
+version_probe = "sys.version_info" in script
+record("run", image, "version" if version_probe else "collector")
+if version_probe:
+    versions = json.loads(os.environ.get("FAKE_PYTHON_VERSIONS", "{{}}"))
+    print(versions.get(image, os.environ.get("FAKE_PYTHON_VERSION", "3.8.20")))
+    sys.exit(0)
 
 log = Path(os.environ["FAKE_DOCKER_ARGS"])
 log.write_text(json.dumps(args), encoding="utf-8")
@@ -110,8 +132,9 @@ mount.mkdir(parents=True, exist_ok=True)
 (mount / "collector.log").write_text(
     os.environ.get("FAKE_COLLECTOR_LOG", ""), encoding="utf-8"
 )
+collector_exits = json.loads(os.environ.get("FAKE_COLLECTOR_EXITS", "{{}}"))
 (mount / "collector-exit-code").write_text(
-    os.environ.get("FAKE_COLLECTOR_EXIT", "0"), encoding="utf-8"
+    collector_exits.get(image, os.environ.get("FAKE_COLLECTOR_EXIT", "0")), encoding="utf-8"
 )
 (mount / "patch.diff").write_text(
     "diff --git a/answer.txt b/answer.txt\\nnew file mode 100644\\n"
