@@ -69,21 +69,25 @@ DoctorCommand.Run(args, output, errors, seams)
   credential's strip list — a side effect doctor must not have. The list is therefore
   `OptionalTools.CoreNames` (which already mirrors `HarnessFactory.CreateTools`' registration
   order), `ask_user`, the valid `tools.extra` names, `generate_image` when `usages.image` resolves
-  and `decide` when `decisions.tool` is on and `decisions.profile` resolves; a test pins the core
-  list to the factory so the table cannot drift. Alternative: start MCP servers to list their
-  tools, rejected because doctor must not start anything.
+  and its credential is available, and `decide` when `decisions.tool` is on and
+  `decisions.profile` resolves; a test pins the core list to the factory so the table cannot drift.
+  Alternative: start MCP servers to list their tools, rejected because doctor must not start
+  anything.
 - **A configured name is reported as offered only when the run would register it.** The factory
   registers `semantic_search` only when its embeddings binding resolves and the harness adds
   `decide` only when the decision profile resolved, so a settings-only list claims a tool a `-p`
   run never gets — the false positive #1115's review found. Doctor resolves each usage profile the
   way the run does (settings profile, provider entry, catalog model) and checks the usage's declared
   requirement (`EmbeddingsUsage.RequireEmbeddingsCapability`, `ImageGenerationUsage.RequireImageOutput`,
-  `DecisionUsageModels.RequireDecisionCapability`) without building a client, then reports a name it
-  cannot register on a `tools not offered:` line with the reason. Alternative: call
-  `EmbeddingsUsage.Resolve` and friends, rejected because it builds a provider client and reads a
-  credential, and doctor must stay credential-free and offline. The tool fact still never decides
-  health: a run whose `semantic_search` binding is missing refuses to start, and doctor reports that
-  refusal as a fact with exit 0.
+  `DecisionUsageModels.RequireDecisionCapability`). The embeddings and image bindings build their
+  client eagerly, so their credential must resolve for the tool to register: doctor checks the same
+  credential reference for availability, without returning or printing the value. The decision
+  client defers its credential to first use, so its tool still registers without one. Doctor then
+  reports a name it cannot register on a `tools not offered:` line with the reason. Alternative:
+  call `EmbeddingsUsage.Resolve` and friends, rejected because it builds a provider client, and
+  doctor builds no client. The tool fact still never decides health: a run whose
+  `semantic_search` binding is missing refuses to start, and doctor reports that refusal as a fact
+  with exit 0.
 - **Extension and MCP tools are out of the report.** They exist only after the extension host or a
   server starts, which the offline contract forbids; the spec states it, so a partial list is not a
   silent one.
@@ -105,8 +109,9 @@ DoctorCommand.Run(args, output, errors, seams)
 - [The tool table could drift from the factory] -> a unit test compares `DoctorTools`' core list
   with the names `HarnessFactory.CreateTools` registers for a bare workspace.
 - [Doctor's usage check could accept a profile the run refuses] -> the check calls the same
-  capability requirement the run calls and resolves through the same `ModelSelectionResolver`; the
-  only step it skips is building the client, whose failures are a missing or unusable credential.
+  capability requirement and credential-reference resolution the run calls, resolves through the
+  same `ModelSelectionResolver`, and distinguishes the eager embeddings/image clients from the
+  deferred decision client; the only step it skips is building the client.
 - [A settings file whose provider store or catalog does not read] -> every configured usage-backed
   name is reported not offered with the read error, and the health stays decided by the required
   paths.

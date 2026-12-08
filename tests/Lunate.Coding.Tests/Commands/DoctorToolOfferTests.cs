@@ -80,7 +80,47 @@ public sealed class DoctorToolOfferTests
     }
 
     [Fact]
-    public void A_resolvable_embeddings_profile_offers_semantic_search()
+    public void A_resolvable_embeddings_profile_with_its_credential_offers_semantic_search()
+    {
+        using var fixture = new Fixture(
+            """
+            {
+              "schemaVersion": 2,
+              "model": "gpt-4.1",
+              "profiles": {
+                "embed": {
+                  "provider": "bench-openrouter",
+                  "model": "openrouter/openai/text-embedding-3-small"
+                }
+              },
+              "usages": { "embeddings": "embed" },
+              "tools": { "extra": ["grep", "semantic_search"] }
+            }
+            """,
+            providers: EvalFixture("providers.json"),
+            models: EvalFixture("models.json"),
+            environment: name =>
+                name == "OPENROUTER_API_KEY" ? "test-key" : DefaultEnvironment(name)
+        );
+
+        Result result = fixture.Run("--json");
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        using JsonDocument document = JsonDocument.Parse(result.Output);
+        JsonElement root = document.RootElement;
+        string[] tools =
+        [
+            .. root.GetProperty("tools")
+                .EnumerateArray()
+                .Select(name => name.GetString() ?? string.Empty),
+        ];
+        Assert.Contains("semantic_search", tools);
+        Assert.Contains("grep", tools);
+        Assert.Empty(root.GetProperty("toolsNotOffered").EnumerateArray());
+    }
+
+    [Fact]
+    public void A_resolvable_embeddings_profile_without_its_credential_is_reported_not_offered()
     {
         using var fixture = new Fixture(
             """
@@ -106,15 +146,18 @@ public sealed class DoctorToolOfferTests
         Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
         using JsonDocument document = JsonDocument.Parse(result.Output);
         JsonElement root = document.RootElement;
-        string[] tools =
-        [
-            .. root.GetProperty("tools")
-                .EnumerateArray()
-                .Select(name => name.GetString() ?? string.Empty),
-        ];
-        Assert.Contains("semantic_search", tools);
-        Assert.Contains("grep", tools);
-        Assert.Empty(root.GetProperty("toolsNotOffered").EnumerateArray());
+        Assert.DoesNotContain(
+            "semantic_search",
+            root.GetProperty("tools").EnumerateArray().Select(name => name.GetString())
+        );
+        JsonElement withheld = Assert.Single(root.GetProperty("toolsNotOffered").EnumerateArray());
+        Assert.Equal("semantic_search", withheld.GetProperty("name").GetString());
+        Assert.Contains(
+            "OPENROUTER_API_KEY",
+            withheld.GetProperty("reason").GetString(),
+            StringComparison.Ordinal
+        );
+        Assert.True(root.GetProperty("healthy").GetBoolean());
     }
 
     [Fact]
@@ -137,6 +180,33 @@ public sealed class DoctorToolOfferTests
         string notice = Assert.Single(NotOffered(result));
         Assert.StartsWith(DoctorTools.GenerateImage, notice, StringComparison.Ordinal);
         Assert.Contains("picture", notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_resolvable_image_profile_without_its_credential_is_reported_not_offered()
+    {
+        using var fixture = new Fixture(
+            """
+            {
+              "schemaVersion": 2,
+              "model": "gpt-4.1",
+              "profiles": {
+                "picture": { "provider": "openai", "model": "gpt-image-1" }
+              },
+              "usages": { "image": "picture" }
+            }
+            """,
+            providers: OpenAiProvider,
+            models: ImageModels
+        );
+
+        Result result = fixture.Run();
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        Assert.DoesNotContain(DoctorTools.GenerateImage, Offered(result), StringComparer.Ordinal);
+        string notice = Assert.Single(NotOffered(result));
+        Assert.StartsWith(DoctorTools.GenerateImage, notice, StringComparison.Ordinal);
+        Assert.Contains("OPENAI_API_KEY", notice, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -199,6 +269,22 @@ public sealed class DoctorToolOfferTests
         }
         """;
 
+    private const string ImageModels = """
+        {
+          "schemaVersion": 2,
+          "models": [
+            {
+              "id": "gpt-image-1",
+              "provider": "openai",
+              "contextWindow": 0,
+              "supportsTools": false,
+              "apiFamily": "openai-chat",
+              "capabilities": { "outputModalities": ["image"] }
+            }
+          ]
+        }
+        """;
+
     private static string EvalFixture(string name) =>
         File.ReadAllText(
             Path.Combine(
@@ -234,7 +320,12 @@ public sealed class DoctorToolOfferTests
     {
         private readonly DoctorSeams _seams;
 
-        internal Fixture(string settings, string? providers = null, string? models = null)
+        internal Fixture(
+            string settings,
+            string? providers = null,
+            string? models = null,
+            Func<string, string?>? environment = null
+        )
         {
             Root = Path.Combine(
                 Path.GetTempPath(),
@@ -258,14 +349,7 @@ public sealed class DoctorToolOfferTests
                 StatePath = Root,
                 ModelsPath = Path.Combine(Root, "models.json"),
                 UpdateCheckCachePath = Path.Combine(Root, "update-check.json"),
-                Environment = name =>
-                    name switch
-                    {
-                        "TERM" => "xterm-256color",
-                        "LANG" => "en_US.UTF-8",
-                        "PATH" => "/usr/bin",
-                        _ => null,
-                    },
+                Environment = environment ?? DefaultEnvironment,
                 ProcessPath = "/home/u/.local/bin/lunate",
                 BaseDirectory = "/home/u/.local/bin",
                 IsWindows = false,
@@ -307,4 +391,13 @@ public sealed class DoctorToolOfferTests
             catch (UnauthorizedAccessException) { }
         }
     }
+
+    private static string? DefaultEnvironment(string name) =>
+        name switch
+        {
+            "TERM" => "xterm-256color",
+            "LANG" => "en_US.UTF-8",
+            "PATH" => "/usr/bin",
+            _ => null,
+        };
 }

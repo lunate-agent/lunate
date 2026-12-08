@@ -76,6 +76,9 @@ internal static partial class DoctorFacts
             return DoctorModelSources.None with { Error = exception.Message };
         }
 
+        Func<ResolvedModelProfile, string?> usageCredentialReason = profile =>
+            DecisionUsageModels.CredentialUnavailableReason(profile, auth, environment);
+
         try
         {
             ChatModelSelection selection = ChatModelResolver.Resolve(
@@ -96,7 +99,8 @@ internal static partial class DoctorFacts
                 CredentialFor(reference, auth, environment),
                 providers.Entries,
                 catalog,
-                null
+                null,
+                usageCredentialReason
             );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -106,6 +110,7 @@ internal static partial class DoctorFacts
             {
                 Providers = providers.Entries,
                 Catalog = catalog,
+                UsageCredentialReason = usageCredentialReason,
             };
         }
     }

@@ -94,7 +94,8 @@ internal sealed record DoctorModelSources(
     DoctorCredential Credential,
     IReadOnlyList<ProviderEntry> Providers,
     ModelCatalog? Catalog,
-    string? Error
+    string? Error,
+    Func<ResolvedModelProfile, string?>? UsageCredentialReason = null
 )
 {
     internal static DoctorModelSources None { get; } =

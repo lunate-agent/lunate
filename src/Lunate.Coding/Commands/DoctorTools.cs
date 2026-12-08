@@ -8,7 +8,9 @@ namespace Lunate.Coding;
 /// usage-backed name is registered only when its usage resolves here — <c>semantic_search</c> needs an
 /// embeddings binding, <c>generate_image</c> an image binding and <c>decide</c> a decision profile — so
 /// a configured name whose usage does not resolve is reported as not offered with the reason, never
-/// as offered. Both frontends add <c>ask_user</c>. Extension- and MCP-provided tools exist only after
+/// as offered. The embedding and image bindings also resolve their credential while they build, so
+/// their offered check includes it; the decision client defers that resolution and registers without
+/// it. Both frontends add <c>ask_user</c>. Extension- and MCP-provided tools exist only after
 /// their host or server starts, which an offline report must not start, so they are not part of this
 /// list.
 /// </summary>
@@ -48,7 +50,8 @@ internal static class DoctorTools
                         sources,
                         imageProfile,
                         ImageGenerationUsage.RequireImageOutput,
-                        ImageGenerationUsage.Usage
+                        ImageGenerationUsage.Usage,
+                        requireCredential: true
                     ),
                     offered,
                     notOffered
@@ -100,8 +103,8 @@ internal static class DoctorTools
 
     /// <summary>
     /// Why <c>semantic_search</c> would not be registered: without an <c>usages.embeddings</c> profile
-    /// the startup refuses the run, and an unresolvable or incapable profile refuses it too, so the
-    /// name never reaches a model.
+    /// the startup refuses the run, and an unresolvable or incapable profile or an unavailable
+    /// embedding credential refuses it too, so the name never reaches a model.
     /// </summary>
     private static string? SemanticSearchReason(
         AgentSettings settings,
@@ -114,7 +117,8 @@ internal static class DoctorTools
                 sources,
                 profile,
                 EmbeddingsUsage.RequireEmbeddingsCapability,
-                EmbeddingsUsage.Usage
+                EmbeddingsUsage.Usage,
+                requireCredential: true
             )
             : "no 'usages.embeddings' profile is set, so a run with semantic_search refuses to "
                 + "start; bind 'usages.embeddings' or remove 'semantic_search' from 'tools.extra'";
@@ -134,15 +138,17 @@ internal static class DoctorTools
 
     /// <summary>
     /// Resolves a usage profile the way the run does — the settings profile first, then the catalog
-    /// and provider entries — and checks the usage's declared requirement, without building a client,
-    /// so no credential is read and no request is made. Null means the run would register the tool.
+    /// and provider entries — and checks the usage's declared requirement, then, for a usage whose
+    /// client is built eagerly, whether its credential resolves. It builds no client and makes no
+    /// request; null means the run would register the tool.
     /// </summary>
     private static string? ProfileReason(
         AgentSettings settings,
         DoctorModelSources sources,
         string profileName,
         Action<ResolvedModelProfile> require,
-        string usage
+        string usage,
+        bool requireCredential = false
     )
     {
         if (sources.Catalog is not { } catalog)
@@ -154,14 +160,23 @@ internal static class DoctorTools
 
         try
         {
-            require(
-                ModelSelectionResolver.ResolveChatModel(
-                    profileName,
-                    settings,
-                    sources.Providers,
-                    catalog
-                )
+            ResolvedModelProfile profile = ModelSelectionResolver.ResolveChatModel(
+                profileName,
+                settings,
+                sources.Providers,
+                catalog
             );
+            require(profile);
+            if (
+                requireCredential
+                && sources.UsageCredentialReason?.Invoke(profile) is { } credentialReason
+            )
+            {
+                return FormattableString.Invariant(
+                    $"the {usage} profile '{profileName}' is unavailable: {credentialReason}"
+                );
+            }
+
             return null;
         }
         catch (Exception exception)

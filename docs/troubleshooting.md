@@ -22,9 +22,9 @@ The guard line is the run's own state, not a `PATH` guess: `bash guard: none; pr
 probe: success` means commands run wrapped. The `tools:` line is the built-in set a `-p` run is
 actually offered on this machine, so a configured tool the run cannot register is not in it: a
 `tools not offered:` line names that tool and the reason, for example `semantic_search` with no
-`usages.embeddings` profile that resolves — that run refuses to start rather than quietly dropping
-the tool. Extension- and MCP-provided tools appear only when a run starts and are not part of the
-report.
+`usages.embeddings` profile that resolves or with its credential variable unset — that run refuses
+to start rather than quietly dropping the tool. Extension- and MCP-provided tools appear only when
+a run starts and are not part of the report.
 
 ## Start with the message
 

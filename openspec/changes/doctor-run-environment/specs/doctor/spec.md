@@ -23,11 +23,12 @@ guard's own targets, the resolved shell and the working directory, through the g
 probe. When the setting is off it SHALL read `none`/`not run`/`disabled` and no probe SHALL run. The
 tool list SHALL be the built-in print-path set the settings select and this environment can
 register — the core registry names, `ask_user`, the enabled `tools.extra` names, `generate_image`
-when `usages.image` resolves and `decide` when `decisions.tool` is on and `decisions.profile`
-resolves. A configured name whose usage does not resolve here — `semantic_search` without a resolved
-embeddings binding, a bound `usages.image` whose profile does not resolve, an enabled `decide` whose
-decision profile does not resolve — SHALL be reported as not offered with the reason, never as
-offered, and SHALL NOT make the report unhealthy. Extension- and MCP-provided tools are composed
+when `usages.image` resolves and its credential is available, and `decide` when `decisions.tool` is
+on and `decisions.profile` resolves. A configured name whose usage does not resolve here —
+`semantic_search` without a resolved embeddings binding or without its usage credential, a bound
+`usages.image` whose profile does not resolve or whose credential is unavailable, an enabled
+`decide` whose decision profile does not resolve — SHALL be reported as not offered with the reason,
+never as offered, and SHALL NOT make the report unhealthy. Extension- and MCP-provided tools are composed
 only when a run starts and SHALL NOT be listed.
 
 #### Scenario: One command prints the facts a bug report needs
@@ -80,6 +81,16 @@ only when a run starts and SHALL NOT be listed.
   `usages.embeddings`
 - **AND** the command exits 0 and the report stays healthy
 
+#### Scenario: A configured tool whose usage credential is unset is reported not offered
+
+- **GIVEN** a settings file with `tools.extra` naming `semantic_search` and `usages.embeddings`
+  bound to a profile that resolves, and an `env:` credential variable that is not set
+- **WHEN** `lunate doctor` runs
+- **THEN** the tool list does not carry `semantic_search`
+- **AND** a `tools not offered:` line names `semantic_search` with the reason the run gives, naming
+  the unset variable
+- **AND** the command exits 0 and the report stays healthy
+
 #### Scenario: An unknown argument is a usage error
 
 - **WHEN** `lunate doctor --verbose` runs
@@ -94,7 +105,9 @@ name or `stored` as the source when present. Reading the settings, the provider 
 catalog and the update-check cache, listing `PATH` for container engines and the bash guard's one
 local mechanism probe SHALL be the only external facts it reads. A tool's usage SHALL be resolved the
 way the run resolves it — profile, provider entry and catalog model, then the usage's declared
-requirement — without building a client, so no credential value is used and no request is made.
+requirement and the availability of the credential its client needs — without building a client and
+without making a request. The credential's availability SHALL be read from the reference the run
+uses, and its value SHALL NOT be printed or otherwise reported.
 
 #### Scenario: A seeded key never appears
 
