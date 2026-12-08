@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Lunate.Agent;
+using Lunate.Ai;
 
 namespace Lunate.Coding.Tests;
 
@@ -125,10 +127,13 @@ public sealed class DoctorCommandTests
                 "installChannel",
                 "config",
                 "state",
+                "home",
                 "provider",
                 "model",
                 "credential",
                 "containerEngines",
+                "bashGuard",
+                "tools",
                 "terminal",
                 "updateCheck",
                 "healthy",
@@ -160,6 +165,161 @@ public sealed class DoctorCommandTests
     public void The_install_channel_is_read_from_the_executable_path(string path, string expected)
     {
         Assert.Equal(expected, InstallChannelDetector.Detect(path, baseDirectory: null));
+    }
+
+    [Fact]
+    public void The_report_names_the_bound_home_the_guard_and_the_offered_tools()
+    {
+        using var fixture = new Fixture(
+            settings: """{"schemaVersion":2,"model":"gpt-4.1","tools":{"extra":["grep"]}}"""
+        );
+
+        Result result = fixture.Run();
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        Assert.Contains($"home: {fixture.Root} (default)", result.Output, StringComparison.Ordinal);
+        Assert.Contains(
+            "bash guard: bwrap; probe: success",
+            result.Output,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("notice:", result.Output, StringComparison.Ordinal);
+        Assert.Contains(
+            "tools: read, write, edit, bash, bash_output, bash_kill, todo, remember, "
+                + "web_search, web_fetch, grep, ask_user",
+            result.Output,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public void The_guard_probe_runs_once_and_its_result_is_the_reported_state()
+    {
+        using var fixture = new Fixture();
+        GuardProbe fake = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap");
+        int probeCalls = 0;
+        GuardProbe probe = fake with
+        {
+            Run = (fileName, arguments) =>
+            {
+                probeCalls++;
+                return fake.Run(fileName, arguments);
+            },
+        };
+
+        Result result = Run(fixture.Seams with { BashGuardProbe = probe });
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        Assert.Contains(
+            "bash guard: bwrap; probe: success",
+            result.Output,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(1, probeCalls);
+    }
+
+    [Fact]
+    public void An_unavailable_guard_prints_the_notice_a_run_would_print()
+    {
+        using var fixture = new Fixture();
+
+        Result result = Run(fixture.Seams with { BashGuardProbe = Fake.Unix(macOs: false) });
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        Assert.Contains(
+            "bash guard: none; probe: not run",
+            result.Output,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "notice: the bash guard is unavailable: bubblewrap was not found; "
+                + "setpriv (Landlock) was not found; this command runs unconfined",
+            result.Output,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("health: healthy", result.Output, StringComparison.Ordinal);
+        Assert.DoesNotContain("problem:", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_disabled_guard_is_not_probed()
+    {
+        using var fixture = new Fixture(
+            settings: """{"schemaVersion":2,"model":"gpt-4.1","bashGuard":false}"""
+        );
+        GuardProbe fake = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap");
+        int probeCalls = 0;
+        GuardProbe probe = fake with
+        {
+            Run = (fileName, arguments) =>
+            {
+                probeCalls++;
+                return fake.Run(fileName, arguments);
+            },
+        };
+
+        Result result = Run(fixture.Seams with { BashGuardProbe = probe });
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        Assert.Contains(
+            "bash guard: none; probe: not run; disabled",
+            result.Output,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(0, probeCalls);
+    }
+
+    [Fact]
+    public void The_home_names_lunate_home_when_the_variable_supplied_the_root()
+    {
+        using var fixture = new Fixture(environment: name =>
+            name == LunateHome.Variable ? "/tmp/bound-home" : DefaultEnvironment(name)
+        );
+
+        Result text = fixture.Run();
+        Result json = fixture.Run("--json");
+
+        Assert.Contains(
+            $"home: {fixture.Root} ({LunateHome.Variable})",
+            text.Output,
+            StringComparison.Ordinal
+        );
+        using JsonDocument document = JsonDocument.Parse(json.Output);
+        JsonElement home = document.RootElement.GetProperty("home");
+        Assert.Equal(fixture.Root, home.GetProperty("path").GetString());
+        Assert.Equal(LunateHome.Variable, home.GetProperty("variable").GetString());
+    }
+
+    [Fact]
+    public void The_core_tool_table_matches_the_names_the_factory_registers()
+    {
+        using var temp = new TempDirectory();
+        ToolRegistry tools = HarnessFactory.CreateTools(new Workspace(temp.Root));
+
+        Assert.Equal(tools.Tools.Select(tool => tool.Name), DoctorTools.Core);
+        Assert.Contains(DoctorTools.AskUser, DoctorTools.Offered(new AgentSettings()));
+    }
+
+    [Fact]
+    public void Enabled_usages_and_the_decide_tool_add_their_names()
+    {
+        var settings = new AgentSettings
+        {
+            Tools = new ToolsSettings { Extra = ["grep", "bogus"] },
+            Usages = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                [ImageGenerationUsage.Usage] = "picture",
+            },
+            Decisions = new DecisionsSettings { Tool = true },
+        };
+
+        IReadOnlyList<string> tools = DoctorTools.Offered(settings);
+
+        Assert.Contains("grep", tools);
+        Assert.DoesNotContain("bogus", tools);
+        Assert.Contains(DoctorTools.GenerateImage, tools);
+        Assert.Contains(DoctorTools.Decide, tools);
+        Assert.Equal(tools.Count, tools.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]
@@ -202,20 +362,13 @@ public sealed class DoctorCommandTests
         return new Result(exit, output.ToString(), errors.ToString());
     }
 
-    private static DoctorSeams BaseSeams(string state) =>
+    private static DoctorSeams BaseSeams(string state, Func<string, string?>? environment = null) =>
         new()
         {
             StatePath = state,
             ModelsPath = Path.Combine(state, "models.json"),
             UpdateCheckCachePath = Path.Combine(state, "update-check.json"),
-            Environment = name =>
-                name switch
-                {
-                    "TERM" => "xterm-256color",
-                    "LANG" => "en_US.UTF-8",
-                    "PATH" => "/usr/bin",
-                    _ => null,
-                },
+            Environment = environment ?? DefaultEnvironment,
             ProcessPath = "/home/u/.local/bin/lunate",
             BaseDirectory = "/home/u/.local/bin",
             IsWindows = false,
@@ -225,6 +378,24 @@ public sealed class DoctorCommandTests
             ExecutableAvailable = name => name == "docker",
             Clock = () => Now,
             Version = "0.6.0-test",
+            BashGuardTarget = new GuardTarget(
+                state,
+                Path.Combine(state, "auth.json"),
+                Path.Combine(state, "bin"),
+                state
+            ),
+            BashGuardProbe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
+            Shell = new ResolvedShell(ShellKind.Bash, "/bin/bash", "bash", ["-c"]),
+            WorkingDirectory = state,
+        };
+
+    private static string? DefaultEnvironment(string name) =>
+        name switch
+        {
+            "TERM" => "xterm-256color",
+            "LANG" => "en_US.UTF-8",
+            "PATH" => "/usr/bin",
+            _ => null,
         };
 
     private sealed record Result(int ExitCode, string Output, string Errors);
@@ -233,7 +404,11 @@ public sealed class DoctorCommandTests
     {
         private readonly DoctorSeams _seams;
 
-        internal Fixture(bool updateCache = true)
+        internal Fixture(
+            bool updateCache = true,
+            string? settings = null,
+            Func<string, string?>? environment = null
+        )
         {
             Root = Path.Combine(
                 Path.GetTempPath(),
@@ -241,7 +416,7 @@ public sealed class DoctorCommandTests
                 Guid.NewGuid().ToString("N")
             );
             Directory.CreateDirectory(Root);
-            File.WriteAllText(SettingsPath, Settings);
+            File.WriteAllText(SettingsPath, settings ?? Settings);
             File.WriteAllText(
                 Path.Combine(Root, "auth.json"),
                 "{\"schemaVersion\":1,\"keys\":{\"openai\":\"" + Secret + "\"}}"
@@ -259,10 +434,12 @@ public sealed class DoctorCommandTests
                 );
             }
 
-            _seams = BaseSeams(Root);
+            _seams = BaseSeams(Root, environment);
         }
 
         internal string Root { get; }
+
+        internal DoctorSeams Seams => _seams;
 
         internal string SettingsPath => Path.Combine(Root, "settings.json");
 

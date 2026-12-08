@@ -43,6 +43,16 @@ internal sealed record DoctorSeams
     public Func<DateTimeOffset>? Clock { get; init; }
 
     public string? Version { get; init; }
+
+    // The run-environment seams: the guard's targets, probe and shell, and the directory its
+    // Landlock rules are anchored to. Production leaves them null.
+    public GuardTarget? BashGuardTarget { get; init; }
+
+    public GuardProbe? BashGuardProbe { get; init; }
+
+    public ResolvedShell? Shell { get; init; }
+
+    public string? WorkingDirectory { get; init; }
 }
 
 internal sealed record DoctorPath(string Path, bool Exists);
@@ -53,6 +63,15 @@ internal sealed record DoctorCredential(string State, string? Source)
 }
 
 internal sealed record DoctorContainerEngines(bool Docker, bool Podman, string? Selected);
+
+/// <summary>The state root the CLI bound and the variable that supplied it, null for the default.</summary>
+internal sealed record DoctorHome(string Path, string? Variable);
+
+/// <summary>The guard state a run would resolve here, with the notice it would print.</summary>
+internal sealed record DoctorGuard(BashGuardStatus Status, string? Notice)
+{
+    internal static DoctorGuard Disabled { get; } = new(BashGuardStatus.Disabled, null);
+}
 
 internal sealed record DoctorTerminal(
     bool Interactive,
@@ -77,10 +96,13 @@ internal sealed record DoctorReport(
     string InstallChannel,
     DoctorPath Config,
     DoctorPath State,
+    DoctorHome Home,
     string? Provider,
     string? Model,
     DoctorCredential Credential,
     DoctorContainerEngines ContainerEngines,
+    DoctorGuard BashGuard,
+    IReadOnlyList<string> Tools,
     DoctorTerminal Terminal,
     DoctorUpdateCheck UpdateCheck,
     IReadOnlyList<string> Problems
@@ -91,7 +113,7 @@ internal sealed record DoctorReport(
     /// <summary>
     /// Collects every fact without a provider request, container start or update-check request.
     /// Only the required paths and a readable settings file decide <see cref="Problems"/>; an
-    /// optional fact such as an engine, cache or model stays a report value.
+    /// optional fact such as an engine, cache, model, guard or tool list stays a report value.
     /// </summary>
     internal static DoctorReport Collect(DoctorSeams seams)
     {
@@ -148,6 +170,7 @@ internal sealed record DoctorReport(
             ),
             Config: config,
             State: state,
+            Home: new DoctorHome(statePath, DoctorFacts.HomeVariable(seams, environment)),
             Provider: provider,
             Model: model,
             Credential: credential,
@@ -157,6 +180,8 @@ internal sealed record DoctorReport(
                 environment,
                 seams.ExecutableAvailable
             ),
+            BashGuard: DoctorFacts.GuardFact(settings, seams),
+            Tools: DoctorTools.Offered(settings),
             Terminal: new DoctorTerminal(
                 interactive,
                 DoctorFacts.ColorName(capabilities.Color),

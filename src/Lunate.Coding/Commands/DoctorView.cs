@@ -22,6 +22,11 @@ internal static class DoctorView
         WritePath("config", report.Config, output);
         WritePath("state", report.State, output);
         output.WriteLine(
+            FormattableString.Invariant(
+                $"home: {report.Home.Path} ({report.Home.Variable ?? "default"})"
+            )
+        );
+        output.WriteLine(
             FormattableString.Invariant($"provider: {report.Provider ?? "not resolved"}")
         );
         output.WriteLine(FormattableString.Invariant($"model: {report.Model ?? "not configured"}"));
@@ -33,6 +38,14 @@ internal static class DoctorView
                 $"container engines: {ContainerText(report.ContainerEngines)}"
             )
         );
+        // The same spelling /context uses, so the notice below can be read beside it.
+        output.WriteLine(report.BashGuard.Status.ContextText);
+        if (report.BashGuard.Notice is { Length: > 0 } notice)
+        {
+            output.WriteLine(FormattableString.Invariant($"notice: {notice}"));
+        }
+
+        output.WriteLine(FormattableString.Invariant($"tools: {string.Join(", ", report.Tools)}"));
         output.WriteLine(FormattableString.Invariant($"terminal: {TerminalText(report.Terminal)}"));
         output.WriteLine(
             FormattableString.Invariant($"update check: {UpdateCheckText(report.UpdateCheck)}")
@@ -57,6 +70,12 @@ internal static class DoctorView
             problems.Add(problem);
         }
 
+        var tools = new JsonArray();
+        foreach (string name in report.Tools)
+        {
+            tools.Add(name);
+        }
+
         var root = new JsonObject
         {
             ["version"] = report.Version,
@@ -65,6 +84,11 @@ internal static class DoctorView
             ["installChannel"] = report.InstallChannel,
             ["config"] = PathJson(report.Config),
             ["state"] = PathJson(report.State),
+            ["home"] = new JsonObject
+            {
+                ["path"] = report.Home.Path,
+                ["variable"] = Text(report.Home.Variable),
+            },
             ["provider"] = Text(report.Provider),
             ["model"] = Text(report.Model),
             ["credential"] = new JsonObject
@@ -78,6 +102,14 @@ internal static class DoctorView
                 ["podman"] = report.ContainerEngines.Podman,
                 ["selected"] = Text(report.ContainerEngines.Selected),
             },
+            ["bashGuard"] = new JsonObject
+            {
+                ["enabled"] = report.BashGuard.Status.Enabled,
+                ["mechanism"] = report.BashGuard.Status.Mechanism,
+                ["probe"] = report.BashGuard.Status.ProbeState,
+                ["notice"] = Text(report.BashGuard.Notice),
+            },
+            ["tools"] = tools,
             ["terminal"] = new JsonObject
             {
                 ["interactive"] = report.Terminal.Interactive,

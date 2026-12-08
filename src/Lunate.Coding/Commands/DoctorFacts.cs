@@ -6,7 +6,7 @@ namespace Lunate.Coding;
 /// The individual probes behind <see cref="DoctorReport.Collect"/>. Each one is read-only: no
 /// provider request, no container start, no update-check reservation, and no provider-store write.
 /// </summary>
-internal static class DoctorFacts
+internal static partial class DoctorFacts
 {
     internal static string StatePath(
         DoctorSeams seams,
