@@ -259,6 +259,18 @@ python3 scripts/eval/swebench_run.py --arm all \
   --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
 ```
 
+The #1094 sample's committed results are in
+[`runs/framed-arms-1094/`](runs/framed-arms-1094/) and its collector rerun in
+[`runs/framed-arms-1094-affected/`](runs/framed-arms-1094-affected/). The first run's
+[`views.md`](runs/framed-arms-1094/views.md) carries the all-50 view, the 27 instances the baseline
+attempted, the clean 16 no Lunate arm lost to the collector defect and the 15 collector-affected
+instances before and after the #1105 fix. The baseline, off and on runs' per-instance rows were kept
+on the run host and are not in the repository; the views name their aggregates from the card's
+Decision and declare the missing rows rather than reconstructing them. `semantic_search` stays an
+opt-in tool, off by default: it was called 0 times in 50 by both SWE-bench arms, and on the
+doc-search prose eval its hint beat a plain grep hint by 2 of 25 questions (17 vs 15), a hint effect
+rather than a reason to switch the default.
+
 Every `env:` credential the prepared home names is forwarded, not only the chat model's, so the
 embedding provider resolves inside the container — a home that names a variable that is not set stops
 the run instead of silently dropping the tool. Every instance row records resolved, spend, steps,
