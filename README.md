@@ -43,8 +43,8 @@ agent and at home in polyglot repositories.
 
 ## Get started
 
-**1. Install.** The default is a self-contained install — the binary carries its own .NET runtime, so
-nothing else is needed.
+**1. Install.** The default is a self-contained install — the script below, Homebrew, Scoop or
+winget — which carries its own .NET runtime, so nothing else is needed.
 
 <!-- docs-sync: version -->
 The current stable release is [**0.9.0**](https://github.com/lunate-agent/lunate/releases/tag/v0.9.0).

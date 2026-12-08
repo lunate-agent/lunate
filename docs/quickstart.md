@@ -6,8 +6,9 @@ binary, run `lunate` in a repository, confirm the setup wizard, and type a task.
 ## Install
 
 The current stable release is on [GitHub Releases](../README.md#get-started). The default is a
-self-contained install: the binary carries its own .NET runtime, so nothing else is needed. Install
-it with the script for your platform:
+self-contained install — the script for your platform below, Homebrew, Scoop or winget — which
+carries its own .NET runtime, so nothing else is needed. Install it with the script for your
+platform:
 
 <!-- run: no installs a release from the network -->
 ```bash
