@@ -14,6 +14,8 @@ notice it would print, the names of the tools a print run is offered, terminal c
 last update-check result. Add `--json` for one pasteable object. It exits 0 when the state root and
 `settings.json` exist and the settings read, and 1 when a required path is missing or the settings
 cannot be read; a disabled or unavailable guard and an empty tool list are reported, never health.
+On a `dotnet tool` install it needs the .NET 11 runtime to start at all; without it the command does
+not run, so check the runtime first ([install as a .NET tool](quickstart.md#install-as-a-net-tool)).
 
 The guard line is the run's own state, not a `PATH` guess: `bash guard: none; probe: not run` with a
 `notice:` line is the unconfined case a container prints on every start, and `bash guard: bwrap;
@@ -25,6 +27,7 @@ part of the report.
 
 | What you see | Cause | Next step |
 | --- | --- | --- |
+| `You must install or update .NET to run this application` | A `dotnet tool` install on a machine without the .NET 11 runtime | Check `dotnet --list-runtimes` for a `Microsoft.NETCore.App 11.x` line, then install that runtime or switch to a self-contained install ([install as a .NET tool](quickstart.md#install-as-a-net-tool)); `lunate doctor` is the same binary and cannot run either |
 | `set 'model' in ~/.lunate/settings.json` | No default model is configured | Set `model` in `settings.json`, or pass `--model` |
 | `run /auth to configure a provider` | The model is known but no preset credential resolves | Run `/auth` in the session, or `lunate auth login <provider>` before starting it |
 | `set <VARIABLE> to a valid key` | The variable is present but empty or unusable | Set a non-empty value, or store the key with `lunate auth login` |
