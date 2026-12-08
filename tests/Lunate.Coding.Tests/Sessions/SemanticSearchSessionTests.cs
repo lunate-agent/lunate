@@ -150,6 +150,15 @@ public sealed class SemanticSearchSessionTests
         host.Scrollback.Profile.Width = 400;
         await host.WaitUntilAsync(() => host.Session.IsComposed);
 
+        // Wait for the warm-up's own cache write before the search, the same signal the
+        // composed-session test waits on. The warm-up's embeddings are not charged to a run
+        // (ADR-0047), and a search that arrives before its first chunk is ready embeds no query:
+        // it returns the progress line alone. The run would then record no embeddings usage and
+        // `/cost` would say "no recorded usage", which is not what this test is about. Windows
+        // runners lost that race in run 48004469306 (#1116); the wait is the ordering the
+        // assertion depends on, not padding for a slow runner.
+        await host.WaitUntilAsync(() => File.Exists(WarmCacheFile(host)));
+
         host.Console.SendText("please search");
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(2);
