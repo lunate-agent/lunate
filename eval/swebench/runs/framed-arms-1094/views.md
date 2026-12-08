@@ -167,3 +167,6 @@ numbers; on the doc-search prose eval its hint beat a plain grep hint by 2 of 25
 - `eval/swebench/runs/framed-arms-1094-affected/summary.json` — the 15-instance rerun's 45 rows.
 - issue #1066, Decisions of 2026-12-08 — the aggregate views and the keep/remove reading.
 - issue #1066, Acceptance — the card's baseline counts, including the 18-resolved record.
+
+Each missing run's own evidence README is under `eval/swebench/runs/fifty-instance-off-baseline/`,
+`eval/swebench/runs/fifty-instance-on-2/` and `eval/swebench/runs/fifty-instance-baseline-3/`.

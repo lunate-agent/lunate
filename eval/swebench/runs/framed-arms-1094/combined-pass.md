@@ -33,6 +33,10 @@ worktree.
   [`summary.md`](../framed-arms-1094-affected/summary.md) — the 15-instance collector rerun.
 - [`docs/dev/eval/doc-search.md`](../../../../docs/dev/eval/doc-search.md) — the doc-search half
   of the keep/remove reading.
+- [`../fifty-instance-off-baseline/README.md`](../fifty-instance-off-baseline/README.md),
+  [`../fifty-instance-on-2/README.md`](../fifty-instance-on-2/README.md) and
+  [`../fifty-instance-baseline-3/README.md`](../fifty-instance-baseline-3/README.md) — the three
+  missing runs' evidence READMEs, which name the aggregates that survive and the rows that do not.
 
 ## Closes
 
