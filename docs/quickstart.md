@@ -5,8 +5,9 @@ binary, run `lunate` in a repository, confirm the setup wizard, and type a task.
 
 ## Install
 
-The current stable release is on [GitHub Releases](../README.md#get-started). Install it with the
-script for your platform:
+The current stable release is on [GitHub Releases](../README.md#get-started). The default is a
+self-contained install: the binary carries its own .NET runtime, so nothing else is needed. Install
+it with the script for your platform:
 
 <!-- run: no installs a release from the network -->
 ```bash
@@ -20,10 +21,36 @@ irm https://raw.githubusercontent.com/lunate-agent/lunate/main/install.ps1 -OutF
 ./install.ps1
 ```
 
-Homebrew (`brew tap lunate-agent/tap`, `brew install lunate`), Scoop and the .NET tool package
-(`dotnet tool install --global lunate`) install the same binary; the tool package is
-framework-dependent and requires the .NET 11 runtime. The
-[distribution runbook](dev/distribution.md) owns the release assets and channel operations.
+Homebrew (`brew tap lunate-agent/tap`, `brew install lunate`), Scoop and winget install the same
+self-contained binary through their package manager, and winget serves it once its manifest is
+accepted. The [distribution runbook](dev/distribution.md) owns the release assets and channel
+operations.
+
+## Install as a .NET tool
+
+`dotnet tool install --global lunate` installs the same command as a **framework-dependent** .NET
+tool: the package carries no runtime, so the machine needs the **.NET 11 runtime** (or SDK) to start
+it. Prefer a self-contained route above unless .NET 11 is already installed.
+
+```bash
+dotnet --list-runtimes                     # needs a Microsoft.NETCore.App 11.x line
+dotnet tool install --global lunate
+lunate --version
+```
+
+Without that runtime the install still succeeds and the command fails to start:
+
+```text
+You must install or update .NET to run this application.
+App: /Users/<you>/.dotnet/tools/lunate
+Framework: 'Microsoft.NETCore.App', version '11.0.0' (arm64)
+```
+
+`lunate doctor` is the same framework-dependent binary, so it cannot run either and cannot report
+the cause. Check `dotnet --list-runtimes` from the shell, then either install the
+[.NET 11 runtime](https://dotnet.microsoft.com/download/dotnet/11.0) and re-run `lunate`, or switch
+to a self-contained install: `dotnet tool uninstall --global lunate`, then the install script,
+Homebrew, Scoop or winget above.
 
 ## Start in a repository
 
