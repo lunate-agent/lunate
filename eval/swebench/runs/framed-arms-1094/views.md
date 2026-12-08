@@ -18,14 +18,14 @@ Nine arm-instances (the three matplotlib images) never started because the image
 unpack on the host (`lchown … invalid argument`); they have no prediction and count as
 unresolved.
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `framed` | lunate | 50 | 12 | 1880 | $0.679867 | 0 | 6651.0 + 3 unknown | 16394591 / 460137 | 0 | 15 | framed-arms-1094 |
-| `framed-minimal` | lunate | 50 | 10 | 1827 | $0.692404 | 0 | 6901.0 + 3 unknown | 13392713 / 532925 | 0 | 15 | framed-arms-1094 |
-| `off-fresh` | lunate | 50 | 8 | 2132 | $0.786775 | 0 | 7914.0 + 3 unknown | 18027792 / 546281 | 0 | 15 | framed-arms-1094 |
-| `off` | lunate | 50 | 9 | unknown | $0.796574 | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
-| `on` | lunate | 50 | 7 | unknown | $0.718890 | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
-| `baseline` | mini-swe-agent | 27 | 24 (issue #1066 Decisions, 2026-12-08) / 18 (issue #1066 Acceptance) | 471 | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
+| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `framed` | lunate | 50 | 12 | 1880 | $0.679867 | $0.056656 | 0 | 6651.0 + 3 unknown | 16394591 / 460137 | 0 | 15 | framed-arms-1094 |
+| `framed-minimal` | lunate | 50 | 10 | 1827 | $0.692404 | $0.069240 | 0 | 6901.0 + 3 unknown | 13392713 / 532925 | 0 | 15 | framed-arms-1094 |
+| `off-fresh` | lunate | 50 | 8 | 2132 | $0.786775 | $0.098347 | 0 | 7914.0 + 3 unknown | 18027792 / 546281 | 0 | 15 | framed-arms-1094 |
+| `off` | lunate | 50 | 9 | unknown | $0.796574 | $0.088508 | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
+| `on` | lunate | 50 | 7 | unknown | $0.718890 | $0.102699 | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
+| `baseline` | mini-swe-agent | 27 | 24 (issue #1066 Decisions, 2026-12-08) / 18 (issue #1066 Acceptance) | 471 | unknown | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
 
 The off and on arms' full-50 steps are not in the records; only their resolved counts and
 spend are. The baseline's card Acceptance records 18 resolved while the binding Decision's
@@ -68,14 +68,14 @@ three arms.
 | `django__django-17087` | unresolved, 23 steps, $0.005313 | resolved, 19 steps, $0.005246 | resolved, 50 steps, $0.015923 |
 | `matplotlib__matplotlib-22719` | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 |
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 27 | 24 (issue #1066 Decisions, 2026-12-08) / 18 (issue #1066 Acceptance) | 471 | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
-| `framed` | lunate | 27 | 7 | 956 | $0.331402 | 0 | 2990.0 + 1 unknown | 7748474 / 228784 | 0 | 11 | framed-arms-1094 |
-| `framed-minimal` | lunate | 27 | 6 | 914 | $0.336124 | 0 | 3005.0 + 1 unknown | 6368715 / 260091 | 0 | 11 | framed-arms-1094 |
-| `off-fresh` | lunate | 27 | 5 | 1190 | $0.420028 | 0 | 4519.0 + 1 unknown | 9817113 / 283666 | 0 | 11 | framed-arms-1094 |
-| `off` | lunate | 27 | 6 | 1208 | $0.421200 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
-| `on` | lunate | 27 | 3 | 888 | $0.316200 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
+| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | 27 | 24 (issue #1066 Decisions, 2026-12-08) / 18 (issue #1066 Acceptance) | 471 | unknown | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
+| `framed` | lunate | 27 | 7 | 956 | $0.331402 | $0.047343 | 0 | 2990.0 + 1 unknown | 7748474 / 228784 | 0 | 11 | framed-arms-1094 |
+| `framed-minimal` | lunate | 27 | 6 | 914 | $0.336124 | $0.056021 | 0 | 3005.0 + 1 unknown | 6368715 / 260091 | 0 | 11 | framed-arms-1094 |
+| `off-fresh` | lunate | 27 | 5 | 1190 | $0.420028 | $0.084006 | 0 | 4519.0 + 1 unknown | 9817113 / 283666 | 0 | 11 | framed-arms-1094 |
+| `off` | lunate | 27 | 6 | 1208 | $0.421200 | $0.070200 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
+| `on` | lunate | 27 | 3 | 888 | $0.316200 | $0.105400 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
 
 ## The clean 16
 
@@ -100,14 +100,14 @@ The 16 of those 27 that no Lunate arm lost to the collector defect. Excluded: `d
 | `django__django-17087` | unresolved, 23 steps, $0.005313 | resolved, 19 steps, $0.005246 | resolved, 50 steps, $0.015923 |
 | `matplotlib__matplotlib-22719` | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 |
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 16 | 14 (issue #1066 Decisions, 2026-12-08) | 263 | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
-| `framed` | lunate | 16 | 7 | 583 | $0.205091 | 0 | 1749.0 + 1 unknown | 4957291 / 134867 | 0 | 0 | framed-arms-1094 |
-| `framed-minimal` | lunate | 16 | 6 | 590 | $0.233144 | 0 | 1990.0 + 1 unknown | 4560830 / 172231 | 0 | 0 | framed-arms-1094 |
-| `off-fresh` | lunate | 16 | 5 | 682 | $0.240574 | 0 | 2487.0 + 1 unknown | 5715596 / 157654 | 0 | 0 | framed-arms-1094 |
-| `off` | lunate | 16 | 6 | 712 | $0.244300 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
-| `on` | lunate | 16 | 3 | 516 | $0.183500 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
+| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | 16 | 14 (issue #1066 Decisions, 2026-12-08) | 263 | unknown | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
+| `framed` | lunate | 16 | 7 | 583 | $0.205091 | $0.029299 | 0 | 1749.0 + 1 unknown | 4957291 / 134867 | 0 | 0 | framed-arms-1094 |
+| `framed-minimal` | lunate | 16 | 6 | 590 | $0.233144 | $0.038857 | 0 | 1990.0 + 1 unknown | 4560830 / 172231 | 0 | 0 | framed-arms-1094 |
+| `off-fresh` | lunate | 16 | 5 | 682 | $0.240574 | $0.048115 | 0 | 2487.0 + 1 unknown | 5715596 / 157654 | 0 | 0 | framed-arms-1094 |
+| `off` | lunate | 16 | 6 | 712 | $0.244300 | $0.040717 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
+| `on` | lunate | 16 | 3 | 516 | $0.183500 | $0.061167 | 0 | unknown | unknown | 0 | 0 | issue #1066 Decisions, 2026-12-08 |
 
 ## The 15 collector-affected instances
 
@@ -135,14 +135,14 @@ agent's own exits.
 | `scikit-learn__scikit-learn-14894` | resolved, 21 steps, $0.008621 | resolved, 27 steps, $0.014058 | resolved, 50 steps, $0.018766 | unresolved, 13 steps, $0.005644 | unresolved, 43 steps, $0.015086 | unresolved, 23 steps, $0.008756 |
 | `scikit-learn__scikit-learn-9288` | resolved, 16 steps, $0.009120 | resolved, 50 steps, $0.016560 | resolved, 50 steps, $0.020928 | unresolved, 50 steps, $0.021033 | unresolved, 8 steps, $0.003671 | unresolved, 23 steps, $0.010501 |
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `framed` | lunate | 15 | 10 | 431 | $0.179596 | 0 | 2466.0 | 3168858 / 116029 | 0 | 0 | framed-arms-1094-affected |
-| `framed-minimal` | lunate | 15 | 10 | 514 | $0.223547 | 0 | 2789.0 | 3325757 / 179409 | 0 | 0 | framed-arms-1094-affected |
-| `off-fresh` | lunate | 15 | 8 | 685 | $0.272342 | 0 | 3133.0 | 5533570 / 171435 | 0 | 0 | framed-arms-1094-affected |
-| `framed-before-fix` | lunate | 15 | 0 | 459 | $0.160350 | 0 | 1688.0 | 3485706 / 123751 | 0 | 15 | framed-arms-1094 |
-| `framed-minimal-before-fix` | lunate | 15 | 0 | 423 | $0.137296 | 0 | 1462.0 | 2408953 / 118971 | 0 | 15 | framed-arms-1094 |
-| `off-fresh-before-fix` | lunate | 15 | 0 | 619 | $0.218192 | 0 | 2443.0 | 4915013 / 156484 | 0 | 15 | framed-arms-1094 |
+| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `framed` | lunate | 15 | 10 | 431 | $0.179596 | $0.017960 | 0 | 2466.0 | 3168858 / 116029 | 0 | 0 | framed-arms-1094-affected |
+| `framed-minimal` | lunate | 15 | 10 | 514 | $0.223547 | $0.022355 | 0 | 2789.0 | 3325757 / 179409 | 0 | 0 | framed-arms-1094-affected |
+| `off-fresh` | lunate | 15 | 8 | 685 | $0.272342 | $0.034043 | 0 | 3133.0 | 5533570 / 171435 | 0 | 0 | framed-arms-1094-affected |
+| `framed-before-fix` | lunate | 15 | 0 | 459 | $0.160350 | unknown | 0 | 1688.0 | 3485706 / 123751 | 0 | 15 | framed-arms-1094 |
+| `framed-minimal-before-fix` | lunate | 15 | 0 | 423 | $0.137296 | unknown | 0 | 1462.0 | 2408953 / 118971 | 0 | 15 | framed-arms-1094 |
+| `off-fresh-before-fix` | lunate | 15 | 0 | 619 | $0.218192 | unknown | 0 | 2443.0 | 4915013 / 156484 | 0 | 15 | framed-arms-1094 |
 
 ## The keep/remove reading
 
@@ -167,6 +167,3 @@ numbers; on the doc-search prose eval its hint beat a plain grep hint by 2 of 25
 - `eval/swebench/runs/framed-arms-1094-affected/summary.json` — the 15-instance rerun's 45 rows.
 - issue #1066, Decisions of 2026-12-08 — the aggregate views and the keep/remove reading.
 - issue #1066, Acceptance — the card's baseline counts, including the 18-resolved record.
-
-Each missing run's own evidence README is under `eval/swebench/runs/fifty-instance-off-baseline/`,
-`eval/swebench/runs/fifty-instance-on-2/` and `eval/swebench/runs/fifty-instance-baseline-3/`.

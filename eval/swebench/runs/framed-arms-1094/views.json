@@ -82,6 +82,10 @@
           "unknownSeconds": 3,
           "limitHits": 0,
           "collectorLost": 15,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": null,
+          "costPerResolvedUsd": 0.056656,
           "notRetained": null,
           "instances": [
             {
@@ -1202,6 +1206,15 @@
           "unknownSeconds": 3,
           "limitHits": 0,
           "collectorLost": 15,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": [
+            "read",
+            "write",
+            "edit",
+            "bash"
+          ],
+          "costPerResolvedUsd": 0.06924,
           "notRetained": null,
           "instances": [
             {
@@ -2572,6 +2585,10 @@
           "unknownSeconds": 3,
           "limitHits": 0,
           "collectorLost": 15,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.098347,
           "notRetained": null,
           "instances": [
             {
@@ -3692,6 +3709,10 @@
           "unknownSeconds": null,
           "limitHits": null,
           "collectorLost": null,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.088508,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
           "instances": null
         },
@@ -3711,6 +3732,10 @@
           "unknownSeconds": null,
           "limitHits": null,
           "collectorLost": null,
+          "semanticSearch": "on",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.102699,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
           "instances": null
         },
@@ -3730,6 +3755,10 @@
           "unknownSeconds": null,
           "limitHits": null,
           "collectorLost": null,
+          "semanticSearch": null,
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": null,
           "notRetained": "The baseline is mini-swe-agent; it records no Lunate search calls. Its per-instance reports are not retained in the repository. The card's Acceptance says 18 resolved; the binding Decision's 27-instance view says 24/27. Both records are kept here because the per-instance reports that would settle them are not retained.",
           "instances": null,
           "resolvedSources": {
@@ -3788,6 +3817,10 @@
           "unknownSeconds": null,
           "limitHits": null,
           "collectorLost": null,
+          "semanticSearch": null,
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": null,
           "notRetained": "The baseline is mini-swe-agent; it records no Lunate search calls. Its per-instance reports are not retained in the repository. The card's Acceptance says 18 resolved; the binding Decision's 27-instance view says 24/27. Both records are kept here because the per-instance reports that would settle them are not retained.",
           "instances": null,
           "resolvedSources": {
@@ -3811,6 +3844,10 @@
           "unknownSeconds": 1,
           "limitHits": 0,
           "collectorLost": 11,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": null,
+          "costPerResolvedUsd": 0.047343,
           "notRetained": null,
           "instances": [
             {
@@ -4425,6 +4462,15 @@
           "unknownSeconds": 1,
           "limitHits": 0,
           "collectorLost": 11,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": [
+            "read",
+            "write",
+            "edit",
+            "bash"
+          ],
+          "costPerResolvedUsd": 0.056021,
           "notRetained": null,
           "instances": [
             {
@@ -5174,6 +5220,10 @@
           "unknownSeconds": 1,
           "limitHits": 0,
           "collectorLost": 11,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.084006,
           "notRetained": null,
           "instances": [
             {
@@ -5788,6 +5838,10 @@
           "unknownSeconds": null,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.0702,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
           "instances": null
         },
@@ -5807,6 +5861,10 @@
           "unknownSeconds": null,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "on",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.1054,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
           "instances": null
         }
@@ -5863,6 +5921,10 @@
           "unknownSeconds": null,
           "limitHits": null,
           "collectorLost": null,
+          "semanticSearch": null,
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": null,
           "notRetained": "The baseline is mini-swe-agent; it records no Lunate search calls. Its per-instance reports are not retained in the repository. The card's Acceptance says 18 resolved; the binding Decision's 27-instance view says 24/27. Both records are kept here because the per-instance reports that would settle them are not retained.",
           "instances": null,
           "resolvedSources": {
@@ -5885,6 +5947,10 @@
           "unknownSeconds": 1,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": null,
+          "costPerResolvedUsd": 0.029299,
           "notRetained": null,
           "instances": [
             {
@@ -6257,6 +6323,15 @@
           "unknownSeconds": 1,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": [
+            "read",
+            "write",
+            "edit",
+            "bash"
+          ],
+          "costPerResolvedUsd": 0.038857,
           "notRetained": null,
           "instances": [
             {
@@ -6709,6 +6784,10 @@
           "unknownSeconds": 1,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.048115,
           "notRetained": null,
           "instances": [
             {
@@ -7081,6 +7160,10 @@
           "unknownSeconds": null,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.040717,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
           "instances": null
         },
@@ -7100,6 +7183,10 @@
           "unknownSeconds": null,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "on",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.061167,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
           "instances": null
         }
@@ -7142,6 +7229,10 @@
           "unknownSeconds": 0,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": null,
+          "costPerResolvedUsd": 0.01796,
           "notRetained": null,
           "instances": [
             {
@@ -7492,6 +7583,15 @@
           "unknownSeconds": 0,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": [
+            "read",
+            "write",
+            "edit",
+            "bash"
+          ],
+          "costPerResolvedUsd": 0.022355,
           "notRetained": null,
           "instances": [
             {
@@ -7917,6 +8017,10 @@
           "unknownSeconds": 0,
           "limitHits": 0,
           "collectorLost": 0,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": 0.034043,
           "notRetained": null,
           "instances": [
             {
@@ -8267,6 +8371,10 @@
           "unknownSeconds": 0,
           "limitHits": 0,
           "collectorLost": 15,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": null,
+          "costPerResolvedUsd": null,
           "notRetained": null,
           "instances": [
             {
@@ -8617,6 +8725,15 @@
           "unknownSeconds": 0,
           "limitHits": 0,
           "collectorLost": 15,
+          "semanticSearch": "off",
+          "framing": "framings/swebench-task-template.md",
+          "tools": [
+            "read",
+            "write",
+            "edit",
+            "bash"
+          ],
+          "costPerResolvedUsd": null,
           "notRetained": null,
           "instances": [
             {
@@ -9042,6 +9159,10 @@
           "unknownSeconds": 0,
           "limitHits": 0,
           "collectorLost": 15,
+          "semanticSearch": "off",
+          "framing": null,
+          "tools": null,
+          "costPerResolvedUsd": null,
           "notRetained": null,
           "instances": [
             {
