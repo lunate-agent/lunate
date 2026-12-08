@@ -291,6 +291,44 @@ public sealed class DoctorCommandTests
     }
 
     [Fact]
+    public void The_json_run_environment_fields_carry_the_guard_the_tools_and_the_home()
+    {
+        using var fixture = new Fixture(
+            settings: """
+            {
+              "schemaVersion": 2,
+              "model": "gpt-4.1",
+              "tools": { "extra": ["grep", "semantic_search"] }
+            }
+            """
+        );
+
+        Result result = fixture.Run("--json");
+
+        Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
+        using JsonDocument document = JsonDocument.Parse(result.Output);
+        JsonElement root = document.RootElement;
+        Assert.Equal(
+            JsonValueKind.Null,
+            root.GetProperty("home").GetProperty("variable").ValueKind
+        );
+        JsonElement guard = root.GetProperty("bashGuard");
+        Assert.True(guard.GetProperty("enabled").GetBoolean());
+        Assert.Equal("bwrap", guard.GetProperty("mechanism").GetString());
+        Assert.Equal("success", guard.GetProperty("probe").GetString());
+        Assert.Equal(JsonValueKind.Null, guard.GetProperty("notice").ValueKind);
+        string[] tools =
+        [
+            .. root.GetProperty("tools")
+                .EnumerateArray()
+                .Select(name => name.GetString() ?? string.Empty),
+        ];
+        Assert.Contains("read", tools);
+        Assert.Contains("grep", tools);
+        Assert.Contains("semantic_search", tools);
+    }
+
+    [Fact]
     public void The_core_tool_table_matches_the_names_the_factory_registers()
     {
         using var temp = new TempDirectory();
