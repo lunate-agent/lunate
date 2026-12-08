@@ -1,10 +1,11 @@
 # Run evidence — fifty-instance-baseline-3
 
-This is the `baseline` arm of #860's 50-instance sample (`fifty-instance-baseline-3`), the mini-swe-agent run after the baseline counted
-each per-instance report instead of only the latest (PR #1068). It attempted 27 of the 50 instances;
-the card states it as 27 and never pads it to 50. Its per-instance predictions, official reports and
-working tree stayed on the run host (the Strix Halo box) and were not committed, so this directory
-names the missing evidence instead of reconstructing it.
+This is the `baseline` arm of #860's 50-instance sample (`fifty-instance-baseline-3`), the
+mini-swe-agent run after the baseline counted each per-instance report instead of only the latest
+(PR #1068). It attempted 27 of the 50 instances; the card states it as 27 and never pads it to 50.
+Its per-instance predictions, official reports and working tree stayed on the run host (the Strix
+Halo box) and were not committed, so this directory names the missing evidence instead of
+reconstructing it.
 
 The records that survive are the aggregates in #1066's dated Decision of 2026-12-08:
 

@@ -1,8 +1,9 @@
 # Run evidence — fifty-instance-off-baseline
 
-This is the `semantic-search-off` arm of #860's first 50-instance sample (`fifty-instance-off-baseline`). Its per-instance predictions, official
-reports and working tree stayed on the run host (the Strix Halo box) and were not committed, so
-this directory names the missing evidence instead of reconstructing it.
+This is the `semantic-search-off` arm of #860's first 50-instance sample
+(`fifty-instance-off-baseline`). Its per-instance predictions, official reports and working tree
+stayed on the run host (the Strix Halo box) and were not committed, so this directory names the
+missing evidence instead of reconstructing it.
 
 The records that survive are the aggregates in #1066's dated Decision of 2026-12-08:
 
