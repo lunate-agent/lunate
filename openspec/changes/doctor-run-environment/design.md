@@ -19,9 +19,11 @@ DoctorCommand.Run(args, output, errors, seams)
     |      +--> DoctorFacts.GuardFact  -> BashGuard(GuardTarget, GuardProbe)
     |      |                              .Wrap(ShellResolver.Resolve(), cwd)
     |      |                              -> BashGuardStatus + GuardCommand.Notice
-    |      +--> DoctorFacts.ToolNames  -> OptionalTools.CoreNames + ask_user
-    |                                     + settings.Tools.Extra
-    |                                     + usages.image / decisions.tool
+    |      +--> DoctorFacts.ResolveModel -> provider, model, credential
+    |      |                              + provider entries and catalog (for the tool fact)
+    |      +--> DoctorTools.Plan         -> OptionalTools.CoreNames + ask_user
+    |                                     + offered usage-backed names
+    |                                     + configured names the run cannot register
     |
     +--> DoctorView.WriteText / WriteJson                  (same record, new fields)
     +--> 0 healthy / 1 required path or settings problem / 2 usage
@@ -33,7 +35,8 @@ DoctorCommand.Run(args, output, errors, seams)
 
 - Report the guard state and the notice a run would print, so the "bubblewrap was not found … runs
   unconfined" line is in the bug report before anyone reads a log.
-- Report the built-in tool names a `-p` run is offered on this machine, from settings alone.
+- Report the built-in tool names a `-p` run is actually offered on this machine: names the settings
+  enable *and* this environment can register.
 - Report the home the CLI bound and whether `LUNATE_HOME` supplied it.
 - Keep doctor offline, secret-free and exit-code-stable.
 
@@ -61,14 +64,26 @@ DoctorCommand.Run(args, output, errors, seams)
 - **The guard probe is the one new external fact, and the offline requirement names it.** It runs a
   local mechanism (`bwrap`, `sandbox-exec`, `setpriv`) with `/bin/true`, no network and no engine.
   A settings file with `bashGuard: false` runs no probe at all, matching the session.
-- **The tool list is built from the settings table, not by constructing tools.** Composing the real
-  registry would resolve the image and embeddings usages (credentials, clients) and register a web
+- **The tool list is built from the settings table and the usages' requirements, not by
+  constructing tools.** Composing the real registry would build clients and register a web
   credential's strip list — a side effect doctor must not have. The list is therefore
   `OptionalTools.CoreNames` (which already mirrors `HarnessFactory.CreateTools`' registration
-  order), `ask_user`, the valid `tools.extra` names, `generate_image` when `usages.image` is bound
-  and `decide` when `decisions.tool` is on; a test pins the core list to the factory so the table
-  cannot drift. Alternative: start MCP servers to list their tools, rejected because doctor must
-  not start anything.
+  order), `ask_user`, the valid `tools.extra` names, `generate_image` when `usages.image` resolves
+  and `decide` when `decisions.tool` is on and `decisions.profile` resolves; a test pins the core
+  list to the factory so the table cannot drift. Alternative: start MCP servers to list their
+  tools, rejected because doctor must not start anything.
+- **A configured name is reported as offered only when the run would register it.** The factory
+  registers `semantic_search` only when its embeddings binding resolves and the harness adds
+  `decide` only when the decision profile resolved, so a settings-only list claims a tool a `-p`
+  run never gets — the false positive #1115's review found. Doctor resolves each usage profile the
+  way the run does (settings profile, provider entry, catalog model) and checks the usage's declared
+  requirement (`EmbeddingsUsage.RequireEmbeddingsCapability`, `ImageGenerationUsage.RequireImageOutput`,
+  `DecisionUsageModels.RequireDecisionCapability`) without building a client, then reports a name it
+  cannot register on a `tools not offered:` line with the reason. Alternative: call
+  `EmbeddingsUsage.Resolve` and friends, rejected because it builds a provider client and reads a
+  credential, and doctor must stay credential-free and offline. The tool fact still never decides
+  health: a run whose `semantic_search` binding is missing refuses to start, and doctor reports that
+  refusal as a fact with exit 0.
 - **Extension and MCP tools are out of the report.** They exist only after the extension host or a
   server starts, which the offline contract forbids; the spec states it, so a partial list is not a
   silent one.
@@ -89,6 +104,12 @@ DoctorCommand.Run(args, output, errors, seams)
   is one line like the run's own.
 - [The tool table could drift from the factory] -> a unit test compares `DoctorTools`' core list
   with the names `HarnessFactory.CreateTools` registers for a bare workspace.
+- [Doctor's usage check could accept a profile the run refuses] -> the check calls the same
+  capability requirement the run calls and resolves through the same `ModelSelectionResolver`; the
+  only step it skips is building the client, whose failures are a missing or unusable credential.
+- [A settings file whose provider store or catalog does not read] -> every configured usage-backed
+  name is reported not offered with the read error, and the health stays decided by the required
+  paths.
 - [A settings file that does not load has no `bashGuard` value] -> the guard uses the settings
   default (`true`) and the report already carries the load problem and exits 1.
 - [Resolving the guard reads the process `LUNATE_HOME`, while the report's path may be a seam] ->

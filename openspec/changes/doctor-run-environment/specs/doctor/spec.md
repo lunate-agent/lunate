@@ -1,9 +1,10 @@
 ## Purpose
 
 The `lunate doctor` command: one offline report of the install channel, config and state paths, the
-bound home, resolved provider and credential, container engines, the bash guard's resolved state,
-the tool list a print run is offered, terminal capabilities and last update-check result that a bug
-report needs, with a pasteable JSON form and no secret values.
+bound home, resolved provider and credential, container engines, the bash guard's resolved state
+with the notice a run would print, the tool names a print run is offered here and the configured
+tools it cannot register, terminal capabilities and last update-check result that a bug report
+needs, with a pasteable JSON form and no secret values.
 
 ## MODIFIED Requirements
 
@@ -20,10 +21,14 @@ other argument SHALL be a usage error with exit code 2.
 The bash guard SHALL be resolved the way a session resolves it: from the `bashGuard` setting, the
 guard's own targets, the resolved shell and the working directory, through the guard's one mechanism
 probe. When the setting is off it SHALL read `none`/`not run`/`disabled` and no probe SHALL run. The
-tool list SHALL be the built-in print-path set the settings select — the core registry names,
-`ask_user`, the enabled `tools.extra` names, `generate_image` when `usages.image` is bound and
-`decide` when `decisions.tool` is on; extension- and MCP-provided tools are composed only when a run
-starts and SHALL NOT be listed.
+tool list SHALL be the built-in print-path set the settings select and this environment can
+register — the core registry names, `ask_user`, the enabled `tools.extra` names, `generate_image`
+when `usages.image` resolves and `decide` when `decisions.tool` is on and `decisions.profile`
+resolves. A configured name whose usage does not resolve here — `semantic_search` without a resolved
+embeddings binding, a bound `usages.image` whose profile does not resolve, an enabled `decide` whose
+decision profile does not resolve — SHALL be reported as not offered with the reason, never as
+offered, and SHALL NOT make the report unhealthy. Extension- and MCP-provided tools are composed
+only when a run starts and SHALL NOT be listed.
 
 #### Scenario: One command prints the facts a bug report needs
 
@@ -57,11 +62,23 @@ starts and SHALL NOT be listed.
 
 #### Scenario: The tools a print run is offered are named
 
-- **GIVEN** a settings file with `tools.extra` naming `grep` and `semantic_search`
+- **GIVEN** a settings file with `tools.extra` naming `grep` and `semantic_search` and
+  `usages.embeddings` bound to an embeddings profile that resolves
 - **WHEN** `lunate doctor` runs
 - **THEN** the tool list carries `read`, `write`, `edit`, `bash`, `bash_output`, `bash_kill`, `todo`,
   `remember`, `web_search`, `web_fetch`, `ask_user`, `grep` and `semantic_search`
+- **AND** the report lists no tool as not offered
 - **AND** the list carries no description, argument schema or tool result
+
+#### Scenario: A configured tool the run cannot register is reported not offered
+
+- **GIVEN** a settings file with `tools.extra` naming `semantic_search` and no `usages.embeddings`
+  profile
+- **WHEN** `lunate doctor` runs
+- **THEN** the tool list does not carry `semantic_search`
+- **AND** a `tools not offered:` line names `semantic_search` with the reason the run gives, naming
+  `usages.embeddings`
+- **AND** the command exits 0 and the report stays healthy
 
 #### Scenario: An unknown argument is a usage error
 
@@ -73,9 +90,11 @@ starts and SHALL NOT be listed.
 `lunate doctor` SHALL make no network request and SHALL start no container engine, MCP server or
 extension host. It SHALL NOT print any API key, token, stored credential value or provider header
 value: a credential SHALL be reported only as `present` or `absent`, with an environment variable
-name or `stored` as the source when present. Reading the update-check cache, listing `PATH` for
-container engines and the bash guard's one local mechanism probe SHALL be the only external facts it
-reads.
+name or `stored` as the source when present. Reading the settings, the provider store, the model
+catalog and the update-check cache, listing `PATH` for container engines and the bash guard's one
+local mechanism probe SHALL be the only external facts it reads. A tool's usage SHALL be resolved the
+way the run resolves it — profile, provider entry and catalog model, then the usage's declared
+requirement — without building a client, so no credential value is used and no request is made.
 
 #### Scenario: A seeded key never appears
 
@@ -136,9 +155,10 @@ likewise be reported values only and SHALL NOT by themselves change the exit cod
 `version`, `os`, `architecture`, `installChannel`, `config` (`path`, `exists`), `state` (`path`,
 `exists`), `home` (`path`, `variable`), `provider`, `model`, `credential` (`state`, `source`),
 `containerEngines` (`docker`, `podman`, `selected`), `bashGuard` (`enabled`, `mechanism`, `probe`,
-`notice`), `tools` (an array of names), `terminal` (`interactive`, `color`, `unicode`, `term`,
-`columns`), `updateCheck` (`checkedAt`, `latestVersion`, `changelogUrl`, `fresh`), `healthy` and
-`problems`. The exit code SHALL be the same as the human report's.
+`notice`), `tools` (an array of names), `toolsNotOffered` (an array of `name` and `reason` objects for
+the configured tools this environment cannot register), `terminal` (`interactive`, `color`,
+`unicode`, `term`, `columns`), `updateCheck` (`checkedAt`, `latestVersion`, `changelogUrl`,
+`fresh`), `healthy` and `problems`. The exit code SHALL be the same as the human report's.
 
 #### Scenario: The JSON carries the same facts and the health
 
@@ -153,7 +173,18 @@ likewise be reported values only and SHALL NOT by themselves change the exit cod
 - **WHEN** `lunate doctor --json` runs
 - **THEN** `home.variable` is `LUNATE_HOME`, `bashGuard` carries `enabled`, `mechanism`, `probe` and
   `notice`, and `tools` contains `grep`
+- **AND** `toolsNotOffered` is an empty array
 - **AND** a default home reports `home.variable` as null
+
+#### Scenario: A tool the run cannot register is a JSON entry
+
+- **GIVEN** a settings file with `tools.extra` naming `semantic_search` and no `usages.embeddings`
+  profile
+- **WHEN** `lunate doctor --json` runs
+- **THEN** `tools` does not contain `semantic_search`
+- **AND** `toolsNotOffered` holds one object whose `name` is `semantic_search` and whose `reason`
+  names `usages.embeddings`
+- **AND** `healthy` is true and the command exits 0
 
 #### Scenario: No update check has run
 

@@ -15,10 +15,13 @@ home the CLI bound.
     mechanism (`sandbox-exec`, `bwrap`, `landlock`, `none`), the probe result, and the one-line
     notice a run would print (the "runs unconfined" / "already inside a sandbox" text). The guard is
     resolved the way a session resolves it, with its single local mechanism probe.
-  - `tools`: the names the built-in print path is offered by the settings — the core registry set,
-    `ask_user`, the enabled `tools.extra` names, `generate_image` when `usages.image` is bound and
-    `decide` when `decisions.tool` is on. Extension- and MCP-provided tools need their host and
-    servers started, so they are not part of the report.
+  - `tools`: the names the built-in print path is actually offered here — the core registry set,
+    `ask_user`, the enabled `tools.extra` names, `generate_image` when `usages.image` resolves and
+    `decide` when `decisions.tool` is on and `decisions.profile` resolves — plus, separately, every
+    configured name this environment cannot register (`semantic_search` without a resolved
+    embeddings binding) with the reason, so the report never claims a tool a `-p` run would not get.
+    Extension- and MCP-provided tools need their host and servers started, so they are not part of
+    the report.
   - `home`: the state root the CLI bound and whether `LUNATE_HOME` supplied it or it is the default
     profile root, spelled like `lunate --version` and the welcome header spell it.
 - The offline requirement is restated: doctor still makes no network request, starts no engine, MCP
@@ -39,14 +42,17 @@ None.
 ### Modified Capabilities
 
 - `doctor`: the report carries the resolved bash-guard state with its notice, the built-in print-path
-  tool names, and the bound home with its variable; the offline requirement names the guard probe as
-  an allowed local fact; the exit-code requirement states that these new facts never change it; the
-  JSON requirement adds `bashGuard`, `tools` and `home`.
+  tool names it can actually register plus the configured names it cannot, and the bound home with
+  its variable; the offline requirement names the guard probe and the usage resolution without a
+  client as allowed local facts; the exit-code requirement states that these new facts never change
+  it; the JSON requirement adds `bashGuard`, `tools`, `toolsNotOffered` and `home`.
 
 ## Impact
 
-- `src/Lunate.Coding/Commands/DoctorReport.cs`, `DoctorFacts.cs`, `DoctorView.cs`, `DoctorCommand.cs`
-  (the usage/docs sentence) and the test class `DoctorCommandTests`.
+- `src/Lunate.Coding/Commands/DoctorReport.cs`, `DoctorFacts.cs`, `DoctorTools.cs`, `DoctorView.cs`,
+  `DoctorCommand.cs` (the usage/docs sentence) and the test classes `DoctorCommandTests` and
+  `DoctorToolOfferTests`.
 - Reuses `BashGuard`, `GuardTarget`, `GuardProbe`, `ShellResolver`, `BashGuardStatus`,
-  `OptionalTools` and `AgentSettings`; adds no package and no public API.
+  `OptionalTools`, `AgentSettings`, `ModelSelectionResolver` and the three usage requirement
+  checks; adds no package and no public API.
 - Docs: `docs/cli.md`, `docs/troubleshooting.md`.

@@ -46,6 +46,12 @@ internal static class DoctorView
         }
 
         output.WriteLine(FormattableString.Invariant($"tools: {string.Join(", ", report.Tools)}"));
+        foreach (DoctorToolRefusal refusal in report.ToolsNotOffered)
+        {
+            output.WriteLine(
+                FormattableString.Invariant($"tools not offered: {refusal.Name} ({refusal.Reason})")
+            );
+        }
         output.WriteLine(FormattableString.Invariant($"terminal: {TerminalText(report.Terminal)}"));
         output.WriteLine(
             FormattableString.Invariant($"update check: {UpdateCheckText(report.UpdateCheck)}")
@@ -74,6 +80,14 @@ internal static class DoctorView
         foreach (string name in report.Tools)
         {
             tools.Add(name);
+        }
+
+        var toolsNotOffered = new JsonArray();
+        foreach (DoctorToolRefusal refusal in report.ToolsNotOffered)
+        {
+            toolsNotOffered.Add(
+                new JsonObject { ["name"] = refusal.Name, ["reason"] = refusal.Reason }
+            );
         }
 
         var root = new JsonObject
@@ -110,6 +124,7 @@ internal static class DoctorView
                 ["notice"] = Text(report.BashGuard.Notice),
             },
             ["tools"] = tools,
+            ["toolsNotOffered"] = toolsNotOffered,
             ["terminal"] = new JsonObject
             {
                 ["interactive"] = report.Terminal.Interactive,

@@ -134,6 +134,7 @@ public sealed class DoctorCommandTests
                 "containerEngines",
                 "bashGuard",
                 "tools",
+                "toolsNotOffered",
                 "terminal",
                 "updateCheck",
                 "healthy",
@@ -297,7 +298,7 @@ public sealed class DoctorCommandTests
             {
               "schemaVersion": 2,
               "model": "gpt-4.1",
-              "tools": { "extra": ["grep", "semantic_search"] }
+              "tools": { "extra": ["grep"] }
             }
             """;
         using var fixture = new Fixture(settings: settings, environment: name =>
@@ -326,7 +327,7 @@ public sealed class DoctorCommandTests
         ];
         Assert.Contains("read", tools);
         Assert.Contains("grep", tools);
-        Assert.Contains("semantic_search", tools);
+        Assert.Empty(root.GetProperty("toolsNotOffered").EnumerateArray());
 
         using var fallback = new Fixture(settings: settings);
         using JsonDocument fallbackDocument = JsonDocument.Parse(fallback.Run("--json").Output);
@@ -343,11 +344,13 @@ public sealed class DoctorCommandTests
         ToolRegistry tools = HarnessFactory.CreateTools(new Workspace(temp.Root));
 
         Assert.Equal(tools.Tools.Select(tool => tool.Name), DoctorTools.Core);
-        Assert.Contains(DoctorTools.AskUser, DoctorTools.Offered(new AgentSettings()));
+        DoctorToolPlan plan = DoctorTools.Plan(new AgentSettings(), DoctorModelSources.None);
+        Assert.Contains(DoctorTools.AskUser, plan.Offered);
+        Assert.Empty(plan.NotOffered);
     }
 
     [Fact]
-    public void Enabled_usages_and_the_decide_tool_add_their_names()
+    public void A_configured_usage_or_the_decide_tool_is_offered_only_when_its_profile_resolves()
     {
         var settings = new AgentSettings
         {
@@ -355,17 +358,22 @@ public sealed class DoctorCommandTests
             Usages = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [ImageGenerationUsage.Usage] = "picture",
+                [EmbeddingsUsage.Usage] = "vector",
             },
             Decisions = new DecisionsSettings { Tool = true },
         };
 
-        IReadOnlyList<string> tools = DoctorTools.Offered(settings);
+        DoctorToolPlan plan = DoctorTools.Plan(settings, DoctorModelSources.None);
 
-        Assert.Contains("grep", tools);
-        Assert.DoesNotContain("bogus", tools);
-        Assert.Contains(DoctorTools.GenerateImage, tools);
-        Assert.Contains(DoctorTools.Decide, tools);
-        Assert.Equal(tools.Count, tools.Distinct(StringComparer.Ordinal).Count());
+        Assert.Contains("grep", plan.Offered);
+        Assert.DoesNotContain("bogus", plan.Offered);
+        Assert.DoesNotContain(DoctorTools.GenerateImage, plan.Offered);
+        Assert.DoesNotContain(DoctorTools.Decide, plan.Offered);
+        Assert.Equal(
+            [DoctorTools.GenerateImage, DoctorTools.Decide],
+            plan.NotOffered.Select(refusal => refusal.Name)
+        );
+        Assert.Equal(plan.Offered.Count, plan.Offered.Distinct(StringComparer.Ordinal).Count());
     }
 
     [Fact]

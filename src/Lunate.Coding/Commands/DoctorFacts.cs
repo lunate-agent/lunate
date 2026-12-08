@@ -47,7 +47,7 @@ internal static partial class DoctorFacts
         }
     }
 
-    internal static (string? Provider, string? Model, DoctorCredential Credential) ResolveModel(
+    internal static DoctorModelSources ResolveModel(
         AgentSettings? settings,
         string authPath,
         string providerStorePath,
@@ -57,19 +57,27 @@ internal static partial class DoctorFacts
     {
         if (settings is null)
         {
-            return (null, null, DoctorCredential.Absent);
+            return DoctorModelSources.None;
+        }
+
+        AuthStore auth;
+        ProviderStore providers;
+        ModelCatalog catalog;
+        try
+        {
+            // The read-only loads keep a report from writing providers.json through a migration.
+            auth = AuthStore.LoadReadOnly(authPath, environment);
+            providers = ProviderStore.LoadReadOnly(providerStorePath, auth, settings.Providers);
+            catalog = HarnessFactory.LoadCatalog(settings, modelsPath);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // A model is an optional fact: its absence must not change the required-path health.
+            return DoctorModelSources.None with { Error = exception.Message };
         }
 
         try
         {
-            // The read-only loads keep a report from writing providers.json through a migration.
-            AuthStore auth = AuthStore.LoadReadOnly(authPath, environment);
-            ProviderStore providers = ProviderStore.LoadReadOnly(
-                providerStorePath,
-                auth,
-                settings.Providers
-            );
-            ModelCatalog catalog = HarnessFactory.LoadCatalog(settings, modelsPath);
             ChatModelSelection selection = ChatModelResolver.Resolve(
                 settings,
                 providers.Entries,
@@ -82,12 +90,23 @@ internal static partial class DoctorFacts
                         ? $"auth:{named}"
                         : $"auth:{provider}"
                 );
-            return (provider, selection.Model.Id, CredentialFor(reference, auth, environment));
+            return new DoctorModelSources(
+                provider,
+                selection.Model.Id,
+                CredentialFor(reference, auth, environment),
+                providers.Entries,
+                catalog,
+                null
+            );
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // A model is an optional fact: its absence must not change the required-path health.
-            return (null, null, DoctorCredential.Absent);
+            // The sources still answer which usage-backed tools this environment can offer.
+            return DoctorModelSources.None with
+            {
+                Providers = providers.Entries,
+                Catalog = catalog,
+            };
         }
     }
 
