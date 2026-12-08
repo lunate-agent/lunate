@@ -1,0 +1,9 @@
+Two binary blobs in this instance's submitted patch were elided from the commit so the
+lane's secret scan does not trip on random key-shaped bytes inside compressed data. The
+text hunks are untouched; the official report.json is the scored record.
+
+original predictions.jsonl sha256: 5cd0c784de7186c62d3b80bc530b79c2778e88a255900ca2bc2067b6ee1b2174
+original bytes: 7915630
+patch bytes after elision: 1443
+elided: mpmath-1.4.1-py3-none-any.whl (literal 567787, 10802 base85 lines, 712902 chars)
+elided: sympy-1.5-py2.py3-none-any.whl (literal 5613054, 105585 base85 lines, 6968580 chars)
