@@ -43,7 +43,8 @@ agent and at home in polyglot repositories.
 
 ## Get started
 
-**1. Install.**
+**1. Install.** The default is a self-contained install — the script below, Homebrew, Scoop or
+winget — which carries its own .NET runtime, so nothing else is needed.
 
 <!-- docs-sync: version -->
 The current stable release is [**0.9.0**](https://github.com/lunate-agent/lunate/releases/tag/v0.9.0).
@@ -60,9 +61,15 @@ irm https://raw.githubusercontent.com/lunate-agent/lunate/main/install.ps1 -OutF
 ./install.ps1
 ```
 
-Or through Homebrew (`brew tap lunate-agent/tap`, `brew install lunate`), Scoop, or as a .NET tool
-(`dotnet tool install --global lunate`, which requires the .NET 11 runtime). Winget follows once its
-manifest is accepted.
+Or through Homebrew (`brew tap lunate-agent/tap`, `brew install lunate`), Scoop, or winget: the same
+self-contained binary, each through its package manager; winget serves it once its manifest is
+accepted.
+
+Already on the .NET 11 SDK? `dotnet tool install --global lunate` installs the same command as a
+framework-dependent tool, and that route needs the **.NET 11 runtime**. Without it the tool does not
+start, and `lunate doctor` is the same binary, so it cannot explain why. Check
+`dotnet --list-runtimes` and follow
+[install as a .NET tool](docs/quickstart.md#install-as-a-net-tool).
 
 **2. Run `lunate` in a repository.** On a fresh install the first prompt opens the setup wizard: it
 walks provider, credential, connection test, model, chat profile and an optional decisions layer,

@@ -11,12 +11,15 @@ architecture, install channel, config and state paths with whether each exists, 
 provider and model, whether a credential is present (never its value), container-engine
 availability, terminal capabilities and the last update-check result. Add `--json` for one
 pasteable object. It exits 0 when the state root and `settings.json` exist and the settings read,
-and 1 when a required path is missing or the settings cannot be read.
+and 1 when a required path is missing or the settings cannot be read. On a `dotnet tool` install it
+needs the .NET 11 runtime to start at all; without it the command does not run, so check the runtime
+first ([install as a .NET tool](quickstart.md#install-as-a-net-tool)).
 
 ## Start with the message
 
 | What you see | Cause | Next step |
 | --- | --- | --- |
+| `You must install or update .NET to run this application` | A `dotnet tool` install on a machine without the .NET 11 runtime | Check `dotnet --list-runtimes` for a `Microsoft.NETCore.App 11.x` line, then install that runtime or switch to a self-contained install ([install as a .NET tool](quickstart.md#install-as-a-net-tool)); `lunate doctor` is the same binary and cannot run either |
 | `set 'model' in ~/.lunate/settings.json` | No default model is configured | Set `model` in `settings.json`, or pass `--model` |
 | `run /auth to configure a provider` | The model is known but no preset credential resolves | Run `/auth` in the session, or `lunate auth login <provider>` before starting it |
 | `set <VARIABLE> to a valid key` | The variable is present but empty or unusable | Set a non-empty value, or store the key with `lunate auth login` |
