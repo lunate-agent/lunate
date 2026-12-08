@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Lunate.Ai;
 using Microsoft.Extensions.AI;
 
@@ -19,12 +18,25 @@ internal sealed record SemanticHit(
 /// <summary>One chunk the provider could not embed, and why, as the search tool reports it.</summary>
 internal sealed record SemanticSkip(string Path, int StartLine, int EndLine, string Reason);
 
+/// <summary>
+/// How far a warm-up in progress has got: the chunks that have a vector, and the chunks discovered
+/// once the workspace walk finished (<see cref="Total"/> is null while it is still walking).
+/// </summary>
+internal sealed record SemanticIndexProgress(int Embedded, int? Total);
+
+/// <summary>
+/// The index caps a search hit: the code chunk cap (<c>tools.semanticSearch.maxChunks</c>) and the
+/// fixed Markdown budget, each zero when that budget was not reached.
+/// </summary>
+internal sealed record SemanticIndexCap(int CodeChunks, int MarkdownChunks);
+
 /// <summary>The ranked hits of one search, the display cap, the index cap and the skipped chunks.</summary>
 internal sealed record SemanticSearchResult(
     IReadOnlyList<SemanticHit> Hits,
     bool Truncated,
-    bool IndexCapped,
-    IReadOnlyList<SemanticSkip> Skipped
+    SemanticIndexCap? IndexCap,
+    IReadOnlyList<SemanticSkip> Skipped,
+    SemanticIndexProgress? Progress = null
 );
 
 /// <summary>
@@ -34,22 +46,29 @@ internal sealed record SemanticSearchResult(
 /// re-embeds one file and deleting the cache costs only the re-embedding. The walk is the search
 /// tools' walk: the <c>.gitignore</c> chain, no <c>.git</c>, no directory symlink, binary files and
 /// files above 256 KiB skipped.
+/// <para>
+/// A session starts the warm-up in the background (<see cref="WarmAsync"/>); it publishes each
+/// embedded batch as it completes, so a search during the warm-up ranks what is ready and reports
+/// how far the index has got instead of waiting. Once the warm-up is over — or when it failed, or
+/// was never started — a search walks the workspace and re-embeds only changed chunks, so an edit
+/// made during the session is still indexed by the next search.
+/// </para>
 /// </summary>
 internal sealed class SemanticIndex(
     string root,
     string cacheFile,
     string modelId,
-    int inputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit
+    int inputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit,
+    int maxChunks = SemanticSearchSettings.DefaultMaxChunks
 )
 {
     internal const int ChunkLines = SemanticChunks.ChunkLines;
-    internal const int MaxChunks = 2_000;
+    internal const int MaxChunks = SemanticSearchSettings.DefaultMaxChunks;
     internal const int MaxMarkdownChunks = 20_000;
     internal const int MaxFileBytes = 256 * 1024;
     internal const int BatchSize = 64;
     internal const int DefaultInputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit;
     private const int ProbeBytes = 8192;
-    private const int CacheVersion = 2;
 
     private static readonly UTF8Encoding Utf8 = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -57,13 +76,67 @@ internal sealed class SemanticIndex(
     private readonly string _cacheFile = cacheFile;
     private readonly string _modelId = modelId;
     private readonly int _inputTokenLimit = EmbeddingLimits.FromContextWindow(inputTokenLimit);
+    private readonly int _maxChunks = maxChunks >= 1 ? maxChunks : MaxChunks;
+
+    private readonly Lock _gate = new();
+    private readonly List<IndexChunk> _ready = [];
+    private readonly List<SemanticSkip> _warmSkips = [];
+    private Task? _warm;
+    private WarmState _state;
+    private int _discovered;
+    private SemanticIndexCap? _warmCap;
+
+    private enum WarmState
+    {
+        None,
+        Running,
+        Completed,
+        Failed,
+    }
+
+    /// <summary>The code chunk cap this index was built with.</summary>
+    internal int CodeChunkCap => _maxChunks;
 
     /// <summary>The cache file for a workspace and resolved embeddings model.</summary>
     internal static string CacheFile(string workspaceRoot, string modelId) =>
-        Path.Combine(
-            Path.Combine(LunateHome.Store, "cache", "semantic-index"),
-            string.Concat(Hash8(Path.GetFullPath(workspaceRoot)), "-", Hash8(modelId), ".json")
-        );
+        SemanticIndexCache.FileFor(workspaceRoot, modelId);
+
+    /// <summary>The directory every workspace's semantic index cache lives in.</summary>
+    internal static string CacheDirectory => SemanticIndexCache.Root;
+
+    /// <summary>Every cache file of one workspace, in deterministic order.</summary>
+    internal static IReadOnlyList<string> CacheFilesFor(string workspaceRoot) =>
+        SemanticIndexCache.FilesFor(workspaceRoot);
+
+    /// <summary>One cache file as <c>lunate index status</c> reports it.</summary>
+    internal static SemanticIndexCacheInfo DescribeCache(string cacheFile) =>
+        SemanticIndexCache.Describe(cacheFile);
+
+    /// <summary>
+    /// Starts the background warm-up once. Called by the frontends at session start; a second call
+    /// returns the first task. The task never faults: a cancellation or a provider failure records
+    /// <see cref="WarmState.Failed"/> and stays silent, so the next search rebuilds synchronously
+    /// and reports the provider's reason through the tool's own error path.
+    /// </summary>
+    internal Task WarmAsync(
+        IEmbeddingsClient client,
+        Action<UsageDetails>? onUsage,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        lock (_gate)
+        {
+            if (_warm is not null)
+            {
+                return _warm;
+            }
+
+            _state = WarmState.Running;
+            _warm = Task.Run(() => WarmCoreAsync(client, onUsage, cancellationToken));
+            return _warm;
+        }
+    }
 
     /// <summary>
     /// Builds or refreshes the index and ranks the workspace regions against the query. Every
@@ -79,15 +152,159 @@ internal sealed class SemanticIndex(
     )
     {
         ArgumentNullException.ThrowIfNull(client);
-        (List<IndexChunk> chunks, bool indexCapped, List<SemanticSkip> skipped) = await EnsureAsync(
+        (
+            WarmState state,
+            List<IndexChunk> ready,
+            int discovered,
+            SemanticIndexCap? cap,
+            List<SemanticSkip> skips
+        ) = Snapshot();
+        if (state != WarmState.Running)
+        {
+            (List<IndexChunk> chunks, SemanticIndexCap? indexCap, List<SemanticSkip> skipped) =
+                await EnsureAsync(client, onUsage, cancellationToken).ConfigureAwait(false);
+            return await RankAsync(
+                    client,
+                    query,
+                    maxResults,
+                    chunks,
+                    indexCap,
+                    skipped,
+                    progress: null,
+                    onUsage,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        SemanticIndexProgress progress = new(ready.Count, discovered == 0 ? null : discovered);
+        return await RankAsync(
                 client,
+                query,
+                maxResults,
+                ready,
+                cap,
+                skips,
+                progress,
                 onUsage,
                 cancellationToken
             )
             .ConfigureAwait(false);
+    }
+
+    private (
+        WarmState State,
+        List<IndexChunk> Ready,
+        int Discovered,
+        SemanticIndexCap? Cap,
+        List<SemanticSkip> Skips
+    ) Snapshot()
+    {
+        lock (_gate)
+        {
+            return (_state, [.. _ready], _discovered, _warmCap, [.. _warmSkips]);
+        }
+    }
+
+    private async Task WarmCoreAsync(
+        IEmbeddingsClient client,
+        Action<UsageDetails>? onUsage,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            (List<ChunkSource> sources, SemanticIndexCap? cap) = CollectSources(cancellationToken);
+            Dictionary<(string Path, string Digest), float[]> cached = SemanticIndexCache.Load(
+                _cacheFile,
+                _modelId,
+                _inputTokenLimit
+            );
+
+            var chunks = new List<IndexChunk>(sources.Count);
+            var pending = new List<IndexChunk>();
+            var ready = new List<IndexChunk>();
+            foreach (ChunkSource source in sources)
+            {
+                if (cached.TryGetValue((source.Path, source.Digest), out float[]? vector))
+                {
+                    var hit = new IndexChunk(source, vector);
+                    chunks.Add(hit);
+                    ready.Add(hit);
+                    continue;
+                }
+
+                var chunk = new IndexChunk(source, []);
+                chunks.Add(chunk);
+                pending.Add(chunk);
+            }
+
+            lock (_gate)
+            {
+                _discovered = sources.Count;
+                _warmCap = cap;
+                _ready.AddRange(ready);
+            }
+
+            for (var offset = 0; offset < pending.Count; offset += BatchSize)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                List<IndexChunk> batch = pending.GetRange(
+                    offset,
+                    Math.Min(BatchSize, pending.Count - offset)
+                );
+                var skipped = new List<SemanticSkip>();
+                await EmbedBatchAsync(client, batch, skipped, onUsage, cancellationToken)
+                    .ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _ready.AddRange(batch.Where(chunk => chunk.Vector.Length > 0));
+                    _warmSkips.AddRange(skipped);
+                }
+            }
+
+            if (pending.Count > 0 || !File.Exists(_cacheFile))
+            {
+                SaveCache(chunks);
+            }
+
+            lock (_gate)
+            {
+                _state = WarmState.Completed;
+            }
+        }
+        catch (Exception)
+        {
+            // A warm-up is an optimisation and it may be cancelled by the session that started it.
+            // Either way the previous cache stays usable; the next search rebuilds synchronously,
+            // where its failure is reported with the provider's reason.
+            lock (_gate)
+            {
+                _state = WarmState.Failed;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ranks the given chunks against the query and bounds the result to <paramref name="maxResults"/>.
+    /// A search with no chunk to rank returns at once, without spending a query embedding.
+    /// </summary>
+    private async Task<SemanticSearchResult> RankAsync(
+        IEmbeddingsClient client,
+        string query,
+        int maxResults,
+        IReadOnlyList<IndexChunk> chunks,
+        SemanticIndexCap? indexCap,
+        IReadOnlyList<SemanticSkip> skipped,
+        SemanticIndexProgress? progress,
+        Action<UsageDetails>? onUsage,
+        CancellationToken cancellationToken
+    )
+    {
         if (chunks.Count == 0)
         {
-            return new SemanticSearchResult([], Truncated: false, indexCapped, skipped);
+            return new SemanticSearchResult([], Truncated: false, indexCap, skipped, progress);
         }
 
         EmbeddingsResponse response = await client
@@ -144,12 +361,12 @@ internal sealed class SemanticIndex(
             hits.RemoveRange(maxResults, hits.Count - maxResults);
         }
 
-        return new SemanticSearchResult(hits, truncated, indexCapped, skipped);
+        return new SemanticSearchResult(hits, truncated, indexCap, skipped, progress);
     }
 
     private async Task<(
         List<IndexChunk> Chunks,
-        bool Capped,
+        SemanticIndexCap? Cap,
         List<SemanticSkip> Skipped
     )> EnsureAsync(
         IEmbeddingsClient client,
@@ -157,8 +374,12 @@ internal sealed class SemanticIndex(
         CancellationToken cancellationToken
     )
     {
-        (List<ChunkSource> sources, bool capped) = CollectSources(cancellationToken);
-        Dictionary<(string Path, string Digest), float[]> cached = LoadCache();
+        (List<ChunkSource> sources, SemanticIndexCap? cap) = CollectSources(cancellationToken);
+        Dictionary<(string Path, string Digest), float[]> cached = SemanticIndexCache.Load(
+            _cacheFile,
+            _modelId,
+            _inputTokenLimit
+        );
 
         var chunks = new List<IndexChunk>(sources.Count);
         var pending = new List<IndexChunk>();
@@ -191,7 +412,7 @@ internal sealed class SemanticIndex(
             SaveCache(chunks);
         }
 
-        return (chunks, capped, skippedChunks);
+        return (chunks, cap, skippedChunks);
     }
 
     /// <summary>
@@ -275,12 +496,28 @@ internal sealed class SemanticIndex(
     /// The workspace's chunks in deterministic path order: the search tools' walk, a binary probe,
     /// the size cap and the two chunk caps. Markdown has its own budget, because the docs are what
     /// the prose questions are asked against; a file whose own budget is spent is skipped without
-    /// stopping the walk, so one kind never hides the other.
+    /// stopping the walk, so one kind never hides the other. Files other than Markdown are capped at
+    /// <see cref="CodeChunkCap"/>.
     /// </summary>
-    internal (List<ChunkSource> Sources, bool Capped) CollectSources(CancellationToken ct)
+    internal (List<ChunkSource> Sources, SemanticIndexCap? Cap) CollectSources(CancellationToken ct)
     {
         List<ChunkSource> sources = [];
-        var capped = false;
+        SemanticIndexCap? cap = null;
+
+        void NoteCap(bool markdown)
+        {
+            cap ??= new SemanticIndexCap(CodeChunks: 0, MarkdownChunks: 0);
+            cap = markdown
+                ? cap with
+                {
+                    MarkdownChunks = MaxMarkdownChunks,
+                }
+                : cap with
+                {
+                    CodeChunks = _maxChunks,
+                };
+        }
+
         var otherChunks = 0;
         var markdownChunks = 0;
         IReadOnlyList<WorkspaceEntry> entries;
@@ -290,7 +527,7 @@ internal sealed class SemanticIndex(
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return (sources, capped);
+            return (sources, cap);
         }
 
         foreach (WorkspaceEntry entry in entries)
@@ -303,10 +540,10 @@ internal sealed class SemanticIndex(
 
             bool markdown = SemanticChunks.IsMarkdown(entry.Path);
             int taken = markdown ? markdownChunks : otherChunks;
-            int limit = markdown ? MaxMarkdownChunks : MaxChunks;
+            int limit = markdown ? MaxMarkdownChunks : _maxChunks;
             if (taken >= limit)
             {
-                capped = true;
+                NoteCap(markdown);
                 continue;
             }
 
@@ -328,25 +565,32 @@ internal sealed class SemanticIndex(
             if (markdown)
             {
                 markdownChunks += chunks.Count;
-                capped |= markdownChunks >= MaxMarkdownChunks;
+                if (markdownChunks >= MaxMarkdownChunks)
+                {
+                    NoteCap(markdown: true);
+                }
             }
             else
             {
                 otherChunks += chunks.Count;
-                capped |= otherChunks >= MaxChunks;
+                if (otherChunks >= _maxChunks)
+                {
+                    NoteCap(markdown: false);
+                }
             }
         }
 
-        return (sources, capped);
+        return (sources, cap);
     }
 
+    /// <summary>The conservative token estimate the chunk caps use: UTF-8 bytes at 3 bytes/token.</summary>
+    internal static int EstimatedTokens(string text) => SemanticChunks.EstimatedTokens(text);
+
+    /// <summary>
     /// The chunk line that best names the query: the line matching the most query words, ties going
     /// to the earlier line, falling back to the first non-blank line. The model reads this as the
     /// hit's excerpt, so it should be the line the query is about rather than the chunk's first.
     /// </summary>
-    /// <summary>The conservative token estimate the chunk caps use: UTF-8 bytes at 3 bytes/token.</summary>
-    internal static int EstimatedTokens(string text) => SemanticChunks.EstimatedTokens(text);
-
     internal static string BestSnippet(string chunkText, string query)
     {
         string[] terms =
@@ -415,87 +659,15 @@ internal sealed class SemanticIndex(
         }
     }
 
-    private Dictionary<(string Path, string Digest), float[]> LoadCache()
-    {
-        var entries = new Dictionary<(string Path, string Digest), float[]>();
-        try
-        {
-            if (!File.Exists(_cacheFile))
-            {
-                return entries;
-            }
-
-            CacheDocument? document = JsonSerializer.Deserialize<CacheDocument>(
-                File.ReadAllText(_cacheFile, Utf8)
-            );
-            if (
-                document is not { Version: CacheVersion }
-                || !string.Equals(document.Model, _modelId, StringComparison.Ordinal)
-                || document.InputTokenLimit != _inputTokenLimit
-                || document.Chunks is null
-            )
-            {
-                return entries;
-            }
-
-            foreach (CacheChunk chunk in document.Chunks)
-            {
-                if (
-                    chunk.Path is { Length: > 0 }
-                    && chunk.Digest is { Length: > 0 }
-                    && chunk.Vector is { Length: > 0 }
-                )
-                {
-                    entries[(chunk.Path, chunk.Digest)] = chunk.Vector;
-                }
-            }
-        }
-        catch (Exception exception)
-            when (exception
-                    is IOException
-                        or UnauthorizedAccessException
-                        or JsonException
-                        or NotSupportedException
-            )
-        {
-            // A corrupt or unreadable cache is the same as no cache: rebuild it.
-            entries.Clear();
-        }
-
-        return entries;
-    }
-
-    private void SaveCache(IReadOnlyList<IndexChunk> chunks)
-    {
-        try
-        {
-            string? directory = Path.GetDirectoryName(_cacheFile);
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            var document = new CacheDocument(
-                CacheVersion,
-                _modelId,
-                _inputTokenLimit,
-                [
-                    .. chunks
-                        .Where(chunk => chunk.Vector.Length > 0)
-                        .Select(chunk => new CacheChunk(chunk.Path, chunk.Digest, chunk.Vector)),
-                ]
-            );
-            string temporary = _cacheFile + ".tmp";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(document), Utf8);
-            File.Move(temporary, _cacheFile, overwrite: true);
-        }
-        catch (Exception exception)
-            when (exception is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            // The cache is an optimisation: a failed write keeps the previous file usable and the
-            // in-memory index serves this call.
-        }
-    }
+    private void SaveCache(IReadOnlyList<IndexChunk> chunks) =>
+        SemanticIndexCache.Save(
+            _cacheFile,
+            _modelId,
+            _inputTokenLimit,
+            chunks
+                .Where(chunk => chunk.Vector.Length > 0)
+                .Select(chunk => (chunk.Path, chunk.Digest, chunk.Vector))
+        );
 
     private static double Cosine(float[] left, float[] right)
     {
@@ -522,9 +694,6 @@ internal sealed class SemanticIndex(
     internal static string Digest(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes(text)));
 
-    private static string Hash8(string value) =>
-        Convert.ToHexStringLower(SHA256.HashData(Utf8.GetBytes(value)))[..8];
-
     /// <summary>One chunk as read from the workspace, before its vector is known.</summary>
     internal sealed record ChunkSource(
         string Path,
@@ -543,13 +712,4 @@ internal sealed class SemanticIndex(
         internal string Digest => source.Digest;
         internal float[] Vector { get; set; } = vector;
     }
-
-    private sealed record CacheDocument(
-        int Version,
-        string Model,
-        int InputTokenLimit,
-        List<CacheChunk>? Chunks
-    );
-
-    private sealed record CacheChunk(string Path, string Digest, float[]? Vector);
 }

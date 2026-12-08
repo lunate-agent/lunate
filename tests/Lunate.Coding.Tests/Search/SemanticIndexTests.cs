@@ -235,11 +235,11 @@ public sealed class SemanticIndexTests
         ]);
         File.WriteAllLines(fixture.Workspace.File("notes.md"), lines);
 
-        (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
+        (List<SemanticIndex.ChunkSource> sources, SemanticIndexCap? cap) = fixture
             .Index(new RecordingEmbeddingsClient(Vocabulary))
             .CollectSources(CancellationToken.None);
 
-        Assert.False(capped);
+        Assert.Null(cap);
         SemanticIndex.ChunkSource requirement = Assert.Single(sources, source =>
             source.Text.StartsWith("### Requirement: Alpha", StringComparison.Ordinal)
         );
@@ -570,11 +570,11 @@ public sealed class SemanticIndexTests
 
         File.WriteAllText(fixture.Workspace.File("z.txt"), code.ToString());
 
-        (List<SemanticIndex.ChunkSource> sources, bool capped) = fixture
+        (List<SemanticIndex.ChunkSource> sources, SemanticIndexCap? cap) = fixture
             .Index(new RecordingEmbeddingsClient(Vocabulary))
             .CollectSources(CancellationToken.None);
 
-        Assert.True(capped);
+        Assert.NotNull(cap);
         Assert.Equal(SemanticIndex.MaxChunks + 1, sources.Count(source => source.Path == "a.md"));
         Assert.Equal(SemanticIndex.MaxChunks, sources.Count(source => source.Path == "z.txt"));
     }
@@ -615,6 +615,133 @@ public sealed class SemanticIndexTests
         );
     }
 
+    [Fact]
+    public async Task The_warm_up_builds_the_index_before_any_search()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("a.txt"), "alpha one\n");
+        File.WriteAllText(fixture.Workspace.File("b.txt"), "alpha two\n");
+        var client = new RecordingEmbeddingsClient(Vocabulary);
+        SemanticIndex index = fixture.Index(client);
+
+        await index.WarmAsync(client, onUsage: null, CancellationToken.None);
+
+        // The warm-up embedded every chunk and wrote the cache; no search had to ask for it.
+        Assert.Single(client.ChunkRequests);
+        Assert.True(File.Exists(fixture.CacheFile));
+
+        SemanticSearchResult result = await SearchAsync(index, client, "alpha");
+
+        // The search embedded only the query: the chunks came from the warm-up's cache.
+        Assert.Single(client.ChunkRequests);
+        Assert.Equal(2, result.Hits.Count);
+        Assert.Null(result.Progress);
+    }
+
+    [Fact]
+    public async Task A_search_while_warming_answers_from_the_ready_chunks_and_reports_progress()
+    {
+        using var fixture = new Fixture();
+        for (var file = 0; file <= SemanticIndex.BatchSize; file++)
+        {
+            File.WriteAllText(
+                fixture.Workspace.File(
+                    string.Create(CultureInfo.InvariantCulture, $"f{file:D3}.txt")
+                ),
+                string.Create(CultureInfo.InvariantCulture, $"alpha {file}\n")
+            );
+        }
+
+        var client = new GatedEmbeddingsClient(Vocabulary);
+        SemanticIndex index = fixture.Index(client);
+
+        Task warm = index.WarmAsync(client, onUsage: null, CancellationToken.None);
+        // The second batch is blocked, which means the first one is embedded and published.
+        await client.SecondBatchStarted.Task.WaitAsync(
+            WaitBudgets.InProcess,
+            TestContext.Current.CancellationToken
+        );
+
+        SemanticSearchResult result = await index.SearchAsync(
+            client,
+            "alpha",
+            maxResults: 100,
+            onUsage: null,
+            CancellationToken.None
+        );
+
+        // The search did not wait: it ranked the first batch and said how far the index had got.
+        Assert.NotNull(result.Progress);
+        Assert.Equal(SemanticIndex.BatchSize, result.Progress!.Embedded);
+        Assert.Equal(SemanticIndex.BatchSize + 1, result.Progress.Total);
+        Assert.Equal(SemanticIndex.BatchSize, result.Hits.Count);
+
+        client.Release();
+        await warm;
+
+        SemanticSearchResult complete = await index.SearchAsync(
+            client,
+            "alpha",
+            maxResults: 100,
+            onUsage: null,
+            CancellationToken.None
+        );
+        Assert.Null(complete.Progress);
+        Assert.Equal(SemanticIndex.BatchSize + 1, complete.Hits.Count);
+    }
+
+    [Fact]
+    public async Task A_failed_warm_up_is_silent_and_the_next_search_rebuilds()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("a.txt"), "alpha content\n");
+        var client = new TransientFailureEmbeddingsClient(Vocabulary);
+        SemanticIndex index = fixture.Index(client);
+
+        await index
+            .WarmAsync(client, onUsage: null, CancellationToken.None)
+            .WaitAsync(WaitBudgets.InProcess, TestContext.Current.CancellationToken);
+
+        // A failed warm-up wrote no cache and threw nothing at the session.
+        Assert.False(File.Exists(fixture.CacheFile));
+        Assert.Equal(1, client.Failures);
+
+        SemanticSearchResult result = await SearchAsync(index, client, "alpha");
+
+        // The next search rebuilt synchronously: the failed batch, then the retried one.
+        Assert.Equal("a.txt", Assert.Single(result.Hits).Path);
+        Assert.Single(client.ChunkRequests);
+        Assert.True(File.Exists(fixture.CacheFile));
+    }
+
+    [Fact]
+    public void The_code_chunk_cap_is_the_configured_setting_and_markdown_keeps_its_budget()
+    {
+        using var fixture = new Fixture();
+        File.WriteAllText(fixture.Workspace.File("a.md"), "## One\n\nalpha\n\n## Two\n\nbeta\n");
+        File.WriteAllLines(
+            fixture.Workspace.File("code.txt"),
+            [.. Enumerable.Range(0, SemanticIndex.ChunkLines * 3).Select(_ => "alpha filler line")]
+        );
+        File.WriteAllText(fixture.Workspace.File("z.txt"), "alpha beyond the cap\n");
+
+        (List<SemanticIndex.ChunkSource> sources, SemanticIndexCap? cap) = new SemanticIndex(
+            fixture.Workspace.Root,
+            fixture.CacheFile,
+            "fake/embed",
+            maxChunks: 1
+        ).CollectSources(CancellationToken.None);
+
+        // The setting bounds the code file, the later file is skipped, and Markdown keeps its own
+        // budget rather than the code setting.
+        Assert.Equal(2, sources.Count(source => source.Path == "a.md"));
+        Assert.Equal(1, sources.Count(source => source.Path == "code.txt"));
+        Assert.DoesNotContain(sources, source => source.Path == "z.txt");
+        Assert.NotNull(cap);
+        Assert.Equal(1, cap.CodeChunks);
+        Assert.Equal(0, cap.MarkdownChunks);
+    }
+
     private static async Task<SemanticSearchResult> SearchAsync(
         SemanticIndex index,
         IEmbeddingsClient client,
@@ -638,8 +765,9 @@ public sealed class SemanticIndexTests
 
         internal SemanticIndex Index(
             IEmbeddingsClient client,
-            int inputTokenLimit = SemanticIndex.DefaultInputTokenLimit
-        ) => new(Workspace.Root, CacheFile, client.ModelId, inputTokenLimit);
+            int inputTokenLimit = SemanticIndex.DefaultInputTokenLimit,
+            int maxChunks = SemanticSearchSettings.DefaultMaxChunks
+        ) => new(Workspace.Root, CacheFile, client.ModelId, inputTokenLimit, maxChunks);
 
         public void Dispose()
         {
@@ -692,6 +820,69 @@ public sealed class SemanticIndexTests
                 ],
                 Usage: null
             );
+    }
+
+    /// <summary>
+    /// A fake whose second chunk batch blocks until the test releases it, so a search can run while
+    /// the warm-up is still embedding. Query embeddings never block.
+    /// </summary>
+    private sealed class GatedEmbeddingsClient(string[] vocabulary)
+        : RecordingEmbeddingsClient(vocabulary)
+    {
+        private readonly SemaphoreSlim _release = new(0);
+        private int _batches;
+
+        public TaskCompletionSource SecondBatchStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Release() => _release.Release();
+
+        public override async Task<EmbeddingsResponse> EmbedAsync(
+            IReadOnlyList<string> inputs,
+            CancellationToken cancellationToken
+        )
+        {
+            if (!(inputs.Count == 1 && inputs[0] is "alpha" or "beta"))
+            {
+                if (Interlocked.Increment(ref _batches) >= 2)
+                {
+                    SecondBatchStarted.TrySetResult();
+                    await _release.WaitAsync(cancellationToken);
+                }
+            }
+
+            return await base.EmbedAsync(inputs, cancellationToken);
+        }
+    }
+
+    /// <summary>A fake whose first chunk batch fails the way a provider outage does.</summary>
+    private sealed class TransientFailureEmbeddingsClient(string[] vocabulary)
+        : RecordingEmbeddingsClient(vocabulary)
+    {
+        private int _chunkBatches;
+
+        public int Failures { get; private set; }
+
+        public override Task<EmbeddingsResponse> EmbedAsync(
+            IReadOnlyList<string> inputs,
+            CancellationToken cancellationToken
+        )
+        {
+            if (!(inputs.Count == 1 && inputs[0] is "alpha" or "beta"))
+            {
+                if (Interlocked.Increment(ref _chunkBatches) == 1)
+                {
+                    Failures++;
+                    throw new HttpRequestException(
+                        "the embeddings endpoint is unavailable",
+                        null,
+                        HttpStatusCode.ServiceUnavailable
+                    );
+                }
+            }
+
+            return base.EmbedAsync(inputs, cancellationToken);
+        }
     }
 
     /// <summary>A fake that rejects any input over its own token budget.</summary>

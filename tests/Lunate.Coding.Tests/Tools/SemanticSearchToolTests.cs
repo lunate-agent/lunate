@@ -126,7 +126,7 @@ public sealed class SemanticSearchToolTests
                     )),
             ],
             Truncated: false,
-            IndexCapped: false,
+            IndexCap: null,
             Skipped: []
         );
 
@@ -140,6 +140,78 @@ public sealed class SemanticSearchToolTests
             )
         );
         Assert.Contains("capped at", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_index_cap_marker_names_the_setting_and_says_the_index_is_incomplete()
+    {
+        SemanticSearchResult result = new(
+            [new SemanticHit("a.txt", 1, 40, "alpha", 1.0)],
+            Truncated: false,
+            IndexCap: new SemanticIndexCap(CodeChunks: 7, MarkdownChunks: 0),
+            Skipped: []
+        );
+
+        string output = SemanticSearchTool.Render("alpha", result);
+
+        Assert.Contains("capped at 7 code chunks", output, StringComparison.Ordinal);
+        Assert.Contains("tools.semanticSearch.maxChunks", output, StringComparison.Ordinal);
+        Assert.Contains("part of the workspace is not indexed", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_markdown_cap_marker_names_the_markdown_budget()
+    {
+        SemanticSearchResult result = new(
+            [new SemanticHit("a.md", 1, 40, "alpha", 1.0)],
+            Truncated: false,
+            IndexCap: new SemanticIndexCap(CodeChunks: 0, MarkdownChunks: 20_000),
+            Skipped: []
+        );
+
+        string output = SemanticSearchTool.Render("alpha", result);
+
+        Assert.Contains("capped at 20000 Markdown chunks", output, StringComparison.Ordinal);
+        Assert.Contains("part of the workspace is not indexed", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_warming_result_reports_progress_instead_of_the_no_files_result()
+    {
+        SemanticSearchResult result = new(
+            [new SemanticHit("a.txt", 1, 40, "alpha", 1.0)],
+            Truncated: false,
+            IndexCap: null,
+            Skipped: [],
+            Progress: new SemanticIndexProgress(Embedded: 3, Total: 10)
+        );
+
+        string output = SemanticSearchTool.Render("alpha", result);
+
+        Assert.Contains(
+            "index still warming: 3 of 10 chunks embedded",
+            output,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("a.txt:1-40", output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_warming_result_with_no_hit_yet_says_so_and_keeps_the_progress()
+    {
+        SemanticSearchResult result = new(
+            [],
+            Truncated: false,
+            IndexCap: null,
+            Skipped: [],
+            Progress: new SemanticIndexProgress(Embedded: 4, Total: null)
+        );
+
+        string output = SemanticSearchTool.Render("alpha", result);
+
+        Assert.Contains("4 chunks embedded so far", output, StringComparison.Ordinal);
+        Assert.Contains("no region is close enough yet", output, StringComparison.Ordinal);
+        Assert.DoesNotContain("No indexed files match", output, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -121,6 +121,24 @@ charges its embedding calls to the run as usage `embeddings`, so `/cost` groups 
 usage. The workspace index is a cache under `~/.lunate/cache/semantic-index/`, never in the
 workspace and never in a session.
 
+Enabling `semantic_search` uploads the workspace to the embeddings provider. The index covers the
+files `grep` and `find` see (the `.gitignore` chain honoured, binary files and files above 256 KiB
+skipped), splits them into chunks and sends each chunk's text to the endpoint of the profile named
+by `usages.embeddings`; a search sends the query to the same endpoint. The cache under
+`~/.lunate/cache/semantic-index/` holds only the vectors that came back, so deleting it loses the
+time needed to embed the workspace again. The upload is bounded by `tools.semanticSearch.maxChunks`
+chunks for files other than Markdown — 2,000 when unset — while Markdown has its own 20,000-chunk
+budget; a result whose index hit either cap says the index is incomplete. `lunate index status`
+reports this workspace's caches (model, chunks, size, input token limit and path) and `lunate index
+clear` deletes them; neither builds an index or sends a request.
+
+The index warms in the background at session start when the tool is enabled, so the first search
+does not pay the walk, and no file watcher is involved. A search issued before the warm-up is ready
+does not wait for it: it answers from the chunks already embedded and states how many are embedded
+of how many were found. An edit made during the session is picked up by the next search, which
+re-embeds only the changed chunks. A warm-up that fails leaves the previous cache usable and is
+retried by the next search, where the provider's reason is reported.
+
 The index caps every chunk at the resolved model's input token limit — the catalog's context window
 for that model, lowered by the profile's `contextWindow` when set — and splits a line chunk or a
 Markdown section that would exceed it before sending. The limit is recorded in the cache, so changing

@@ -49,7 +49,8 @@ internal sealed class SemanticSearchTool : ITool
     internal SemanticSearchTool(
         Workspace workspace,
         EmbeddingsBinding binding,
-        SemanticIndex? index = null
+        SemanticIndex? index = null,
+        int maxChunks = SemanticSearchSettings.DefaultMaxChunks
     )
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -60,7 +61,8 @@ internal sealed class SemanticSearchTool : ITool
                 workspace.WorktreeRoot,
                 SemanticIndex.CacheFile(workspace.WorktreeRoot, binding.ModelId),
                 binding.ModelId,
-                binding.InputTokenLimit
+                binding.InputTokenLimit,
+                maxChunks
             );
     }
 
@@ -74,6 +76,18 @@ internal sealed class SemanticSearchTool : ITool
     public JsonElement ParametersSchema => Schema;
 
     public ToolRisk Risk => ToolRisk.ReadOnly;
+
+    /// <summary>
+    /// Starts the index warm-up in the background. The frontends call this at session start, so the
+    /// first search finds what is already embedded instead of paying the whole walk; a second call
+    /// is a no-op. The warm-up is not charged to a run — at composition there is no run to attribute
+    /// it to — and it never throws; a failure is retried by the next search, which reports it.
+    /// </summary>
+    internal void Warm(CancellationToken cancellationToken) =>
+        _ = _index.WarmAsync(_binding.Client, onUsage: null, cancellationToken);
+
+    /// <summary>The index behind the tool; the composition tests pin the configured chunk cap.</summary>
+    internal SemanticIndex Index => _index;
 
     public async Task<ToolResult> ExecuteAsync(
         JsonElement args,
@@ -140,7 +154,7 @@ internal sealed class SemanticSearchTool : ITool
             );
         }
 
-        if (result.Hits.Count == 0 && result.Skipped.Count == 0)
+        if (result.Hits.Count == 0 && result.Skipped.Count == 0 && result.Progress is null)
         {
             return new ToolResult(
                 WebText.Cap(
@@ -157,14 +171,20 @@ internal sealed class SemanticSearchTool : ITool
     }
 
     /// <summary>
-    /// Renders the ranked hits: the query, one numbered line per region and the caps that actually
-    /// cut the result, then bounds the whole result — the query included — to the UTF-8 byte cap,
-    /// with a marker when the cap cut it. The cut never splits a UTF-8 sequence or a surrogate pair.
+    /// Renders the ranked hits: the query, the warm-up's progress when the index is still building,
+    /// one numbered line per region and the caps that actually cut the result, then bounds the whole
+    /// result — the query included — to the UTF-8 byte cap, with a marker when the cap cut it. The
+    /// cut never splits a UTF-8 sequence or a surrogate pair.
     /// </summary>
     internal static string Render(string query, SemanticSearchResult result)
     {
         var output = new StringBuilder();
         output.Append("query: ").Append(query).Append('\n');
+        if (result.Progress is { } progress)
+        {
+            output.Append(ProgressLine(progress)).Append('\n');
+        }
+
         var rendered = 0;
         foreach (SemanticHit hit in result.Hits)
         {
@@ -180,6 +200,15 @@ internal sealed class SemanticSearchTool : ITool
             rendered++;
         }
 
+        if (result.Hits.Count == 0 && result.Skipped.Count == 0 && result.Progress is not null)
+        {
+            output
+                .Append(
+                    "no region is close enough yet; retry once the index has warmed, or use grep"
+                )
+                .Append('\n');
+        }
+
         if (result.Truncated)
         {
             output
@@ -192,16 +221,9 @@ internal sealed class SemanticSearchTool : ITool
                 .Append('\n');
         }
 
-        if (result.IndexCapped)
+        if (result.IndexCap is { } cap)
         {
-            output
-                .Append(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"[index capped at {SemanticIndex.MaxChunks} chunks]"
-                    )
-                )
-                .Append('\n');
+            output.Append(CapMarker(cap)).Append('\n');
         }
 
         foreach (SemanticSkip skip in result.Skipped)
@@ -217,6 +239,56 @@ internal sealed class SemanticSearchTool : ITool
         }
 
         return WebText.Cap(output.ToString().TrimEnd('\n'), MaxOutputBytes, "search output");
+    }
+
+    /// <summary>
+    /// The warm-up's state as one line: how many chunks are embedded of how many were discovered, and
+    /// that the results cover only what is ready. It names the retry and grep, because the model
+    /// reads this as the reason a hit may be missing.
+    /// </summary>
+    private static string ProgressLine(SemanticIndexProgress progress)
+    {
+        string of = progress.Total is { } total
+            ? string.Create(
+                CultureInfo.InvariantCulture,
+                $"{progress.Embedded} of {total} chunks embedded"
+            )
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"{progress.Embedded} chunks embedded so far"
+            );
+        return $"[index still warming: {of} — results cover only what is ready; "
+            + "retry later or use grep for an exact string]";
+    }
+
+    /// <summary>
+    /// The incomplete-index marker: it says which budget cut the index, names the setting that bounds
+    /// the code cap, and says that the workspace is only partly indexed.
+    /// </summary>
+    private static string CapMarker(SemanticIndexCap cap)
+    {
+        List<string> parts = [];
+        if (cap.CodeChunks > 0)
+        {
+            parts.Add(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{cap.CodeChunks} code chunks (tools.semanticSearch.maxChunks)"
+                )
+            );
+        }
+
+        if (cap.MarkdownChunks > 0)
+        {
+            parts.Add(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{cap.MarkdownChunks} Markdown chunks (the fixed Markdown budget)"
+                )
+            );
+        }
+
+        return $"[index capped at {string.Join(" and ", parts)}; part of the workspace is not indexed]";
     }
 
     private static string Truncate(string value, int length) =>
