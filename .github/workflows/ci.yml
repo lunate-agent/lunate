@@ -392,15 +392,18 @@ jobs:
         shell: bash
         run: bash scripts/verify.sh --profile platform
 
-      # The patch collector runs inside the instance image, on the image's `python3` -- 3.8 on the
-      # oldest official images -- so parsing it as 3.8 syntax is weaker than running it there
-      # (#1088). The runner's own Python is newer, and `actions/setup-python` has no 3.8 build for
-      # this Ubuntu release: 3.8 is past end of life, so a newer runner image never gets one (#1091).
-      # The leg therefore installs the pinned standalone CPython 3.8 build, downloaded and
-      # checksum-verified the way the verify leg installs hyperfine, and executes the collector's
-      # check against it. `LUNATE_PYTHON38` makes that check fail rather than skip when the
-      # interpreter is missing or is not 3.8, so this leg cannot pass silently.
-      - name: Install Python 3.8 for the SWE-bench patch collector
+      # The patch collector runs inside the instance image, on the image's `python3` -- 3.6 on the
+      # oldest official images -- so parsing it is weaker than running it there (#1088, #1105). The
+      # 3.6 floor itself is pinned by the collector's check, which parses the source at 3.6 and needs
+      # no interpreter. Execution needs an interpreter, and the runner's own Python is newer:
+      # `actions/setup-python` has no 3.8 build for this Ubuntu release (3.8 is past end of life, so a
+      # newer runner image never gets one, #1091), and python-build-standalone publishes no 3.6 build
+      # at all. The leg therefore installs the pinned standalone CPython 3.8 build -- the oldest one
+      # that exists -- downloaded and checksum-verified the way the verify leg installs hyperfine, and
+      # executes the collector's check against it, where a host with a 3.6 executes it on that instead.
+      # `LUNATE_PYTHON38` makes the check fail rather than skip when the interpreter is missing or is
+      # not 3.8, so this leg cannot pass silently.
+      - name: Install Python 3.8 for the SWE-bench patch collector's executed check
         shell: bash
         run: |
           set -euo pipefail
@@ -416,7 +419,7 @@ jobs:
           tar -xzf "${RUNNER_TEMP}/${asset}" -C "${RUNNER_TEMP}/python38"
           echo "LUNATE_PYTHON38=${RUNNER_TEMP}/python38/python/bin/python3" >>"${GITHUB_ENV}"
 
-      - name: The SWE-bench patch collector on the images' Python 3.8
+      - name: The SWE-bench patch collector on an old interpreter
         shell: bash
         run: |
           set -euo pipefail

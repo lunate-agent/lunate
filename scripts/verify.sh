@@ -438,6 +438,7 @@ docs_profile() {
   step "swebench adapter"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_adapter.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_adapter_preflight.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_collector_preflight.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_run.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_arms.py"
 
@@ -593,6 +594,7 @@ platform_checks() {
   step "swebench adapter"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_adapter.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_adapter_preflight.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_collector_preflight.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_run.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_arms.py"
 

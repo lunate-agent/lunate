@@ -195,6 +195,12 @@ def check_usage(args: argparse.Namespace) -> None:
         fail("usage: --dry-run runs exactly one --instance")
     if args.preflight and len(args.instance) != 1:
         fail("usage: --preflight runs exactly one --instance")
+    if args.preflight and args.collector_preflight:
+        fail("usage: --preflight and --collector-preflight are separate modes")
+    if args.collector_preflight:
+        # The collector runs alone in the images: no model, Lunate binary, home or credential is
+        # involved, so none of them may be required for the preflight.
+        return
     if not args.model:
         fail("usage: --model <exact-model-id> is required")
     if not args.lunate_bin:

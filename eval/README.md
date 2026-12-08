@@ -97,6 +97,7 @@ the selected official records, so the evaluation sees exactly the instances that
 | `--framing <path>` | Prompt template whose text wraps the instance's problem statement, which replaces its `{{problem_statement}}` placeholder. HTML comments are stripped, so the template's equivalence note is not sent to the model. Without it the prompt is the bare issue text, exactly as before. A missing file or a template without the placeholder is a usage error before any container starts. |
 | `--tools <list>` | Comma-separated tool names passed to Lunate's own `--tools` selection inside the image, so the arm runs with exactly that tool set. Without it Lunate composes its full set. |
 | `--preflight` | Run the three semantic-search probes in the one `--instance` image with the prepared home: the binding refusal probe, the composed tool-list probe, and one real search. Write each log and exit nonzero on the first failure, including the search's own error or empty result. The sample prompt, patch and prediction are not produced. |
+| `--collector-preflight` | Read each `--instance` image's `python3` version in that image and execute the patch collector once in a container of each distinct version, against the image's `/testbed`; write `collector-preflight.json` and exit nonzero naming the version, the image and the instance when one cannot run it. No model, Lunate binary, home or credential is needed, and no patch or prediction is produced. The orchestrator runs this over the whole sample before it spends. |
 | `--max-workers <n>` | Official-evaluation workers (default `1`). |
 | `--eval-python <path>` | Interpreter that can import the official `swebench` package (default: this Python). |
 | `--docker <path>` | Docker client (default `docker`). |
@@ -120,6 +121,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/official-report.json` | The official per-instance report, when produced. |
 | `lunate-home/` | `settings.json` and `providers.json`, plus an optional `models.json`, copied from `--lunate-home` when that flag is passed. |
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
+| `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -132,17 +134,39 @@ images: it uses the image named by the dataset, or derives the official
 It sets `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` because the official images ship no libicu, and
 it keeps crash core dumps out of the patch.
 
-The collector is written for Python 3.8, the oldest interpreter the official images ship:
-`from __future__ import annotations` keeps its byte-typed annotations from being evaluated when the
-collector's functions are defined. A nonzero collector exit is recorded as `patch collector failed`
+### The patch collector
+
+The collector is written for Python 3.6, the oldest interpreter the official images ship: an
+annotation is evaluated when its function is defined there, so the collector's byte-typed return type
+is a string, and it names `stdout`/`stderr` pipes because `subprocess.run(capture_output=...)` is 3.7.
+A nonzero collector exit is recorded as `patch collector failed`
 with its traceback on the instance row, its prediction is empty, and no official evaluation is
 requested for it, so a harness bug cannot be read as an agent's empty patch. The collector's own
 `collector.log` and `collector-exit-code` stay beside the diff as evidence.
 
-The CI gate installs a Python 3.8 and executes the collector with it over a repository holding an
-edit, a new file and a crash dump; it also runs the collector's pre-fix annotation form, whose
-`TypeError` proves the interpreter is really 3.8. A host without a 3.8 interpreter parses the
-collector as 3.8 syntax, requires its deferred annotations and skips the execution.
+The collector check parses the source as Python 3.6 syntax and rejects the forms 3.6 fails where it
+counts: `from __future__ import annotations`, an annotation that evaluates a PEP 585 subscript or a
+PEP 604 union, a module-level PEP 585 subscript, and the 3.7 `subprocess` keywords. It needs no 3.6
+interpreter, so the gate enforces the floor on every run. The CI gate also installs a Python 3.8 --
+the oldest interpreter a standalone build exists for -- and executes the collector with it over a
+repository holding an edit, a new file and a crash dump; it also runs the collector's pre-#1091
+annotation form, whose `TypeError` proves the interpreter is really old. The executing check takes a
+3.6 interpreter (`LUNATE_PYTHON36` or `python3.6`) when the host has one, and a host without one
+keeps the executed 3.8 check.
+
+The source check cannot see a form its deny list does not name, and the source is not the thing that
+runs: the image's `python3` is. So the run executes the collector on the interpreters it is about to
+meet, before it spends. Before the first sample instance, `swebench_run.py` asks the adapter for a
+`--collector-preflight` over the whole sample. The adapter reads each image's `python3` version in that
+image and executes the collector once in a container of each distinct `major.minor` version, against
+the image's own `/testbed` with an empty baseline. A clean testbed can yield an empty diff, so the
+collector's exit 0 is the pass. A version that cannot run the collector, or an image whose version
+cannot be read, stops the run before the first instance: the message names the version (or the image),
+the instance it was read from and the container's own output, and no instance, patch or prediction is
+written. The record and the evidence land under `preflight/collector/` in the run tree, and a
+`--resume` over the same sample reuses a recorded pass instead of probing every image again. The
+preflight pulls each sample image once and removes an image it pulled after the probe, so it does not
+hold the whole sample on disk; it makes no model call.
 
 ### ProgramBench is out of scope
 
@@ -209,7 +233,8 @@ through the product's normal user-catalog path. The index the tool builds is cac
 committed run.
 
 Before the first sample instance of an `on` arm, the orchestrator asks the adapter for a
-`--preflight`: three probes in the first instance image with that home. The binding probe uses plain
+`--preflight`: three probes in the first instance image with that home. The collector preflight runs
+before both, once for the sample and whatever its arms (see [The patch collector](#the-patch-collector)). The binding probe uses plain
 print and a short wall-clock limit: a home whose `usages.embeddings` cannot bind makes the product
 refuse the startup (`semantic_search is enabled in 'tools.extra' but ...`, exit 2) instead of running
 without the tool, and the probe reports that line. The tool-list probe composes the same session and

@@ -18,8 +18,9 @@ FRAMING_PLACEHOLDER = "{{problem_statement}}"
 HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 
 PATCH_COLLECTOR = '''\
-from __future__ import annotations
-
+# Python 3.6 is the oldest interpreter an official instance image ships: 3.6 evaluates an annotation
+# when the function is defined, so the return type is a string, and it rejects the 3.7 `subprocess`
+# keywords `capture_output` and `text`, so the pipes are named instead.
 import subprocess
 import sys
 from pathlib import Path
@@ -27,8 +28,13 @@ from pathlib import Path
 repo, baseline_path, destination = sys.argv[1:4]
 
 
-def git(*args: str) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, check=False)
+def git(*args: str) -> "subprocess.CompletedProcess[bytes]":
+    return subprocess.run(
+        ["git", "-C", repo, *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
 
 
 def is_crash_artifact(name: str) -> bool:

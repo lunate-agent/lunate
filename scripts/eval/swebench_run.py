@@ -62,7 +62,86 @@ SWEBENCH_DIR = REPOSITORY / "eval" / "swebench"
 
 
 class PreflightError(RuntimeError):
-    """An on arm that cannot offer semantic_search; no sample instance may start."""
+    """A pre-spend check that failed; no sample instance may start."""
+
+
+def collector_preflight_path(work_root: Path) -> Path:
+    return work_root / "preflight" / "collector" / "preflight.json"
+
+
+def collector_preflight_passed(work_root: Path, subset: list[str]) -> bool:
+    """Whether this run tree records a passing collector preflight for this sample."""
+    try:
+        record = json.loads(collector_preflight_path(work_root).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return record.get("passed") is True and record.get("subset") == list(subset)
+
+
+def preflight_collector(
+    definition: dict, subset: list[str], model: dict, work_root: Path
+) -> None:
+    """Execute the patch collector once per distinct Python version in the sample, before spend.
+
+    The sample's images disagree about ``python3`` (#1105), and one lost patch is a model result
+    read wrong. The adapter reads each image's version and executes the collector in each distinct
+    one, so a version that cannot run it stops the run here rather than costing the sample. The
+    preflight is recorded under the run tree and reused by a ``--resume`` over the same sample.
+    """
+    if not subset:
+        return
+    if definition.get("_resume") and collector_preflight_passed(work_root, subset):
+        return
+    run_root = work_root / "preflight" / "collector"
+    if run_root.exists():
+        # A rerun of the same --run-id replaces its preflight evidence, as it replaces each
+        # instance's run directory; a --resume over the recorded pass returned above.
+        shutil.rmtree(run_root)
+    run_root.mkdir(parents=True, exist_ok=True)
+    command = [
+        sys.executable,
+        str(Path(definition["_adapter"]).resolve()),
+        "--collector-preflight",
+        *[item for instance_id in subset for item in ("--instance", instance_id)],
+        "--model",
+        arm_chat_model(model),
+        "--lunate-bin",
+        str(Path(definition["_lunate_bin"]).resolve()),
+        "--eval-python",
+        definition["_eval_python"],
+        "--docker",
+        definition["_docker"],
+        "--dataset-name",
+        definition["dataset"],
+        "--split",
+        definition["split"],
+        "--output-dir",
+        str(run_root),
+        "--run-id",
+        f"{arm_id(model)}-collector-preflight",
+    ]
+    env = os.environ.copy()
+    log = work_root / "logs" / f"collector-preflight-{arm_id(model)}.log"
+    result = run_command(command, cwd=REPOSITORY, env=env, log=log)
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip().splitlines()
+        reason = detail[-1] if detail else f"the adapter exited {result.returncode}"
+        raise PreflightError(f"patch collector preflight failed: {reason}")
+    adapter_record = run_root / f"{arm_id(model)}-collector-preflight" / "collector-preflight.json"
+    try:
+        versions = json.loads(adapter_record.read_text(encoding="utf-8")).get("versions") or []
+    except (OSError, ValueError):
+        versions = []
+    record = {
+        "passed": True,
+        "subset": list(subset),
+        "arm": arm_id(model),
+        "versions": versions,
+        "adapterRecord": str(adapter_record.relative_to(work_root)),
+    }
+    collector_preflight_path(work_root).write_text(
+        json.dumps(record, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
 
 
 def preflight_semantic_search(
@@ -496,6 +575,15 @@ def main(argv: list[str] | None = None) -> int:
     summary_dir = Path(args.summary_dir).resolve()
     summary_dir.mkdir(parents=True, exist_ok=True)
     failed = False
+    lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
+    if args.arm in ("lunate", "all") and lunate_models:
+        # The collector every Lunate instance writes is proven on the interpreters the sample's
+        # images run before the first instance spends; a baseline or merge pass writes none.
+        try:
+            preflight_collector(definition, subset, lunate_models[0], work_root)
+        except PreflightError as error:
+            print(f"swebench-run: {error}", file=sys.stderr)
+            return 1
     if args.arm in ("lunate", "all"):
         try:
             arm = run_arm(definition, subset, "lunate", work_root)

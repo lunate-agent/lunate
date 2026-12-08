@@ -34,6 +34,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from swebench_artifacts import redact_tree, write_run_json
+from swebench_collector_preflight import execute as execute_collector_preflight
 from swebench_execution import (
     PATCH_COLLECTOR,
     evaluate,
@@ -189,6 +190,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
             "sample"
         ),
     )
+    parser.add_argument(
+        "--collector-preflight",
+        action="store_true",
+        help=(
+            "execute the patch collector once in a container of each distinct python3 version "
+            "among the --instance images, write collector-preflight.json and exit nonzero naming "
+            "the version when one cannot run it; no model call, patch or prediction is produced"
+        ),
+    )
     parser.add_argument("--keep", action="store_true", help="keep the instance container for debugging")
     return parser.parse_args(argv)
 
@@ -238,6 +248,8 @@ def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
 
 def execute(args: argparse.Namespace) -> int:
     check_usage(args)
+    if args.collector_preflight:
+        return execute_collector_preflight(args)
     # Both decide what the model is told and which tools it may call, so they are settled before
     # Docker or an image is touched: a framing that dropped the issue would still spend the run.
     args.tools = normalize_tools(args.tools)
