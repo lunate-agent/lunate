@@ -150,6 +150,14 @@ public sealed class SemanticSearchSessionTests
         host.Scrollback.Profile.Width = 400;
         await host.WaitUntilAsync(() => host.Session.IsComposed);
 
+        // The session warmed the index in the background at composition; wait for that warm-up's
+        // cache write before the prompt. A search that arrives before a chunk is published has
+        // nothing to rank, so by design it answers with the warm-up's progress and spends no query
+        // embedding — there is then no embeddings usage to record, which is the subject here. The
+        // Windows runner's slower temp-directory walk lost that race and reddened
+        // `verify (windows-latest, 2/4)` (#1118).
+        await host.WaitUntilAsync(() => File.Exists(WarmCacheFile(host)));
+
         host.Console.SendText("please search");
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(2);
