@@ -1,6 +1,6 @@
 # Run evidence — fifty-instance-off-baseline
 
-This is the off arm of #860's first 50-instance sample. Its per-instance predictions, official
+This is the `semantic-search-off` arm of #860's first 50-instance sample (`fifty-instance-off-baseline`). Its per-instance predictions, official
 reports and working tree stayed on the run host (the Strix Halo box) and were not committed, so
 this directory names the missing evidence instead of reconstructing it.
 

@@ -1,6 +1,6 @@
 # Run evidence — fifty-instance-on-2
 
-This is the `semantic_search`-on arm of #860's first 50-instance sample, rerun after the adapter
+This is the `semantic-search-on` arm of #860's first 50-instance sample (`fifty-instance-on-2`), rerun after the adapter
 forwarded the prepared home's own credentials (PR #1055). Its per-instance predictions, official
 reports and working tree stayed on the run host (the Strix Halo box) and were not committed, so
 this directory names the missing evidence instead of reconstructing it.

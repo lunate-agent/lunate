@@ -27,10 +27,11 @@ unresolved.
 | `on` | lunate | 50 | 7 | unknown | $0.718890 | $0.102699 | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
 | `baseline` | mini-swe-agent | 27 | 24 (issue #1066 Decisions, 2026-12-08) / 18 (issue #1066 Acceptance) | 471 | unknown | unknown | 0 | unknown | unknown | unknown | unknown | issue #1066 Decisions, 2026-12-08 |
 
-The off and on arms' full-50 steps are not in the records; only their resolved counts and
-spend are. The baseline's card Acceptance records 18 resolved while the binding Decision's
-27-instance view records 24/27; both are shown rather than one being chosen without the
-per-instance reports.
+The off and on rows are the `semantic-search-off` (`fifty-instance-off-baseline`) and
+`semantic-search-on` (`fifty-instance-on-2`) arms; their full-50 steps are not in the records,
+only their resolved counts and spend. The baseline is `fifty-instance-baseline-3`. Its card
+Acceptance records 18 resolved while the binding Decision's 27-instance view records 24/27;
+both are shown rather than one being chosen without the per-instance reports.
 
 ## The 27 instances the baseline attempted
 

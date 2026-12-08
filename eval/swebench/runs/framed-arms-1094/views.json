@@ -3714,7 +3714,9 @@
           "tools": null,
           "costPerResolvedUsd": 0.088508,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
-          "instances": null
+          "instances": null,
+          "armName": "semantic-search-off",
+          "runId": "fifty-instance-off-baseline"
         },
         {
           "armId": "on",
@@ -3737,7 +3739,9 @@
           "tools": null,
           "costPerResolvedUsd": 0.102699,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
-          "instances": null
+          "instances": null,
+          "armName": "semantic-search-on",
+          "runId": "fifty-instance-on-2"
         },
         {
           "armId": "baseline",
@@ -3764,7 +3768,9 @@
           "resolvedSources": {
             "issue #1066 Decisions, 2026-12-08": 24,
             "issue #1066 Acceptance": 18
-          }
+          },
+          "armName": "baseline",
+          "runId": "fifty-instance-baseline-3"
         }
       ]
     },
@@ -3826,7 +3832,9 @@
           "resolvedSources": {
             "issue #1066 Decisions, 2026-12-08": 24,
             "issue #1066 Acceptance": 18
-          }
+          },
+          "armName": "baseline",
+          "runId": "fifty-instance-baseline-3"
         },
         {
           "armId": "framed",
@@ -5843,7 +5851,9 @@
           "tools": null,
           "costPerResolvedUsd": 0.0702,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
-          "instances": null
+          "instances": null,
+          "armName": "semantic-search-off",
+          "runId": "fifty-instance-off-baseline"
         },
         {
           "armId": "on",
@@ -5866,7 +5876,9 @@
           "tools": null,
           "costPerResolvedUsd": 0.1054,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
-          "instances": null
+          "instances": null,
+          "armName": "semantic-search-on",
+          "runId": "fifty-instance-on-2"
         }
       ]
     },
@@ -5929,7 +5941,9 @@
           "instances": null,
           "resolvedSources": {
             "issue #1066 Decisions, 2026-12-08": 14
-          }
+          },
+          "armName": "baseline",
+          "runId": "fifty-instance-baseline-3"
         },
         {
           "armId": "framed",
@@ -7165,7 +7179,9 @@
           "tools": null,
           "costPerResolvedUsd": 0.040717,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
-          "instances": null
+          "instances": null,
+          "armName": "semantic-search-off",
+          "runId": "fifty-instance-off-baseline"
         },
         {
           "armId": "on",
@@ -7188,7 +7204,9 @@
           "tools": null,
           "costPerResolvedUsd": 0.061167,
           "notRetained": "Not retained in the repository: the run host kept this arm's per-instance rows, and they are named here as missing rather than reconstructed. The aggregate is the card's dated Decision of 2026-12-08.",
-          "instances": null
+          "instances": null,
+          "armName": "semantic-search-on",
+          "runId": "fifty-instance-on-2"
         }
       ]
     },
