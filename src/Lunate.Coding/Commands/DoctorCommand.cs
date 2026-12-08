@@ -3,10 +3,11 @@ namespace Lunate.Coding;
 /// <summary>
 /// The <c>lunate doctor [--json]</c> subcommand: one offline report of the facts a bug report
 /// starts with. It reads the state/config paths, the settings and provider stores, the model
-/// catalog, the cached update answer, the terminal capabilities and whether a container engine is
-/// on <c>PATH</c>; it never makes a network request, starts no engine and never prints a secret
-/// value. Health is the required paths plus a readable settings file: 0 healthy, 1 unhealthy,
-/// 2 usage.
+/// catalog, the cached update answer, the terminal capabilities, whether a container engine is on
+/// <c>PATH</c> and what a tool-backed run has here — the resolved bash guard with its notice, the
+/// tools a print run is offered and the home the CLI bound; it never makes a network request,
+/// starts no engine, MCP server or extension host and never prints a secret value. Health is the
+/// required paths plus a readable settings file: 0 healthy, 1 unhealthy, 2 usage.
 /// </summary>
 internal static class DoctorCommand
 {
