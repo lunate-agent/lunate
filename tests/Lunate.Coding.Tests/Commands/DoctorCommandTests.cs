@@ -293,14 +293,15 @@ public sealed class DoctorCommandTests
     [Fact]
     public void The_json_run_environment_fields_carry_the_guard_the_tools_and_the_home()
     {
-        using var fixture = new Fixture(
-            settings: """
+        const string settings = """
             {
               "schemaVersion": 2,
               "model": "gpt-4.1",
               "tools": { "extra": ["grep", "semantic_search"] }
             }
-            """
+            """;
+        using var fixture = new Fixture(settings: settings, environment: name =>
+            name == LunateHome.Variable ? "/tmp/bound-home" : DefaultEnvironment(name)
         );
 
         Result result = fixture.Run("--json");
@@ -309,8 +310,8 @@ public sealed class DoctorCommandTests
         using JsonDocument document = JsonDocument.Parse(result.Output);
         JsonElement root = document.RootElement;
         Assert.Equal(
-            JsonValueKind.Null,
-            root.GetProperty("home").GetProperty("variable").ValueKind
+            LunateHome.Variable,
+            root.GetProperty("home").GetProperty("variable").GetString()
         );
         JsonElement guard = root.GetProperty("bashGuard");
         Assert.True(guard.GetProperty("enabled").GetBoolean());
@@ -326,6 +327,13 @@ public sealed class DoctorCommandTests
         Assert.Contains("read", tools);
         Assert.Contains("grep", tools);
         Assert.Contains("semantic_search", tools);
+
+        using var fallback = new Fixture(settings: settings);
+        using JsonDocument fallbackDocument = JsonDocument.Parse(fallback.Run("--json").Output);
+        Assert.Equal(
+            JsonValueKind.Null,
+            fallbackDocument.RootElement.GetProperty("home").GetProperty("variable").ValueKind
+        );
     }
 
     [Fact]
