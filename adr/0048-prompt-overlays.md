@@ -47,8 +47,10 @@ per class and one per mode, chosen from the model and the mode and recordable in
 2. **A layer may change three things: prompt text, the model-facing tool set, and limits.** Text is
    added or replaced as a whole section — never a token rewrite, so a layer stays readable beside the
    base. The tool set may be narrowed (a layer removes tools the mode offers), never widened beyond
-   what the mode offers. Limits are the step ceiling and whether the meter runs. A layer shall not
-   change the approval tier, the tool contract, the provider, the session format or the usage
+   what the mode offers. Limits are the step ceiling and whether the meter runs. **A shipped layer may
+   set the step ceiling in either direction** — a raise is a change like any other and goes through the
+   same ship gate — while **a user or project layer may only lower it**, never raise it. A layer shall
+   not change the approval tier, the tool contract, the provider, the session format or the usage
    accounting: those are not prompt concerns, and a layer that needs one is a different change.
 3. **Selection: `promptClass` on the profile, defaults per known model family, overridable at both
    scopes.** The profile gains `promptClass`, one of `frontier`, `standard` and `small`. A known model
@@ -79,15 +81,22 @@ per class and one per mode, chosen from the model and the mode and recordable in
 6. **A shipped overlay must beat the base prompt for its class, on both a prose set and a code
    sample.** An overlay ships only with a committed measurement in which it beat the base for its own
    class on the doc-search set (`eval/doc-search`, the prose question set) **and** on a SWE-bench
-   sample (`eval/swebench`, the framed arms). Both arms in each comparison run the same model, differ
-   only in the layer, and run under one cost cap; the summary is the evidence and it lands with the
-   overlay. A layer that does not beat base does not ship, and one that later stops beating it is
-   removed rather than kept for taste. The repository already has both harnesses, and the rule that a
-   benchmark framing is a committed file; the gate is what they are for.
-7. **Overlays are paid for out of the existing prompt budget, not out of a bigger one.** The composed
-   prompt stays under the 1,000-token budget the base has today. Text every class needs belongs in the
-   base; text one class needs belongs in that overlay; a layer that cannot fit is text the base has not
-   given up yet. Growing the ceiling is a separate decision with its own evidence.
+   sample (`eval/swebench`, the framed arms). Each class names a **reference model** in the eval config,
+   and the comparison runs on it. The comparison is **paired** — the same instances (or questions), the
+   same model, one cost cap, and the layer as the only difference between the arms. The overlay ships
+   only if it **resolves at least 3 more** doc-search questions or SWE-bench instances than base, **with
+   no more than 1 that base resolved and the overlay lost**. The gate applies to **every shipped layer**
+   — class overlays, family tweaks and mode overlays alike — and a mode overlay is measured **in its own
+   mode**: the `-p` overlay is judged on the SWE-bench sample run in `-p`. A layer that does not beat
+   base does not ship, and one that later stops beating it is removed rather than kept for taste. The
+   repository already has both harnesses, and the rule that a benchmark framing is a committed file; the
+   gate is what they are for.
+7. **Overlays are paid for out of the existing prompt budget, not out of a bigger one.** The
+   1,000-token budget covers **Lunate's own text only** — the base plus every layer composed onto it —
+   and **not** the `AGENTS.md` chain or the project notes, which are substituted into the base template
+   and measured as they are today. Text every class needs belongs in the base; text one class needs
+   belongs in that overlay; a layer that cannot fit is text the base has not given up yet. Growing the
+   ceiling is a separate decision with its own evidence.
 
 ## Prior art
 
@@ -122,9 +131,9 @@ per class and one per mode, chosen from the model and the mode and recordable in
 - Nothing changes until an implementing card lands: this record changes no bytes. The three cards that
   wait on it are the meter (#1109), the `-p` mode overlay (#1110) and the locator (#1111).
 - The implementing cards owe spec deltas, not only code: `agent-loop`'s composed-prompt requirement
-  (base plus layers, and where the 1,000-token budget now sits), `agent-config` for `promptClass` in
-  the settings schema and the settings reference, and `agent-sessions` for the layer record and its
-  printing.
+  (base plus layers, and that the budget covers Lunate's own text only), `agent-config` for
+  `promptClass` in the settings schema and the settings reference, and `agent-sessions` for the layer
+  record and its printing.
 
 ## Alternatives rejected
 
