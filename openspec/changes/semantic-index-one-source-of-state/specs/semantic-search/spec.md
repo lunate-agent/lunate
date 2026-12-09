@@ -6,11 +6,11 @@ The index SHALL be a cache of chunks and their embedding vectors, stored under t
 root's `cache` directory, keyed by the workspace root, the resolved embeddings model and the model's
 input token limit. The key's root SHALL be the one a session resolves — the canonical path, with
 symlinks resolved — so a workspace reached through a link and through its target name one cache,
-never two; the spelling a caller passes SHALL NOT change the key. It SHALL NOT be written inside
-the workspace and SHALL NOT be written into a session file, so deleting it loses nothing but the
-time needed to embed the workspace again. A missing, unreadable or malformed cache SHALL be treated
-as empty and rebuilt, never as an error the model sees. The cache SHALL record the input token limit
-it was built with, and a cache built with a different limit SHALL be rebuilt as if no cache existed.
+never two; the spelling a caller passes SHALL NOT change the key. It SHALL NOT be written inside the workspace and SHALL NOT be written into a
+session file, so deleting it loses nothing but the time needed to embed the workspace again. A
+missing, unreadable or malformed cache SHALL be treated as empty and rebuilt, never as an error the
+model sees. The cache SHALL record the input token limit it was built with, and a cache built with a
+different limit SHALL be rebuilt as if no cache existed.
 
 The index SHALL cover the workspace files `grep` and `find` may see: the `.gitignore` chain
 honoured, `.git` and directory symlinks excluded, binary files skipped, files above 256 KiB

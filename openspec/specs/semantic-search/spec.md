@@ -88,13 +88,11 @@ next step, never an unhandled exception.
 
 The index SHALL be a cache of chunks and their embedding vectors, stored under the Lunate state
 root's `cache` directory, keyed by the workspace root, the resolved embeddings model and the model's
-input token limit. The key's root SHALL be the one a session resolves — the canonical path, with
-symlinks resolved — so a workspace reached through a link and through its target name one cache,
-never two; the spelling a caller passes SHALL NOT change the key. It SHALL NOT be written inside
-the workspace and SHALL NOT be written into a session file, so deleting it loses nothing but the
-time needed to embed the workspace again. A missing, unreadable or malformed cache SHALL be treated
-as empty and rebuilt, never as an error the model sees. The cache SHALL record the input token limit
-it was built with, and a cache built with a different limit SHALL be rebuilt as if no cache existed.
+input token limit. It SHALL NOT be written inside the workspace and SHALL NOT be written into a
+session file, so deleting it loses nothing but the time needed to embed the workspace again. A
+missing, unreadable or malformed cache SHALL be treated as empty and rebuilt, never as an error the
+model sees. The cache SHALL record the input token limit it was built with, and a cache built with a
+different limit SHALL be rebuilt as if no cache existed.
 
 The index SHALL cover the workspace files `grep` and `find` may see: the `.gitignore` chain
 honoured, `.git` and directory symlinks excluded, binary files skipped, files above 256 KiB
@@ -122,10 +120,6 @@ the setting that bounds it.
 
 Building and updating the index SHALL start in the background at session start in every frontend
 when the tool is enabled, without a file watcher, and SHALL never block session composition.
-The warm-up's completion SHALL be observable: the tool the frontend warms SHALL expose the
-background task, and the interactive session SHALL expose it, so a caller that needs the index ready
-waits for that task instead of deriving the index's state from a cache file's path or existence.
-That observability SHALL NOT make composition or a search wait for the warm-up.
 Updating it SHALL also happen on a search: a search walks the workspace and re-embeds changed
 chunks, so an edit made during the session is indexed by the next search. A search issued before
 the warm-up is ready SHALL NOT wait for it: it SHALL rank the chunks already available — the
@@ -250,21 +244,6 @@ per request).
 - **WHEN** the index builds and `semantic_search` runs
 - **THEN** exactly that many code chunks are indexed, and the result says the index is incomplete
   and names `tools.semanticSearch.maxChunks`
-
-#### Scenario: One cache for every spelling of the workspace
-
-- **GIVEN** a workspace whose root is reached both through a symbolic link and through its target
-- **WHEN** the index writes its cache for one spelling and `lunate index status` runs with the other
-  as its working directory
-- **THEN** both name the same cache file, and the command reports the cache instead of "no cached
-  index"
-
-#### Scenario: The warm-up's completion is observable
-
-- **GIVEN** a composed session with `semantic_search` enabled
-- **WHEN** a caller awaits the warm-up task the session exposes
-- **THEN** the task completes after the cache was written, and neither composition nor a search
-  waited for it
 
 ### Requirement: A failing chunk is skipped, never fatal to the search
 
