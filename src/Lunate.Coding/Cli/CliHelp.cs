@@ -92,15 +92,17 @@ internal static class CliHelp
         );
         output.WriteLine("  lunate doctor [--json]");
         output.WriteLine(
-            "                                 print version, OS, install channel, paths,"
+            "                                 print version, OS, install channel, paths, home,"
         );
         output.WriteLine(
-            "                                 provider and model, engines, terminal and the"
+            "                                 provider and model, engines, bash guard, tools,"
         );
         output.WriteLine(
-            "                                 last update check for a bug report; --json is"
+            "                                 terminal and the last update check for a bug report;"
         );
-        output.WriteLine("                                 pasteable and no secret is printed");
+        output.WriteLine(
+            "                                 --json is pasteable and no secret is printed"
+        );
         output.WriteLine("  lunate sessions search <query> [--json]");
         output.WriteLine(
             "                                 find past turns by their text: session id, timestamp,"

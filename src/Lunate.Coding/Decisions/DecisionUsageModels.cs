@@ -262,15 +262,53 @@ internal static class DecisionUsageModels
                 return (environmentKey, profile.Model);
             }
 
-            throw new InvalidOperationException(
-                $"The environment credential '{variable}' for provider '{profile.Provider.Name}' is not set. Set {variable} before using this profile."
-            );
+            throw new InvalidOperationException(MissingEnvironmentCredential(profile, variable));
         }
 
-        throw new InvalidOperationException(
-            $"The credential helper '{reference["helper:".Length..]}' for provider '{profile.Provider.Name}' cannot be resolved by this host. Use an auth or env credential reference."
-        );
+        throw new InvalidOperationException(UnsupportedCredentialHelper(profile, reference));
     }
+
+    /// <summary>
+    /// Why an eagerly built usage client — the embeddings and image bindings — cannot resolve its
+    /// credential, or null when it can. An <c>auth:</c> reference that resolves to no key is a
+    /// failure here because the eager client asks the factory for it immediately; the deferred chat
+    /// usage stays registrable without it. The check resolves the same reference the run does but
+    /// never returns or prints the credential value.
+    /// </summary>
+    internal static string? CredentialUnavailableReason(
+        ResolvedModelProfile profile,
+        AuthStore auth,
+        Func<string, string?> environment
+    )
+    {
+        try
+        {
+            (string? key, _) = ResolveCredentialReference(profile, auth, environment);
+            if (key is { Length: > 0 })
+            {
+                return null;
+            }
+
+            string keyName = profile.Provider.CredentialReference["auth:".Length..];
+            return $"The auth reference '{keyName}' for model '{profile.Model.Id}' cannot be resolved. Add a key named '{keyName}' to auth.json or set the matching environment variable.";
+        }
+        catch (InvalidOperationException exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    private static string MissingEnvironmentCredential(
+        ResolvedModelProfile profile,
+        string variable
+    ) =>
+        $"The environment credential '{variable}' for provider '{profile.Provider.Name}' is not set. Set {variable} before using this profile.";
+
+    private static string UnsupportedCredentialHelper(
+        ResolvedModelProfile profile,
+        string reference
+    ) =>
+        $"The credential helper '{reference["helper:".Length..]}' for provider '{profile.Provider.Name}' cannot be resolved by this host. Use an auth or env credential reference.";
 
     /// <summary>
     /// The System One client: the provider's HTTP transport (shared headers, credential placement)

@@ -7,13 +7,24 @@ it in the table below.
 ## Start with `lunate doctor`
 
 `lunate doctor` prints the facts a bug report needs in one offline command: the version, OS and
-architecture, install channel, config and state paths with whether each exists, the resolved
-provider and model, whether a credential is present (never its value), container-engine
-availability, terminal capabilities and the last update-check result. Add `--json` for one
-pasteable object. It exits 0 when the state root and `settings.json` exist and the settings read,
-and 1 when a required path is missing or the settings cannot be read. On a `dotnet tool` install it
-needs the .NET 11 runtime to start at all; without it the command does not run, so check the runtime
-first ([install as a .NET tool](quickstart.md#install-as-a-net-tool)).
+architecture, install channel, config and state paths with whether each exists, the home the CLI
+bound (and whether `LUNATE_HOME` supplied it), the resolved provider and model, whether a credential
+is present (never its value), container-engine availability, the bash guard a run would use with the
+notice it would print, the names of the tools a print run is offered, terminal capabilities and the
+last update-check result. Add `--json` for one pasteable object. It exits 0 when the state root and
+`settings.json` exist and the settings read, and 1 when a required path is missing or the settings
+cannot be read; a disabled or unavailable guard and an empty tool list are reported, never health.
+On a `dotnet tool` install it needs the .NET 11 runtime to start at all; without it the command does
+not run, so check the runtime first ([install as a .NET tool](quickstart.md#install-as-a-net-tool)).
+
+The guard line is the run's own state, not a `PATH` guess: `bash guard: none; probe: not run` with a
+`notice:` line is the unconfined case a container prints on every start, and `bash guard: bwrap;
+probe: success` means commands run wrapped. The `tools:` line is the built-in set a `-p` run is
+actually offered on this machine, so a configured tool the run cannot register is not in it: a
+`tools not offered:` line names that tool and the reason, for example `semantic_search` with no
+`usages.embeddings` profile that resolves or with its credential variable unset — that run refuses
+to start rather than quietly dropping the tool. Extension- and MCP-provided tools appear only when
+a run starts and are not part of the report.
 
 ## Start with the message
 

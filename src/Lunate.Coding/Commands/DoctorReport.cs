@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Lunate.Ai;
 using Lunate.Tui;
 
 namespace Lunate.Coding;
@@ -43,6 +44,16 @@ internal sealed record DoctorSeams
     public Func<DateTimeOffset>? Clock { get; init; }
 
     public string? Version { get; init; }
+
+    // The run-environment seams: the guard's targets, probe and shell, and the directory its
+    // Landlock rules are anchored to. Production leaves them null.
+    public GuardTarget? BashGuardTarget { get; init; }
+
+    public GuardProbe? BashGuardProbe { get; init; }
+
+    public ResolvedShell? Shell { get; init; }
+
+    public string? WorkingDirectory { get; init; }
 }
 
 internal sealed record DoctorPath(string Path, bool Exists);
@@ -53,6 +64,43 @@ internal sealed record DoctorCredential(string State, string? Source)
 }
 
 internal sealed record DoctorContainerEngines(bool Docker, bool Podman, string? Selected);
+
+/// <summary>The state root the CLI bound and the variable that supplied it, null for the default.</summary>
+internal sealed record DoctorHome(string Path, string? Variable);
+
+/// <summary>The guard state a run would resolve here, with the notice it would print.</summary>
+internal sealed record DoctorGuard(BashGuardStatus Status, string? Notice)
+{
+    internal static DoctorGuard Disabled { get; } = new(BashGuardStatus.Disabled, null);
+}
+
+/// <summary>A configured tool the run would not register, with the reason the run gives.</summary>
+internal sealed record DoctorToolRefusal(string Name, string Reason);
+
+/// <summary>The offered tool names plus the configured names the run cannot register here.</summary>
+internal sealed record DoctorToolPlan(
+    IReadOnlyList<string> Offered,
+    IReadOnlyList<DoctorToolRefusal> NotOffered
+);
+
+/// <summary>
+/// The resolved model fact and the sources a usage resolves against. A null <see cref="Catalog"/> means
+/// the sources could not be read, and <see cref="Error"/> names why; the tool list then reports every
+/// configured usage-backed tool as not offered instead of guessing.
+/// </summary>
+internal sealed record DoctorModelSources(
+    string? Provider,
+    string? Model,
+    DoctorCredential Credential,
+    IReadOnlyList<ProviderEntry> Providers,
+    ModelCatalog? Catalog,
+    string? Error,
+    Func<ResolvedModelProfile, string?>? UsageCredentialReason = null
+)
+{
+    internal static DoctorModelSources None { get; } =
+        new(null, null, DoctorCredential.Absent, [], null, null);
+}
 
 internal sealed record DoctorTerminal(
     bool Interactive,
@@ -77,10 +125,14 @@ internal sealed record DoctorReport(
     string InstallChannel,
     DoctorPath Config,
     DoctorPath State,
+    DoctorHome Home,
     string? Provider,
     string? Model,
     DoctorCredential Credential,
     DoctorContainerEngines ContainerEngines,
+    DoctorGuard BashGuard,
+    IReadOnlyList<string> Tools,
+    IReadOnlyList<DoctorToolRefusal> ToolsNotOffered,
     DoctorTerminal Terminal,
     DoctorUpdateCheck UpdateCheck,
     IReadOnlyList<string> Problems
@@ -91,7 +143,7 @@ internal sealed record DoctorReport(
     /// <summary>
     /// Collects every fact without a provider request, container start or update-check request.
     /// Only the required paths and a readable settings file decide <see cref="Problems"/>; an
-    /// optional fact such as an engine, cache or model stays a report value.
+    /// optional fact such as an engine, cache, model, guard or tool list stays a report value.
     /// </summary>
     internal static DoctorReport Collect(DoctorSeams seams)
     {
@@ -122,13 +174,14 @@ internal sealed record DoctorReport(
         }
 
         AgentSettings? settings = DoctorFacts.ReadSettings(settingsPath, environment, problems);
-        (string? provider, string? model, DoctorCredential credential) = DoctorFacts.ResolveModel(
+        DoctorModelSources model = DoctorFacts.ResolveModel(
             settings,
             authPath,
             providerStorePath,
             seams.ModelsPath,
             environment
         );
+        DoctorToolPlan tools = DoctorTools.Plan(settings, model);
 
         bool interactive = seams.IsInteractive ?? DoctorFacts.IsInteractive(environment);
         TerminalCapabilities capabilities = TerminalCapabilities.Detect(
@@ -148,15 +201,19 @@ internal sealed record DoctorReport(
             ),
             Config: config,
             State: state,
-            Provider: provider,
-            Model: model,
-            Credential: credential,
+            Home: new DoctorHome(statePath, DoctorFacts.HomeVariable(seams, environment)),
+            Provider: model.Provider,
+            Model: model.Model,
+            Credential: model.Credential,
             ContainerEngines: DoctorFacts.ContainerEngineFact(
                 settings,
                 isWindows,
                 environment,
                 seams.ExecutableAvailable
             ),
+            BashGuard: DoctorFacts.GuardFact(settings, seams),
+            Tools: tools.Offered,
+            ToolsNotOffered: tools.NotOffered,
             Terminal: new DoctorTerminal(
                 interactive,
                 DoctorFacts.ColorName(capabilities.Color),
