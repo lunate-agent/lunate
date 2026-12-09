@@ -119,7 +119,9 @@ accepted. With no `embeddings` usage, or a profile that cannot resolve, the tool
 the model even when `tools.extra` names it; the run prints one notice naming the key. Every search
 charges its embedding calls to the run as usage `embeddings`, so `/cost` groups them under their own
 usage. The workspace index is a cache under `~/.lunate/cache/semantic-index/`, never in the
-workspace and never in a session.
+workspace and never in a session. The cache is keyed by the workspace root a session resolves — the
+canonical path, with symlinks resolved — so a directory reached through a link shares its cache with
+the directory it points at instead of building a second one.
 
 Enabling `semantic_search` uploads the workspace to the embeddings provider. The index covers the
 files `grep` and `find` see (the `.gitignore` chain honoured, binary files and files above 256 KiB

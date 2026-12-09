@@ -709,8 +709,9 @@ internal sealed partial class InteractiveSession : IDisposable
         }
 
         // The index warms here, once per session and only when the final tool set kept the tool:
-        // composition never waits for it, and a search during the warm-up reports its progress.
-        HarnessFactory.WarmSemanticIndex(_tools, ct);
+        // composition never waits for it, and a search during the warm-up reports its progress. The
+        // task is kept so a caller that needs the index ready can await it (see SemanticWarmUp).
+        SemanticWarmUp = HarnessFactory.WarmSemanticIndex(_tools, ct);
         _workspaceTools = HarnessFactory.CreateWorkspaceTools(
             root => _extensions?.ComposeTools(new Workspace(root)) ?? [],
             [.. _inheritedTools.Where(tool => _extensions?.IsWorkspaceBoundTool(tool) != true)],
@@ -1285,6 +1286,16 @@ internal sealed partial class InteractiveSession : IDisposable
 
     /// <summary>Whether composition finished; false while the session composes.</summary>
     internal bool IsComposed => _composed;
+
+    /// <summary>
+    /// The semantic index's warm-up as composition started it: the background task that writes the
+    /// index cache, or null when the tool is not enabled or not offered. It never faults and
+    /// composition never waits for it (ADR-0047), so this is the signal a caller that needs the
+    /// index ready waits on. Without it, a caller had to derive readiness from the cache file's
+    /// path and existence, and the cost test's search lost that race on the Windows runner's slower
+    /// temp-directory walk (run 48004469306, #1116/#1118/#1124).
+    /// </summary>
+    internal Task? SemanticWarmUp { get; private set; }
 
     /// <summary>
     /// Reads the scrollback as one consistent snapshot: a commit is several line writes under

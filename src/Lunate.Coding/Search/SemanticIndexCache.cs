@@ -32,11 +32,21 @@ internal static class SemanticIndexCache
     internal static string Root =>
         Path.Combine(Path.Combine(LunateHome.Store, "cache", "semantic-index"));
 
+    /// <summary>
+    /// The workspace a cache is keyed by: the root a session resolves, with symlinks resolved
+    /// (ADR-0016's canonical path), so the spelling a caller passes cannot name a second cache. On
+    /// macOS a temp root is reached through <c>/var</c>, a link into <c>/private/var</c>, and hashing
+    /// the two spellings separately reddened <c>verify (macos-latest, 1/2)</c> in run 48004469306
+    /// (#1117, #1119).
+    /// </summary>
+    private static string CanonicalRoot(string workspaceRoot) =>
+        Workspace.Canonicalize(workspaceRoot);
+
     /// <summary>The cache file for a workspace and resolved embeddings model.</summary>
     internal static string FileFor(string workspaceRoot, string modelId) =>
         Path.Combine(
             Root,
-            string.Concat(Hash8(Path.GetFullPath(workspaceRoot)), "-", Hash8(modelId), ".json")
+            string.Concat(Hash8(CanonicalRoot(workspaceRoot)), "-", Hash8(modelId), ".json")
         );
 
     /// <summary>
@@ -48,7 +58,7 @@ internal static class SemanticIndexCache
     /// </summary>
     internal static IReadOnlyList<string> FilesFor(string workspaceRoot)
     {
-        string prefix = Hash8(Path.GetFullPath(workspaceRoot)) + "-";
+        string prefix = Hash8(CanonicalRoot(workspaceRoot)) + "-";
         try
         {
             return
