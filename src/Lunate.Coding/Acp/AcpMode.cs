@@ -182,8 +182,9 @@ internal static class AcpMode
                             warn: notice => interaction.Notify(notice)
                         );
                         // The index warms per session/new: the editor's first search should not pay
-                        // the walk. The warm-up never blocks the session and never throws.
-                        HarnessFactory.WarmSemanticIndex(harness.Tools, ct);
+                        // the walk. The warm-up never blocks the session and never throws; ACP has no
+                        // caller that needs the task, so the completion ends here.
+                        _ = HarnessFactory.WarmSemanticIndex(harness.Tools, ct);
                         return harness;
                     },
                     ct

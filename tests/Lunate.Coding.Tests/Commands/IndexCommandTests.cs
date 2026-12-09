@@ -14,16 +14,15 @@ public sealed class IndexCommandTests
     public void Status_lists_each_cache_with_its_model_chunks_size_limit_and_path()
     {
         using var workspace = new TempDirectory();
-        string root = SessionRoot(workspace.Root);
-        string first = WriteCache(root, "fake/embed", "alpha", "beta");
-        string second = WriteCache(root, "other/embed", "alpha");
+        string first = WriteCache(workspace.Root, "fake/embed", "alpha", "beta");
+        string second = WriteCache(workspace.Root, "other/embed", "alpha");
         try
         {
             (int exitCode, string output, string errors) = Run(["status"], workspace.Root);
 
             Assert.Equal(0, exitCode);
             Assert.Equal("", errors);
-            Assert.Contains(root, output, StringComparison.Ordinal);
+            Assert.Contains(workspace.WorkspaceRoot, output, StringComparison.Ordinal);
             Assert.Contains("fake/embed", output, StringComparison.Ordinal);
             Assert.Contains("2 chunks", output, StringComparison.Ordinal);
             Assert.Contains("input limit 8192", output, StringComparison.Ordinal);
@@ -47,14 +46,14 @@ public sealed class IndexCommandTests
         Assert.Equal(0, exitCode);
         Assert.Equal("", errors);
         Assert.Contains("no cached index", output, StringComparison.Ordinal);
-        Assert.Empty(SemanticIndex.CacheFilesFor(SessionRoot(workspace.Root)));
+        Assert.Empty(SemanticIndex.CacheFilesFor(workspace.WorkspaceRoot));
     }
 
     [Fact]
     public void Status_reports_an_unreadable_cache_as_unreadable()
     {
         using var workspace = new TempDirectory();
-        string file = SemanticIndex.CacheFile(SessionRoot(workspace.Root), "fake/embed");
+        string file = SemanticIndex.CacheFile(workspace.Root, "fake/embed");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "{not json");
         try
@@ -107,6 +106,54 @@ public sealed class IndexCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Contains("nothing to clear", output, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// One workspace has one cache whatever spelling its root arrives in: a working directory
+    /// reached through a symbolic link names the same cache as its target. On macOS that is how a
+    /// temp root arrives (<c>/var/folders/…</c> is a link into <c>/private/var</c>), which is what
+    /// reddened <c>verify (macos-latest, 1/2)</c> in run 48004469306 while the harness wrote the
+    /// cache under the link's spelling. The link is built here on every platform, so the check
+    /// covers the class on Linux too, where it is cheap.
+    /// </summary>
+    [Fact]
+    public void One_workspace_has_one_cache_whatever_spelling_its_root_arrives_in()
+    {
+        using var temp = new TempDirectory();
+        string target = temp.File("target");
+        Directory.CreateDirectory(target);
+        string link = temp.File("link");
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or PlatformNotSupportedException
+            )
+        {
+            Assert.Skip("this platform does not let the test create a directory symlink");
+        }
+
+        string written = WriteCache(link, "fake/embed", "alpha");
+        try
+        {
+            Assert.Equal(written, SemanticIndex.CacheFile(target, "fake/embed"));
+            Assert.Equal([written], SemanticIndex.CacheFilesFor(target));
+
+            (int exitCode, string output, string errors) = Run(["status"], target);
+
+            Assert.Equal(0, exitCode);
+            Assert.Equal("", errors);
+            Assert.Contains(written, output, StringComparison.Ordinal);
+        }
+        finally
+        {
+            DeleteCache(link, "fake/embed");
+            DeleteCache(target, "fake/embed");
+        }
     }
 
     /// <summary>
@@ -300,7 +347,7 @@ public sealed class IndexCommandTests
     private static void ProbeInsideWorkspace()
     {
         string worktree = Environment.GetEnvironmentVariable(WorktreeVariable)!;
-        string file = SemanticIndex.CacheFile(SessionRoot(worktree), "fake/embed");
+        string file = SemanticIndex.CacheFile(worktree, "fake/embed");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "{}");
 
@@ -329,17 +376,9 @@ public sealed class IndexCommandTests
         return (exitCode, output.ToString(), errors.ToString());
     }
 
-    /// <summary>
-    /// The workspace root a session resolves: <see cref="Workspace"/> canonicalizes the working
-    /// directory, so a cache keyed by the root a session used must be written with the same spelling.
-    /// On macOS a temp root is reached through <c>/var</c>, a symlink to <c>/private/var</c>, and the
-    /// two spellings would otherwise name two different cache files.
-    /// </summary>
-    private static string SessionRoot(string path) => new Workspace(path).WorktreeRoot;
-
     private static string WriteCache(string workspaceRoot, string model, params string[] chunks)
     {
-        string file = SemanticIndex.CacheFile(SessionRoot(workspaceRoot), model);
+        string file = SemanticIndex.CacheFile(workspaceRoot, model);
         List<(string Path, string Digest, float[] Vector)> entries = [];
         for (var index = 0; index < chunks.Length; index++)
         {
@@ -363,7 +402,7 @@ public sealed class IndexCommandTests
     {
         foreach (string model in models)
         {
-            string file = SemanticIndex.CacheFile(SessionRoot(workspaceRoot), model);
+            string file = SemanticIndex.CacheFile(workspaceRoot, model);
             if (File.Exists(file))
             {
                 File.Delete(file);
