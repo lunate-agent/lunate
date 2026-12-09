@@ -1,0 +1,12 @@
+Two binary blobs in this instance's submitted patch were elided from the commit so the
+lane's secret scan does not trip on random key-shaped bytes inside compressed data. The
+text hunks are untouched; the official report.json is the scored record.
+
+original predictions.jsonl sha256: 7d5459088334462749fbe083720fba3dffc11a816e89f33fa3087f1b620ebfcd
+original bytes: 10339858
+patch bytes after elision: 1780
+elided: Django-3.2-py3-none-any.whl (literal 7881999, 143042 base85 lines, 9440757 chars)
+elided: asgiref-3.4.1-py3-none-any.whl (literal 25019, 460 base85 lines, 30360 chars)
+elided: pytz-2026.6-py2.py3-none-any.whl (literal 506321, 7270 base85 lines, 479760 chars)
+elided: sqlparse-0.4.4-py3-none-any.whl (literal 41183, 757 base85 lines, 49947 chars)
+elided: typing_extensions-4.1.1-py3-none-any.whl (literal 26844, 509 base85 lines, 33564 chars)

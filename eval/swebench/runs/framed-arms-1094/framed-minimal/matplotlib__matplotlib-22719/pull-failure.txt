@@ -1,0 +1,14 @@
+Resolving "swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-22719" using unqualified-search registries (/home/daniel/swebench-860/registries.conf)
+Trying to pull docker.io/swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-22719:latest...
+Getting image source signatures
+Copying blob sha256:53752545c9b26814a5dadb2ac5d26e71ee039f17d72ee04fbc55e8e14a42966e
+Copying blob sha256:079027039e9d5fa1677dd462c60fd9240097243a87ff8a124fffbd16f909c266
+Copying blob sha256:39a945af8df2ad9343f141c82355d3f2c4b576d432eda34c460d630607462b60
+Copying blob sha256:fd3f01088aa854fa99907bd918d9bc8146064c2f452aae3e07d61a6244ca9968
+Copying blob sha256:407de719c2d3bde9e1d31481e451ac465ef6cdcf90f48b446b000dd907979233
+Copying blob sha256:0ddda5039dab8b2772d0f65857071df489438384259b8fabd0a7882656cf8ca0
+Copying blob sha256:c9925af9e3361ffc1d0f2bf6551d4d891619b9ff53baa00c13b88d677f9999db
+Copying blob sha256:dfca1b1f53953890c52240f6d7d31df8914b070b9a03843d692073253ca3fa2e
+Copying blob sha256:0ae6aa8a693b07963f98d3898d1b5333ca9c5a6ed0c2d4df824bc167144a4528
+Copying blob sha256:4f4fb700ef54461cfa02571ae0db9a0dc1e0cdb5577484a6d75e68dc38e8acc1
+Error: unable to copy from source docker://swebench/sweb.eval.x86_64.matplotlib_1776_matplotlib-22719:latest: copying system image from manifest list: writing blob: adding layer with blob "sha256:0ae6aa8a693b07963f98d3898d1b5333ca9c5a6ed0c2d4df824bc167144a4528"/""/"sha256:0bf180b90766fff6188dcb15e24061e9e0f575420b02915919699f55b824cb56": unpacking failed (error: exit status 1; output: potentially insufficient UIDs or GIDs available in user namespace (requested 197609:197121 for /testbed/build/qhull-2020.2): Check /etc/subuid and /etc/subgid if configured locally and run "podman system migrate": lchown /testbed/build/qhull-2020.2: invalid argument)
