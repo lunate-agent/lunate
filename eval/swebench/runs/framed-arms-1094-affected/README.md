@@ -2,7 +2,7 @@
 
 This directory holds #1105's rerun of the 15 instances the pre-fix patch collector lost, after the
 collector was made to run on Python 3.6. The cap was $1.00 and was not reached (`capReached:
-false`). [`summary.json`](summary.json) is the orchestrator's own summary,
+false`, reported spend $0.675485). [`summary.json`](summary.json) is the orchestrator's own summary,
 [`summary.md`](summary.md) its rendered form.
 
 The 15 instances are the 11 `django__django-*` instances the main run lost to the collector defect

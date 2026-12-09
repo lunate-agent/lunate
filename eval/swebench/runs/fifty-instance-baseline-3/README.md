@@ -2,10 +2,12 @@
 
 The `baseline` arm of #860's sample: mini-swe-agent on the budget model, after the baseline counted
 each per-instance report instead of only the latest (PR #1068). It attempted 27 of the 50 instances
-and is never padded to 50. The run's own rows are [`summary.json`](summary.json): 27 rows, 24
-resolved, 471 steps, 0 rows at the 50-step ceiling, $0.214433 priced spend plus one unpriced
-matplotlib row, 2388 s wall time. The rows settle the difference the earlier stub recorded: the
-27-instance view is **24/27**, not the 18 the card's Acceptance carried.
+and is never padded to 50. It ran under a $1.80 cap that the run reached; the reported spend is
+unpriced because one row is unpriced, and its priced sum is $0.214433. The run's own rows are
+[`summary.json`](summary.json): 27 rows, 24
+resolved, 471 steps, 0 rows at the 50-step ceiling, 2388 s wall time. The rows settle the difference
+the earlier stub recorded: the 27-instance view is **24/27**, not the 18 the card's Acceptance
+carried.
 
 ## What is committed here
 

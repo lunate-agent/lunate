@@ -3,6 +3,7 @@
 The `semantic-search-off` arm of #860's 50-instance sample: the budget model as the product ships it, no framing,
 no prepared home. The per-instance evidence is committed here — `lunate/semantic-search-off-<instance>/predictions.jsonl`
 and, where the instance was scored, `report.json` — and the run's own rows are `summary.json`.
+The run had a $2.50 cap that was not reached (reported spend $0.796574).
 
 Committed rows: 50 attempted, 9 resolved,
 2139 steps, $0.7966,

@@ -2,7 +2,8 @@
 
 This directory holds the per-instance evidence of #1094's three framed arms on the 50-instance
 sample, run on 2026-12-08 with the pinned definition in
-[`eval/swebench/run.json`](../../run.json). The summary is the orchestrator's own
+[`eval/swebench/run.json`](../../run.json), under a $3.00 cap that was not reached ($2.159046
+reported). The summary is the orchestrator's own
 [`summary.json`](summary.json); [`summary.md`](summary.md) is its rendered form, and
 [`views.json`](views.json) / [`views.md`](views.md) compose the combined, all-50, baseline-27,
 clean-16 and affected-15 views the card reads from the committed rows of all five runs.
