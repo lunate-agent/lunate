@@ -177,6 +177,17 @@ internal static class WaitBudgets
     public static readonly TimeSpan ProviderProbeTimeout = TimeSpan.FromMilliseconds(50);
 
     /// <summary>
+    /// The latency a test's fake embeddings wire adds to every answer. A search that arrives before
+    /// the warm-up has published a chunk answers with its progress line and spends no query
+    /// embedding, so a test that needs that embedding to reach the provider has to wait for the
+    /// warm-up. Making the wire this slow turns the race into a certainty — the search loses it
+    /// without the wait and wins it with one, whatever the runner's speed — instead of leaving it to
+    /// the machine, which is how the warm-up race reddened the slower Windows and PowerShell legs
+    /// (#1116, #1118, #1124). It is an input to the code under test, not a ceiling on a wait.
+    /// </summary>
+    public static readonly TimeSpan SlowEmbeddings = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>
     /// The request timeout the web-tool tests hand <c>web_search</c> and <c>web_fetch</c>. It is an
     /// input to the code under test, not a wait the test performs: the stub handler answers from
     /// memory, so a test that expects an answer exits long before this number, and the ceiling only

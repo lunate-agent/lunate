@@ -24,7 +24,7 @@ public sealed class SemanticSearchSessionTests
         using InteractiveSessionHost host = CreateHost(
             temp,
             out _,
-            embeddingsDelay: TimeSpan.FromMilliseconds(150)
+            embeddingsDelay: WaitBudgets.SlowEmbeddings
         );
         try
         {
