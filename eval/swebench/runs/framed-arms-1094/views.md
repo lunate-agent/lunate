@@ -234,7 +234,7 @@ The off, on and baseline runs' per-instance rows are committed (`summary.json` i
 directory), and the off and on runs also commit their per-instance `predictions.jsonl` and, for
 a scored instance, `report.json`. What is not retained:
 
-- **The baseline's per-instance predictions and official reports.** The run host kept only the
+- **The baseline's per-instance predictions and official reports.** The committed tree holds only the
   matplotlib instance's empty prediction line (`baseline/predictions.jsonl`) and
   `django__django-17087`'s report (`baseline/report.json`). The other 26 instances' predictions and
   reports were not retained, so all 27 rows point their `workDir` at that one artifact directory.

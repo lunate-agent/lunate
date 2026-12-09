@@ -19,9 +19,9 @@ carried.
 
 ## What is not retained
 
-The run host kept only those two artifacts of the 27 instances' per-instance evidence. Of the 27
-instances, 26 submitted a patch. The 26 other prediction lines and 25 of the 26 official reports
-were not retained and are **not reconstructed** here. All 27 rows therefore record the same
+The committed tree holds only those two artifacts of the 27 instances' per-instance evidence. Of the
+27 instances, 26 submitted a patch. The 26 other prediction lines and 25 of the 26 official reports
+are not retained and are **not reconstructed** here. All 27 rows therefore record the same
 `workDir`, `eval/swebench/runs/fifty-instance-baseline-3/baseline`, which holds exactly the two files
 above; a reader can follow it to `django__django-17087`'s official verdict and the matplotlib
 instance's empty prediction, and to nothing else. The 24/27 count is the run's own record in
