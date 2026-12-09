@@ -25,8 +25,10 @@ worktree.
 - [`eval/README.md`](../../../README.md) — the three-arm sample, the off-fresh control and how the
   results are read.
 - [`eval/swebench/run.json`](../../run.json) — the pinned definition and the baseline record.
-- [`framed-arms-1094/views.md`](views.md) and [`views.json`](views.json) — the all-50, baseline-27,
-  clean-16 and affected-15 views.
+- [`framed-arms-1094/views.md`](views.md) and [`views.json`](views.json) — the combined view (each
+  Lunate arm on all 50 and on the baseline's 27, with #1105's rerun rows substituted for the
+  collector-lost instances), the all-50 and baseline-27 views as the runs ran, the clean-16
+  cross-check and the affected-15 view, every arm's per-instance rows included.
 - [`framed-arms-1094/summary.json`](summary.json) and [`summary.md`](summary.md) — the framed arms'
   150 per-instance rows.
 - [`framed-arms-1094-affected/summary.json`](../framed-arms-1094-affected/summary.json) and
@@ -35,8 +37,9 @@ worktree.
   of the keep/remove reading.
 - [`../fifty-instance-off-baseline/README.md`](../fifty-instance-off-baseline/README.md),
   [`../fifty-instance-on-2/README.md`](../fifty-instance-on-2/README.md) and
-  [`../fifty-instance-baseline-3/README.md`](../fifty-instance-baseline-3/README.md) — the three
-  missing runs' evidence READMEs, which name the aggregates that survive and the rows that do not.
+  [`../fifty-instance-baseline-3/README.md`](../fifty-instance-baseline-3/README.md) — the three #860
+  arms' evidence READMEs: the off and on runs' committed per-instance predictions and reports, and
+  the baseline's declared non-retention of all but two artifacts.
 
 ## Closes
 

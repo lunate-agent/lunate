@@ -261,12 +261,19 @@ python3 scripts/eval/swebench_run.py --arm all \
 
 The #1094 sample's committed results are in
 [`runs/framed-arms-1094/`](runs/framed-arms-1094/) and its collector rerun in
-[`runs/framed-arms-1094-affected/`](runs/framed-arms-1094-affected/). The first run's
-[`views.md`](runs/framed-arms-1094/views.md) carries the all-50 view, the 27 instances the baseline
-attempted, the clean 16 no Lunate arm lost to the collector defect and the 15 collector-affected
-instances before and after the #1105 fix. The baseline, off and on runs' per-instance rows were kept
-on the run host and are not in the repository; the views name their aggregates from the card's
-Decision and declare the missing rows rather than reconstructing them. `semantic_search` stays an
+[`runs/framed-arms-1094-affected/`](runs/framed-arms-1094-affected/). The three #860 arms are committed
+beside them: [`runs/fifty-instance-off-baseline/`](runs/fifty-instance-off-baseline/),
+[`runs/fifty-instance-on-2/`](runs/fifty-instance-on-2/) and
+[`runs/fifty-instance-baseline-3/`](runs/fifty-instance-baseline-3/). The views in
+[`views.md`](runs/framed-arms-1094/views.md) are computed from all five runs' committed per-instance
+rows. **The combined view is the headline:** each Lunate arm on all 50 with #1105's rerun rows
+substituted for the instances it lost to the collector defect, and the same rows on the 27 the baseline
+attempted, beside the baseline. The all-50 and baseline-27 views as each run ran, the clean 16 no Lunate
+arm lost and the 15 collector-affected instances before and after the #1105 fix stay as cross-checks.
+The off and on runs' per-instance predictions and official reports are committed; the baseline's were
+not retained, so its README names the two artifacts that survive and its 27 rows share that one
+`workDir`. Limit hits are recomputed as `steps == 50`, because the harness's per-row `limit` field is
+null in every row. `semantic_search` stays an
 opt-in tool, off by default: it was called 0 times in 50 by both SWE-bench arms, and on the
 doc-search prose eval its hint beat a plain grep hint by 2 of 25 questions (17 vs 15), a hint effect
 rather than a reason to switch the default.

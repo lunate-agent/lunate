@@ -1,0 +1,6 @@
+This arm-instance never started: the official matplotlib eval image would not unpack on the run host
+(`lchown … invalid argument`, the layer carries Windows UIDs — host subuid/subgid, not the agent), the
+same failure the framed arms' nine slots record in
+`eval/swebench/runs/framed-arms-1094/<arm>/matplotlib__matplotlib-*/`. The run host's pull log was not
+retained, so it is not reproduced here. There is no prediction for this arm-instance, and it counts as
+unresolved; the committed row records `hasPatch: false`, `steps: 0` and `failure: "exit 1"`.
