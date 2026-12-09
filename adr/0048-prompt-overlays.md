@@ -121,6 +121,10 @@ per class and one per mode, chosen from the model and the mode and recordable in
   provider or a credential, and is not trusted like an extension.
 - Nothing changes until an implementing card lands: this record changes no bytes. The three cards that
   wait on it are the meter (#1109), the `-p` mode overlay (#1110) and the locator (#1111).
+- The implementing cards owe spec deltas, not only code: `agent-loop`'s composed-prompt requirement
+  (base plus layers, and where the 1,000-token budget now sits), `agent-config` for `promptClass` in
+  the settings schema and the settings reference, and `agent-sessions` for the layer record and its
+  printing.
 
 ## Alternatives rejected
 
