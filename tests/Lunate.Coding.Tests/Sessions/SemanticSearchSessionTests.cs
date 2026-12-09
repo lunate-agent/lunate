@@ -19,7 +19,13 @@ public sealed class SemanticSearchSessionTests
     public async Task A_search_records_an_embeddings_usage_the_cost_report_shows()
     {
         using var temp = new TempDirectory();
-        using InteractiveSessionHost host = CreateHost(temp, out _);
+        // A slow embeddings wire: the search can only charge a query embedding by waiting for the
+        // warm-up, never by outrunning it on a fast machine.
+        using InteractiveSessionHost host = CreateHost(
+            temp,
+            out _,
+            embeddingsDelay: TimeSpan.FromMilliseconds(150)
+        );
         try
         {
             await DriveSessionAsync(host);
@@ -46,9 +52,12 @@ public sealed class SemanticSearchSessionTests
             await host.WaitUntilAsync(() => transport.Requests > 0);
             Assert.Empty(host.Client.RequestOptions);
 
-            // Wait for the warm-up's own cache write before the session stops, so the cleanup below
-            // cannot race a still-running background task.
-            await host.WaitUntilAsync(() => File.Exists(WarmCacheFile(host)));
+            // The session hands out its own warm-up: a caller waits for that task, not for a cache
+            // path it re-derived (the shape that reddened three legs in run 48004469306).
+            Task warmUp = Assert.IsAssignableFrom<Task>(host.Session.SemanticWarmUp);
+            await host.WaitUntilAsync(() => warmUp.IsCompleted);
+            Assert.True(warmUp.IsCompletedSuccessfully);
+            Assert.True(File.Exists(WarmCacheFile(host)));
             host.Console.Complete();
             await run;
         }
@@ -61,11 +70,15 @@ public sealed class SemanticSearchSessionTests
     /// <summary>
     /// The session host with the fixture's models, settings and provider, and the embeddings wire as
     /// the provider transport. The caller writes the workspace files before running the session: the
-    /// workspace is the host's own temp root, and the session composes on its first run.
+    /// workspace is the host's own temp root, and the session composes on its first run. A
+    /// <paramref name="embeddingsDelay"/> answers every embeddings request slowly, so a test cannot
+    /// pass this file by winning the warm-up race — it has to wait for the warm-up (the deterministic
+    /// form of the Windows reds #1118/#1124).
     /// </summary>
     private static InteractiveSessionHost CreateHost(
         TempDirectory temp,
-        out EmbeddingsTransport transport
+        out EmbeddingsTransport transport,
+        TimeSpan embeddingsDelay = default
     )
     {
         string modelsPath = temp.File("models.json");
@@ -85,7 +98,7 @@ public sealed class SemanticSearchSessionTests
         );
 
         GatedChatClient chat = null!;
-        var embeddings = new EmbeddingsTransport();
+        var embeddings = new EmbeddingsTransport { Delay = embeddingsDelay };
         transport = embeddings;
         var factory = new ChatClientFactory(
             NullLoggerFactory.Instance,
@@ -124,11 +137,12 @@ public sealed class SemanticSearchSessionTests
     }
 
     /// <summary>
-    /// The default index cache is keyed by the workspace's canonical root (the tool's
-    /// <see cref="Workspace"/> resolves symlinks), which is what the session warmed and wrote.
+    /// The default index cache is keyed by the workspace's canonical root, which is the root a
+    /// session resolves; the key function owns that spelling, so a test asks it instead of
+    /// canonicalizing by hand (the hand-rolled spelling is what broke #1117).
     /// </summary>
     private static string WarmCacheFile(InteractiveSessionHost host) =>
-        SemanticIndex.CacheFile(new Workspace(host.Temp.Root).WorktreeRoot, "embedding-model");
+        SemanticIndex.CacheFile(host.Temp.Root, "embedding-model");
 
     private static void DeleteCache(InteractiveSessionHost host)
     {
@@ -150,18 +164,24 @@ public sealed class SemanticSearchSessionTests
         host.Scrollback.Profile.Width = 400;
         await host.WaitUntilAsync(() => host.Session.IsComposed);
 
-        // The session warmed the index in the background at composition; wait for that warm-up's
-        // cache write before the prompt. A search that arrives before a chunk is published has
-        // nothing to rank, so by design it answers with the warm-up's progress and spends no query
-        // embedding — there is then no embeddings usage to record, which is the subject here. The
-        // Windows runner's slower temp-directory walk lost that race and reddened
-        // `verify (windows-latest, 2/4)` (#1118).
-        await host.WaitUntilAsync(() => File.Exists(WarmCacheFile(host)));
+        // Wait for the warm-up the session started, through the task it hands out. A search that
+        // arrives before a chunk is published answers with the progress line and spends no query
+        // embedding, so `/cost` would have no embeddings usage to show — the race that reddened
+        // `verify (windows-latest, 2/4)` and the PowerShell leg in run 48004469306 (#1116, #1118,
+        // #1124). The transport answers slowly, so the race is lost by construction without this
+        // wait and won by construction with it.
+        Task warmUp = Assert.IsAssignableFrom<Task>(host.Session.SemanticWarmUp);
+        await host.WaitUntilAsync(() => warmUp.IsCompleted);
+        Assert.True(warmUp.IsCompletedSuccessfully);
 
         host.Console.SendText("please search");
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(2);
 
+        // The command goes in once the turn is over: a prompt typed while the second stream is still
+        // running is held as input, and its Enter is not a submit. The slow transport makes the
+        // difference visible, so the wait is what keeps the command from being dropped.
+        await host.WaitUntilAsync(() => !host.Session.IsRunning);
         host.Console.SendText("/cost");
         host.Console.SendEnter();
         string report = await InteractiveSessionCommandTests.WaitForScrollbackAsync(
@@ -213,11 +233,15 @@ public sealed class SemanticSearchSessionTests
 
     /// <summary>
     /// The provider's embeddings wire: one vector per input, with usage, and a request count so a
-    /// test can tell that the warm-up reached the provider.
+    /// test can tell that the warm-up reached the provider. <see cref="Delay"/> holds every answer
+    /// back, which is how a test makes the warm-up race deterministic instead of leaving it to the
+    /// runner's speed.
     /// </summary>
     private sealed class EmbeddingsTransport : HttpMessageHandler
     {
         private int _requests;
+
+        public TimeSpan Delay { get; init; }
 
         public int Requests => Volatile.Read(ref _requests);
 
@@ -226,6 +250,7 @@ public sealed class SemanticSearchSessionTests
             CancellationToken cancellationToken
         )
         {
+            await Task.Delay(Delay, cancellationToken);
             Interlocked.Increment(ref _requests);
             string body = request.Content is null
                 ? "{}"

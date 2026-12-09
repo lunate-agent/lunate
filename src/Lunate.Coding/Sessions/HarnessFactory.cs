@@ -154,15 +154,19 @@ internal static class HarnessFactory
     /// <summary>
     /// Starts the semantic index's warm-up for a composed session. The frontends call this once,
     /// right after they build the main tool registry; a registry without the tool (not enabled, or
-    /// not offered) does nothing, and a child workspace factory never calls it.
+    /// not offered) does nothing, and a child workspace factory never calls it. The background task
+    /// is returned so the caller can hand it out instead of a cache path: composition never waits for
+    /// it (ADR-0047), but a caller that needs the index ready can await it.
     /// </summary>
-    internal static void WarmSemanticIndex(ToolRegistry tools, CancellationToken cancellationToken)
+    internal static Task? WarmSemanticIndex(
+        ToolRegistry tools,
+        CancellationToken cancellationToken
+    )
     {
         ArgumentNullException.ThrowIfNull(tools);
-        if (tools.Find(SemanticSearchTool.ToolName) is SemanticSearchTool semantic)
-        {
-            semantic.Warm(cancellationToken);
-        }
+        return tools.Find(SemanticSearchTool.ToolName) is SemanticSearchTool semantic
+            ? semantic.Warm(cancellationToken)
+            : null;
     }
 
     /// <summary>

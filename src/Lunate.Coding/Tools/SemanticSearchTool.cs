@@ -80,11 +80,13 @@ internal sealed class SemanticSearchTool : ITool
     /// <summary>
     /// Starts the index warm-up in the background. The frontends call this at session start, so the
     /// first search finds what is already embedded instead of paying the whole walk; a second call
-    /// is a no-op. The warm-up is not charged to a run — at composition there is no run to attribute
-    /// it to — and it never throws; a failure is retried by the next search, which reports it.
+    /// is a no-op and returns the first task. The warm-up is not charged to a run — at composition
+    /// there is no run to attribute it to — and it never throws; a failure is retried by the next
+    /// search, which reports it. The task is returned so the caller can hand out the completion
+    /// instead of leaving a caller to derive readiness from the cache file.
     /// </summary>
-    internal void Warm(CancellationToken cancellationToken) =>
-        _ = _index.WarmAsync(_binding.Client, onUsage: null, cancellationToken);
+    internal Task Warm(CancellationToken cancellationToken) =>
+        _index.WarmAsync(_binding.Client, onUsage: null, cancellationToken);
 
     /// <summary>The index behind the tool; the composition tests pin the configured chunk cap.</summary>
     internal SemanticIndex Index => _index;

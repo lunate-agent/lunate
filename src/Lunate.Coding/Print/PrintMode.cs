@@ -914,8 +914,9 @@ internal static class PrintMode
             throw new ToolFilterException(error!);
         }
 
-        // The index warms at session start, before the first prompt, and never blocks composition.
-        HarnessFactory.WarmSemanticIndex(tools, ct);
+        // The index warms at session start, before the first prompt, and never blocks composition;
+        // print mode has no caller that needs the task, so the completion ends here.
+        _ = HarnessFactory.WarmSemanticIndex(tools, ct);
 
         if (session is { } active)
         {
