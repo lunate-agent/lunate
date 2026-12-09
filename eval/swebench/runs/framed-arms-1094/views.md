@@ -25,14 +25,14 @@ Each framed arm's 15 collector-lost instances are replaced by #1105's rerun rows
 instances; `off` and `on` lost none to the collector defect, so their rows stand as they ran.
 Without the substitution the same arms read framed 12, framed-minimal 10 and off-fresh 8.
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
-| `framed` | lunate | 50 | 22 | 1852 | $0.699114 | $0.031778 | 0 | 7429.0 + 3 unknown | 16077743 / 452415 | 28 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
-| `framed-minimal` | lunate | 50 | 20 | 1918 | $0.778655 | $0.038933 | 0 | 8228.0 + 3 unknown | 14309517 / 593363 | 27 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
-| `off-fresh` | lunate | 50 | 16 | 2198 | $0.840924 | $0.052558 | 0 | 8604.0 + 3 unknown | 18646349 / 561232 | 38 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
-| `off` | lunate | 50 | 9 | 2139 | $0.796574 | $0.088508 | 0 | 5982.0 + 3 unknown | 18191644 / 570477 | 37 | 0 | fifty-instance-off-baseline |
-| `on` | lunate | 50 | 7 | 1873 | $0.718890 | $0.102699 | 0 | 6831.0 + 3 unknown | 16337810 / 499167 | 27 | 0 | fifty-instance-on-2 |
+| Arm | Tool | Framing | Tools | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | n/a | n/a | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
+| `framed` | lunate | framings/swebench-task-template.md | all tools | 50 | 22 | 1852 | $0.699114 | $0.031778 | 0 | 7429.0 + 3 unknown | 16077743 / 452415 | 28 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
+| `framed-minimal` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 50 | 20 | 1918 | $0.778655 | $0.038933 | 0 | 8228.0 + 3 unknown | 14309517 / 593363 | 27 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
+| `off-fresh` | lunate | none | all tools | 50 | 16 | 2198 | $0.840924 | $0.052558 | 0 | 8604.0 + 3 unknown | 18646349 / 561232 | 38 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
+| `off` | lunate | none | all tools | 50 | 9 | 2139 | $0.796574 | $0.088508 | 0 | 5982.0 + 3 unknown | 18191644 / 570477 | 37 | 0 | fifty-instance-off-baseline |
+| `on` | lunate | none | all tools | 50 | 7 | 1873 | $0.718890 | $0.102699 | 0 | 6831.0 + 3 unknown | 16337810 / 499167 | 27 | 0 | fifty-instance-on-2 |
 
 † substituted from [`framed-arms-1094-affected`](../framed-arms-1094-affected/summary.json) after #1105's collector fix (`framed`: 15 row(s); `framed-minimal`: 15 row(s); `off-fresh`: 15 row(s)).
 The baseline is mini-swe-agent: it records no `semantic_search` calls (the column reads `n/a`) and no token usage (0 / 0 means not recorded). One matplotlib row is unpriced, so its arm spend is the priced sum plus that row.
@@ -42,14 +42,14 @@ The baseline is mini-swe-agent: it records no `semantic_search` calls (the colum
 The same combined rows filtered to the baseline's 27, beside the baseline. Eleven of the 15
 collector-affected instances are inside this view.
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
-| `framed` | lunate | 27 | 13 | 954 | $0.361259 | $0.027789 | 0 | 3984.0 + 1 unknown | 7737106 / 229299 | 12 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
-| `framed-minimal` | lunate | 27 | 12 | 971 | $0.398512 | $0.033209 | 0 | 4269.0 + 1 unknown | 6975100 / 302666 | 11 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
-| `off-fresh` | lunate | 27 | 9 | 1190 | $0.445402 | $0.049489 | 0 | 4983.0 + 1 unknown | 9753244 / 275127 | 20 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
-| `off` | lunate | 27 | 6 | 1208 | $0.421155 | $0.070193 | 0 | 3163.0 + 1 unknown | 9952933 / 286086 | 21 | 0 | fifty-instance-off-baseline |
-| `on` | lunate | 27 | 3 | 888 | $0.316213 | $0.105404 | 0 | 3020.0 + 1 unknown | 7002863 / 215793 | 9 | 0 | fifty-instance-on-2 |
+| Arm | Tool | Framing | Tools | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | n/a | n/a | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
+| `framed` | lunate | framings/swebench-task-template.md | all tools | 27 | 13 | 954 | $0.361259 | $0.027789 | 0 | 3984.0 + 1 unknown | 7737106 / 229299 | 12 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
+| `framed-minimal` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 27 | 12 | 971 | $0.398512 | $0.033209 | 0 | 4269.0 + 1 unknown | 6975100 / 302666 | 11 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
+| `off-fresh` | lunate | none | all tools | 27 | 9 | 1190 | $0.445402 | $0.049489 | 0 | 4983.0 + 1 unknown | 9753244 / 275127 | 20 | 0 | framed-arms-1094, with framed-arms-1094-affected rows substituted |
+| `off` | lunate | none | all tools | 27 | 6 | 1208 | $0.421155 | $0.070193 | 0 | 3163.0 + 1 unknown | 9952933 / 286086 | 21 | 0 | fifty-instance-off-baseline |
+| `on` | lunate | none | all tools | 27 | 3 | 888 | $0.316213 | $0.105404 | 0 | 3020.0 + 1 unknown | 7002863 / 215793 | 9 | 0 | fifty-instance-on-2 |
 
 † substituted from [`framed-arms-1094-affected`](../framed-arms-1094-affected/summary.json) after #1105's collector fix (`framed`: 11 row(s); `framed-minimal`: 11 row(s); `off-fresh`: 11 row(s)).
 The baseline is mini-swe-agent: it records no `semantic_search` calls (the column reads `n/a`) and no token usage (0 / 0 means not recorded). One matplotlib row is unpriced, so its arm spend is the priced sum plus that row.
@@ -91,14 +91,14 @@ Nine framed arm-instances (the three matplotlib images) never started because th
 not unpack on the host (`lchown … invalid argument`); they have no prediction and count as
 unresolved. The off and on arms' three matplotlib slots never started for the same reason.
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
-| `framed` | lunate | 50 | 12 | 1880 | $0.679867 | $0.056656 | 0 | 6651.0 + 3 unknown | 16394591 / 460137 | 31 | 15 | framed-arms-1094 |
-| `framed-minimal` | lunate | 50 | 10 | 1827 | $0.692404 | $0.069240 | 0 | 6901.0 + 3 unknown | 13392713 / 532925 | 25 | 15 | framed-arms-1094 |
-| `off-fresh` | lunate | 50 | 8 | 2132 | $0.786775 | $0.098347 | 0 | 7914.0 + 3 unknown | 18027792 / 546281 | 35 | 15 | framed-arms-1094 |
-| `off` | lunate | 50 | 9 | 2139 | $0.796574 | $0.088508 | 0 | 5982.0 + 3 unknown | 18191644 / 570477 | 37 | 0 | fifty-instance-off-baseline |
-| `on` | lunate | 50 | 7 | 1873 | $0.718890 | $0.102699 | 0 | 6831.0 + 3 unknown | 16337810 / 499167 | 27 | 0 | fifty-instance-on-2 |
+| Arm | Tool | Framing | Tools | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | n/a | n/a | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
+| `framed` | lunate | framings/swebench-task-template.md | all tools | 50 | 12 | 1880 | $0.679867 | $0.056656 | 0 | 6651.0 + 3 unknown | 16394591 / 460137 | 31 | 15 | framed-arms-1094 |
+| `framed-minimal` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 50 | 10 | 1827 | $0.692404 | $0.069240 | 0 | 6901.0 + 3 unknown | 13392713 / 532925 | 25 | 15 | framed-arms-1094 |
+| `off-fresh` | lunate | none | all tools | 50 | 8 | 2132 | $0.786775 | $0.098347 | 0 | 7914.0 + 3 unknown | 18027792 / 546281 | 35 | 15 | framed-arms-1094 |
+| `off` | lunate | none | all tools | 50 | 9 | 2139 | $0.796574 | $0.088508 | 0 | 5982.0 + 3 unknown | 18191644 / 570477 | 37 | 0 | fifty-instance-off-baseline |
+| `on` | lunate | none | all tools | 50 | 7 | 1873 | $0.718890 | $0.102699 | 0 | 6831.0 + 3 unknown | 16337810 / 499167 | 27 | 0 | fifty-instance-on-2 |
 
 The baseline is mini-swe-agent: it records no `semantic_search` calls (the column reads `n/a`) and no token usage (0 / 0 means not recorded). One matplotlib row is unpriced, so its arm spend is the priced sum plus that row.
 
@@ -138,14 +138,14 @@ is the same 27 as the runs stand.
 | `django__django-17087` | resolved, 11 steps, $0.004765 | unresolved, 23 steps, $0.005313 | resolved, 19 steps, $0.005246 | resolved, 50 steps, $0.015923 | resolved, 50 steps, $0.014525 | resolved, 19 steps, $0.005064 |
 | `matplotlib__matplotlib-22719` | unresolved, 0 steps, unknown | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 |
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
-| `framed` | lunate | 27 | 7 | 956 | $0.331402 | $0.047343 | 0 | 2990.0 + 1 unknown | 7748474 / 228784 | 14 | 11 | framed-arms-1094 |
-| `framed-minimal` | lunate | 27 | 6 | 914 | $0.336124 | $0.056021 | 0 | 3005.0 + 1 unknown | 6368715 / 260091 | 10 | 11 | framed-arms-1094 |
-| `off-fresh` | lunate | 27 | 5 | 1190 | $0.420028 | $0.084006 | 0 | 4519.0 + 1 unknown | 9817113 / 283666 | 20 | 11 | framed-arms-1094 |
-| `off` | lunate | 27 | 6 | 1208 | $0.421155 | $0.070193 | 0 | 3163.0 + 1 unknown | 9952933 / 286086 | 21 | 0 | fifty-instance-off-baseline |
-| `on` | lunate | 27 | 3 | 888 | $0.316213 | $0.105404 | 0 | 3020.0 + 1 unknown | 7002863 / 215793 | 9 | 0 | fifty-instance-on-2 |
+| Arm | Tool | Framing | Tools | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | n/a | n/a | 27 | 24 | 471 | $0.214433 + 1 unpriced | unknown | n/a | 2388.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
+| `framed` | lunate | framings/swebench-task-template.md | all tools | 27 | 7 | 956 | $0.331402 | $0.047343 | 0 | 2990.0 + 1 unknown | 7748474 / 228784 | 14 | 11 | framed-arms-1094 |
+| `framed-minimal` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 27 | 6 | 914 | $0.336124 | $0.056021 | 0 | 3005.0 + 1 unknown | 6368715 / 260091 | 10 | 11 | framed-arms-1094 |
+| `off-fresh` | lunate | none | all tools | 27 | 5 | 1190 | $0.420028 | $0.084006 | 0 | 4519.0 + 1 unknown | 9817113 / 283666 | 20 | 11 | framed-arms-1094 |
+| `off` | lunate | none | all tools | 27 | 6 | 1208 | $0.421155 | $0.070193 | 0 | 3163.0 + 1 unknown | 9952933 / 286086 | 21 | 0 | fifty-instance-off-baseline |
+| `on` | lunate | none | all tools | 27 | 3 | 888 | $0.316213 | $0.105404 | 0 | 3020.0 + 1 unknown | 7002863 / 215793 | 9 | 0 | fifty-instance-on-2 |
 
 The baseline is mini-swe-agent: it records no `semantic_search` calls (the column reads `n/a`) and no token usage (0 / 0 means not recorded). One matplotlib row is unpriced, so its arm spend is the priced sum plus that row.
 
@@ -172,14 +172,14 @@ The 16 of those 27 that no Lunate arm lost to the collector defect. Excluded: `d
 | `django__django-17087` | resolved, 11 steps, $0.004765 | unresolved, 23 steps, $0.005313 | resolved, 19 steps, $0.005246 | resolved, 50 steps, $0.015923 | resolved, 50 steps, $0.014525 | resolved, 19 steps, $0.005064 |
 | `matplotlib__matplotlib-22719` | unresolved, 0 steps, unknown | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 | unresolved, 0 steps, $0.000000 |
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` | mini-swe-agent | 16 | 14 | 263 | $0.127143 + 1 unpriced | unknown | n/a | 1398.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
-| `framed` | lunate | 16 | 7 | 583 | $0.205091 | $0.029299 | 0 | 1749.0 + 1 unknown | 4957291 / 134867 | 9 | 0 | framed-arms-1094 |
-| `framed-minimal` | lunate | 16 | 6 | 590 | $0.233144 | $0.038857 | 0 | 1990.0 + 1 unknown | 4560830 / 172231 | 8 | 0 | framed-arms-1094 |
-| `off-fresh` | lunate | 16 | 5 | 682 | $0.240574 | $0.048115 | 0 | 2487.0 + 1 unknown | 5715596 / 157654 | 11 | 0 | framed-arms-1094 |
-| `off` | lunate | 16 | 6 | 712 | $0.244278 | $0.040713 | 0 | 1773.0 + 1 unknown | 6102937 / 154266 | 13 | 0 | fifty-instance-off-baseline |
-| `on` | lunate | 16 | 3 | 516 | $0.183458 | $0.061153 | 0 | 1693.0 + 1 unknown | 4187129 / 117932 | 5 | 0 | fifty-instance-on-2 |
+| Arm | Tool | Framing | Tools | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `baseline` | mini-swe-agent | n/a | n/a | 16 | 14 | 263 | $0.127143 + 1 unpriced | unknown | n/a | 1398.0 | 0 / 0 | 0 | 0 | fifty-instance-baseline-3 |
+| `framed` | lunate | framings/swebench-task-template.md | all tools | 16 | 7 | 583 | $0.205091 | $0.029299 | 0 | 1749.0 + 1 unknown | 4957291 / 134867 | 9 | 0 | framed-arms-1094 |
+| `framed-minimal` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 16 | 6 | 590 | $0.233144 | $0.038857 | 0 | 1990.0 + 1 unknown | 4560830 / 172231 | 8 | 0 | framed-arms-1094 |
+| `off-fresh` | lunate | none | all tools | 16 | 5 | 682 | $0.240574 | $0.048115 | 0 | 2487.0 + 1 unknown | 5715596 / 157654 | 11 | 0 | framed-arms-1094 |
+| `off` | lunate | none | all tools | 16 | 6 | 712 | $0.244278 | $0.040713 | 0 | 1773.0 + 1 unknown | 6102937 / 154266 | 13 | 0 | fifty-instance-off-baseline |
+| `on` | lunate | none | all tools | 16 | 3 | 516 | $0.183458 | $0.061153 | 0 | 1693.0 + 1 unknown | 4187129 / 117932 | 5 | 0 | fifty-instance-on-2 |
 
 The baseline is mini-swe-agent: it records no `semantic_search` calls (the column reads `n/a`) and no token usage (0 / 0 means not recorded). One matplotlib row is unpriced, so its arm spend is the priced sum plus that row.
 
@@ -211,14 +211,14 @@ field the 2026-12-09 Decision replaces.
 | `scikit-learn__scikit-learn-14894` | resolved, 21 steps, $0.008621 | resolved, 27 steps, $0.014058 | resolved, 50 steps, $0.018766 | unresolved, 13 steps, $0.005644 | unresolved, 43 steps, $0.015086 | unresolved, 23 steps, $0.008756 |
 | `scikit-learn__scikit-learn-9288` | resolved, 16 steps, $0.009120 | resolved, 50 steps, $0.016560 | resolved, 50 steps, $0.020928 | unresolved, 50 steps, $0.021033 | unresolved, 8 steps, $0.003671 | unresolved, 23 steps, $0.010501 |
 
-| Arm | Tool | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `framed` | lunate | 15 | 10 | 431 | $0.179596 | $0.017960 | 0 | 2466.0 | 3168858 / 116029 | 3 | 0 | framed-arms-1094-affected |
-| `framed-minimal` | lunate | 15 | 10 | 514 | $0.223547 | $0.022355 | 0 | 2789.0 | 3325757 / 179409 | 4 | 0 | framed-arms-1094-affected |
-| `off-fresh` | lunate | 15 | 8 | 685 | $0.272342 | $0.034043 | 0 | 3133.0 | 5533570 / 171435 | 12 | 0 | framed-arms-1094-affected |
-| `framed-before-fix` | lunate | 15 | 0 | 459 | $0.160350 | unknown | 0 | 1688.0 | 3485706 / 123751 | 6 | 15 | framed-arms-1094 |
-| `framed-minimal-before-fix` | lunate | 15 | 0 | 423 | $0.137296 | unknown | 0 | 1462.0 | 2408953 / 118971 | 2 | 15 | framed-arms-1094 |
-| `off-fresh-before-fix` | lunate | 15 | 0 | 619 | $0.218192 | unknown | 0 | 2443.0 | 4915013 / 156484 | 9 | 15 | framed-arms-1094 |
+| Arm | Tool | Framing | Tools | Attempted | Resolved | Steps | Spend | $/resolved | Search calls | Wall time (s) | In / out tokens | Limit hits | Collector-lost | Source |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `framed` | lunate | framings/swebench-task-template.md | all tools | 15 | 10 | 431 | $0.179596 | $0.017960 | 0 | 2466.0 | 3168858 / 116029 | 3 | 0 | framed-arms-1094-affected |
+| `framed-minimal` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 15 | 10 | 514 | $0.223547 | $0.022355 | 0 | 2789.0 | 3325757 / 179409 | 4 | 0 | framed-arms-1094-affected |
+| `off-fresh` | lunate | none | all tools | 15 | 8 | 685 | $0.272342 | $0.034043 | 0 | 3133.0 | 5533570 / 171435 | 12 | 0 | framed-arms-1094-affected |
+| `framed-before-fix` | lunate | framings/swebench-task-template.md | all tools | 15 | 0 | 459 | $0.160350 | unknown | 0 | 1688.0 | 3485706 / 123751 | 6 | 15 | framed-arms-1094 |
+| `framed-minimal-before-fix` | lunate | framings/swebench-task-template.md | read, write, edit, bash | 15 | 0 | 423 | $0.137296 | unknown | 0 | 1462.0 | 2408953 / 118971 | 2 | 15 | framed-arms-1094 |
+| `off-fresh-before-fix` | lunate | none | all tools | 15 | 0 | 619 | $0.218192 | unknown | 0 | 2443.0 | 4915013 / 156484 | 9 | 15 | framed-arms-1094 |
 
 ## The keep/remove reading
 
