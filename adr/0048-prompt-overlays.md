@@ -22,13 +22,14 @@ The second axis is the mode. `-p` has nobody to approve a tool call and no inter
 so the tool set and the step and meter shape differ from an interactive session — differences that
 today live in flags and settings rather than in the prompt that describes them to the model.
 
-Two measurements make this a decision rather than an opinion. #1094's framed SWE-bench arms showed
-that the text wrapped around the issue, not the step limit, moves how a model spends its steps: the
-`framed` and `framed-minimal` arms are the same harness with a committed task template around the
-issue, and the comparison is read against an unframed control from the same run. The doc-search eval
-measures whether a prompt hint changes what an agent finds in prose, and its `tool-off-grep-hint` arm
-is the control that makes a hinted arm's win attributable. Prompt text is a measurable variable in
-this repository now.
+Two measurements make this a decision rather than an opinion. #1094 added the framed SWE-bench arms
+so the gap to mini-swe-agent can be read as the framing rather than the step limit: `framed` and
+`framed-minimal` are the same harness with a committed task template around the issue, and the
+comparison is read against an unframed control from the same run, with the framing and the tool
+selection recorded beside every row. The doc-search eval measures whether a prompt hint changes what
+an agent finds in prose, and its `tool-off-grep-hint` arm is the control that makes a hinted arm's win
+attributable. Prompt text is a measurable variable in this repository now, so it belongs in the
+product rather than only in eval definitions.
 
 The maintainer settled the direction on #1108: the prompt becomes a minimal base plus overlays, one
 per class and one per mode, chosen from the model and the mode and recordable in the session.
@@ -71,9 +72,10 @@ per class and one per mode, chosen from the model and the mode and recordable in
    recorded by name and in composition order. The record rides the existing prompt-section entry
    (and, for a tool-set or limit effect, the existing tools entry), so no session-format version bump
    is needed for it. A session can print its layers — name, order and whether each was defaulted or
-   chosen — without a model call. A record is history and an instruction is current: a resume is a new
-   run on the current binary, so it recomposes and records the layers it now runs with rather than
-   replaying a stored layer text. **This card records that requirement; it implements none of it.**
+   chosen — without a model call. A layer is instruction, not history: the record says what a run
+   composed, but a resume recomposes from the current binary and records the layers it now runs with
+   rather than replaying a stored layer text, unlike the `--system-prompt` directive, whose recorded
+   section does replay. **This card records that requirement; it implements none of it.**
 6. **A shipped overlay must beat the base prompt for its class, on both a prose set and a code
    sample.** An overlay ships only with a committed measurement in which it beat the base for its own
    class on the doc-search set (`eval/doc-search`, the prose question set) **and** on a SWE-bench
@@ -112,8 +114,9 @@ per class and one per mode, chosen from the model and the mode and recordable in
   `/model` already does. The Anthropic cache breakpoints do not move.
 - The size budget makes a class overlay compete for the base's text. The `small` overlay will be the
   longest and the most expensive to justify, which is where the ship gate earns its keep.
-- Every prompt edit becomes a measured change: two comparison runs per shipped overlay. Cheap prompt
-  tweaks are over; they are also the kind of tweak #1094 showed to be load-bearing.
+- Every prompt edit becomes a measured change: two comparison runs per shipped overlay. A cheap prompt
+  tweak is no longer a free change, which is the point: #1094's framed arms and the doc-search eval
+  exist because the text around a task is worth measuring before it ships.
 - A user layer is configuration, not code: it can change text and narrow tools, cannot define a
   provider or a credential, and is not trusted like an extension.
 - Nothing changes until an implementing card lands: this record changes no bytes. The three cards that
@@ -137,5 +140,6 @@ per class and one per mode, chosen from the model and the mode and recordable in
   number, and it spends the frontier model's tokens on text the overlay exists to scope.
 - **Making `promptClass` a required setting.** Every session would have to configure the prompt to get
   a decent one, and the default would be whatever a user guessed.
-- **Shipping an overlay on the author's judgement.** #1094 showed a prompt change is measurable and
-  can be measured the wrong way; without the ship gate an overlay is taste with a version number.
+- **Shipping an overlay on the author's judgement.** The doc-search eval's grep-hint control exists
+  because a prompt change is easy to measure in a way that credits the wrong thing; without the ship
+  gate an overlay is taste with a version number.
