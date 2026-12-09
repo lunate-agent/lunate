@@ -240,7 +240,8 @@ a scored instance, `report.json`. What is not retained:
   reports were not retained, so all 27 rows point their `workDir` at that one artifact directory.
   They are not reconstructed.
 - **The three never-started matplotlib slots of the off and on runs.** The image would not unpack
-  on the host; there is no prediction in the committed tree, and the row records `exit 1`.
+  on the host; there is no prediction in the committed tree, each slot carries a
+  `pull-failure.txt` note matching the framed arms' nine, and the row records `exit 1`.
 - **The trajectories and the rest of the run hosts' working trees** for every run here; the
   per-instance predictions and official reports under each `workDir` are the committed evidence.
 
