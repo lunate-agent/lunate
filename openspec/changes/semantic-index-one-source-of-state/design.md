@@ -14,7 +14,7 @@ ADR-0047 keeps both rules. What it does not say is who answers them. Until now n
 task on the floor. Every caller — the tool, the two index commands, the tests — rebuilt the answer
 from its own assumptions, and the push that introduced the feature (#1107, `95eb5e48`) failed three
 legs when those assumptions were wrong on a slower runner and on a symlinked `TMPDIR` (#1116,
-#1117, #1118) and again later (#1124).
+#1117, #1118, #1123) and again later (#1124).
 
 The work is a correctness change inside `Lunate.Coding`, constrained by ADR-0016 (a workspace path
 is canonicalized with symlinks resolved) and ADR-0047 (the warm-up does not block composition or a

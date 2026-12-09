@@ -2,7 +2,8 @@
 
 The reds of 2026-12-08/09 are one defect seen five times: the semantic index did not hand out its
 own state, so every caller rebuilt it — and three leg runs rebuilt it wrongly on the same push.
-The five cards are #1116, #1117, #1118, #1124 (their pull requests #1121, #1119, #1120, #1125).
+The five cards are #1116, #1117, #1118, #1123 and #1124 (pull requests #1121, #1119, #1120
+and #1125; #1123 was filed as a duplicate of #1117 and #1119's fix covers it).
 
 The evidence:
 
@@ -11,10 +12,12 @@ The evidence:
   jobs at once: `verify-powershell (windows)` (#1116, PR #1121), `verify (macos-latest, 1/2)`
   (#1117, PR #1119) and `verify (windows-latest, 2/4)` (#1118, PR #1120). Each of the three cards
   records "The run was red at attempt 1 and again in the rerun at attempt 2" — not a runner flake.
-- Push `067757970786ac79e32c96ea02038d33e8ce9a17`, run `48024903481`, red the same
-  `verify (windows-latest, 2/4)` (#1124, PR #1125); `#1125` records that its annotations name
+- Push `067757970786ac79e32c96ea02038d33e8ce9a17`, run `48024903481`, red two jobs again:
+  `verify (windows-latest, 2/4)` (#1124, PR #1125), whose annotations name
   `Lunate.Coding.Tests.SemanticSearchSessionTests.A_search_records_an_embeddings_usage_the_cost_report_shows`
-  and that the commit predates #1120's fix.
+  and whose commit predates #1120's fix; and `verify (macos-latest, 1/2)` (#1123), whose annotations
+  name the same three `IndexCommandTests` as #1119's run. #1123 is the duplicate of #1117 that
+  needs closing; #1119's fix covers it and it has no pull request of its own.
 - #1119 names its cause: "The three tests wrote their semantic-index cache under the temp
   directory's own spelling and then ran `lunate index status` / `lunate index clear`, which resolve
   the workspace the way a session does: `Workspace` canonicalizes the working directory. On macOS
@@ -29,8 +32,9 @@ One root cause covers all five: **#1107 gave the index two pieces of state — t
 warm-up's readiness — that nothing but the index could answer, and every caller answered them from
 its own assumptions instead.** The same push then failed by runner: the slower Windows and
 PowerShell legs lost the warm-up race (#1116, #1118, #1124), and macOS's symlinked `TMPDIR` broke
-the cache key (#1117). Two symptoms, one defect: state without an owner. The fixes landed in
-attempts and each stayed local (#1119 in the test file, #1120 in one test method), so the shape —
+the cache key (#1117, and its duplicate #1123). Two symptoms, one defect: state without an owner.
+The fixes landed in attempts and each stayed local (#1119 in the test file, #1120 in one test
+method), so the shape —
 a test reconstructing the index's state — could recur, and did: #1125 was #1118 again on a later
 push.
 
