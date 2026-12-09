@@ -158,10 +158,7 @@ internal static class HarnessFactory
     /// is returned so the caller can hand it out instead of a cache path: composition never waits for
     /// it (ADR-0047), but a caller that needs the index ready can await it.
     /// </summary>
-    internal static Task? WarmSemanticIndex(
-        ToolRegistry tools,
-        CancellationToken cancellationToken
-    )
+    internal static Task? WarmSemanticIndex(ToolRegistry tools, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(tools);
         return tools.Find(SemanticSearchTool.ToolName) is SemanticSearchTool semantic
