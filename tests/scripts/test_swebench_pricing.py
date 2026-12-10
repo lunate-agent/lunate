@@ -21,6 +21,7 @@ from swebench_pricing import (  # noqa: E402
     baseline_alias,
     baseline_registry_for,
     catalog_price,
+    declared_role_prices,
     lunate_price,
     merged_registry,
     missing_price_error,
@@ -90,6 +91,28 @@ class SwebenchPricingResolutionTests(unittest.TestCase):
         arm = lunate_arm(pricing={"input": 100, "output": 200})
 
         self.assertEqual({"input": 100.0, "output": 200.0}, lunate_price(arm))
+
+    def test_the_roles_a_definition_prices_are_the_rates_the_run_charges(self) -> None:
+        arm = {
+            "tier": "decision",
+            "main": {"id": MODEL, "credential": "KEY", "pricing": {"input": 1, "output": 2}},
+            "decision": {
+                "id": MODEL,
+                "credential": "KEY",
+                "pricing": {"input": 3, "output": 4},
+            },
+            "decisionLayer": "on",
+            "note": "advises",
+        }
+
+        self.assertEqual(
+            {"chat": {"input": 1.0, "output": 2.0}, "decision": {"input": 3.0, "output": 4.0}},
+            declared_role_prices(arm),
+        )
+
+    def test_a_role_the_definition_does_not_price_is_absent(self) -> None:
+        # The row keeps the price the product stamped from the catalog for that role.
+        self.assertEqual({}, declared_role_prices(lunate_arm()))
 
     def test_a_decision_arm_resolves_its_decision_model_too(self) -> None:
         arm = {

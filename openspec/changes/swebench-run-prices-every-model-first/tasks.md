@@ -50,3 +50,7 @@
 - [x] 4.5 Rework after review: the price pre-flight resolves every model the definition names,
       whatever `--arm` selects, with a selected-arm refusal test in each direction and the delta's
       whole-definition clause and scenario.
+- [x] 4.6 Rework after review: a `pricing` entry is the rate the run accounts at — a definition-priced
+      role is charged from its own record lanes, the generated embeddings overlay states that rate, with
+      a per-role spend test, an embeddings spend test, an end-to-end row test, an overlay test and the
+      delta's charged-rate clause and scenario.

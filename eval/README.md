@@ -401,11 +401,18 @@ A baseline arm's `pricing` entry is its alias's pin: the orchestrator writes the
 reads as the committed registry plus that entry, beside the arm's trajectory
 (`<run-id>/baseline/litellm-models.json`), so a route the committed registry does not carry — the
 opencode-go route a frontier run takes — is priced by the definition instead of by luck. A
-`semantic_search` on arm's embeddings model is priced the same way: an aggregator id such as
-`openrouter/openai/text-embedding-3-small` resolves to the catalog entry its provider overlay copies
-(`text-embedding-3-small`), so the rate the pre-flight records is the rate the product charges, and an
-embeddings model the catalog does not carry refuses the run by name. Within a run, one usage record
-whose spend the product stamps no price on still makes that instance unpriced.
+`pricing` entry is also the rate the run accounts at, not only the rate the pre-flight reads: an
+arm's chat model, a decision arm's decision model and a semantic-search arm's embeddings model are
+charged at that entry from their own usage records' token lanes, so a model the definition prices
+cannot pass the pre-flight and then record as unpriced. A `semantic_search` on arm's embeddings model
+is priced the same way: an aggregator id such as `openrouter/openai/text-embedding-3-small` resolves
+from its own `pricing` entry or the catalog entry its provider overlay copies
+(`text-embedding-3-small`), the overlay the arm's prepared home carries states that rate, and an
+embeddings model that resolves no price refuses the run by name. Within a run, a role the definition
+does not price keeps the price the product stamps on its records, and a usage record no price covers
+still makes that instance unpriced. An entry should price every lane its model bills — `cacheRead`
+and `cacheWrite` as well as `input` and `output` — because a record that uses a lane the entry omits
+is unpriced, exactly as the product treats a catalog entry that omits it.
 
 ### The provider's balance and a billing wall
 

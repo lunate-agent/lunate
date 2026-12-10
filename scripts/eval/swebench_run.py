@@ -58,6 +58,7 @@ from swebench_budget import BalanceError, balance_refusal, describe_balance, rea
 from swebench_infra import instance_infra_failure
 from swebench_pricing import (
     PricingError,
+    declared_role_prices,
     lunate_price,
     missing_price_error,
     price_records,
@@ -432,7 +433,7 @@ def read_lunate_row(
     totals = trajectory_totals(
         run_dir / instance_id / "trajectory.jsonl", decision_model, embeddings_model_id(model)
     )
-    spend = arm_instance_spend(model, totals, lunate_price(model))
+    spend = arm_instance_spend(model, totals, lunate_price(model), declared_role_prices(model))
     counts = official_counts(run_dir)
     instance = (run_json.get("instances") or [{}])[0]
     exit_code = int(instance.get("exitCode", returncode))

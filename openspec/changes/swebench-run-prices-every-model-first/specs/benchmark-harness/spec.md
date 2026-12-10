@@ -2,7 +2,7 @@
 
 ### Requirement: One cost cap per run
 
-A published run SHALL have exactly one cost cap in US dollars. The orchestrator SHALL pass the remaining budget to each Lunate invocation as `--max-cost` so a single instance cannot spend past the run's remaining budget, and SHALL pass the remaining budget to each mini-swe-agent invocation as its own cost limit. It SHALL stop starting new instances when the cap is reached. A cost limit stop SHALL be reported as a limit stop with the cap and the spend reached, not as an agent failure. The committed summary SHALL report the final spend for every arm and the total against the cap. When an instance's spend cannot be priced, in either arm, the run SHALL record that instance as unpriced, SHALL stop before starting another instance, and SHALL report the run total as unknown instead of adding a substitute amount. An unpriced instance SHALL NOT count toward cap exhaustion: `capReached` SHALL be true only when the run's priced spend actually reached the cap, never because a row could not be priced. The committed summary SHALL report the priced spend beside the unknown total as `pricedSpendUsd`, the instances it could not price as `unpricedInstances`, and the basis of the cap comparison as `capBasis` — `priced rows only` when any row is unpriced, `all rows priced` otherwise — and the rendered report SHALL print those unpriced instances and that basis beside the cap line, so a run that stopped for an accounting reason cannot read as a run that spent its budget. An arm that runs more than one model SHALL price each instance from the per-record prices its own trajectory carries, so the main and decision models are charged at their own catalog rates, and a usage record with no price SHALL make that instance unpriced. A missing or non-positive mini-swe-agent `instance_cost` SHALL be treated as unpriced, never as zero spend. A reported total SHALL never exceed the cap on paper. A run whose model has no known price SHALL NOT start with a cap unless the operator explicitly allows unpriced usage.
+A published run SHALL have exactly one cost cap in US dollars. The orchestrator SHALL pass the remaining budget to each Lunate invocation as `--max-cost` so a single instance cannot spend past the run's remaining budget, and SHALL pass the remaining budget to each mini-swe-agent invocation as its own cost limit. It SHALL stop starting new instances when the cap is reached. A cost limit stop SHALL be reported as a limit stop with the cap and the spend reached, not as an agent failure. The committed summary SHALL report the final spend for every arm and the total against the cap. When an instance's spend cannot be priced, in either arm, the run SHALL record that instance as unpriced, SHALL stop before starting another instance, and SHALL report the run total as unknown instead of adding a substitute amount. An unpriced instance SHALL NOT count toward cap exhaustion: `capReached` SHALL be true only when the run's priced spend actually reached the cap, never because a row could not be priced. The committed summary SHALL report the priced spend beside the unknown total as `pricedSpendUsd`, the instances it could not price as `unpricedInstances`, and the basis of the cap comparison as `capBasis` — `priced rows only` when any row is unpriced, `all rows priced` otherwise — and the rendered report SHALL print those unpriced instances and that basis beside the cap line, so a run that stopped for an accounting reason cannot read as a run that spent its budget. An arm that runs more than one model SHALL price each instance from the per-record prices its own trajectory carries, and a role the definition prices with a `pricing` entry SHALL be charged at that rate from the record's own token lanes rather than at the price the product stamped, so the chat, decision and embeddings models are each charged at the rate the pre-flight resolved for them; a usage record no price covers SHALL make that instance unpriced. A missing or non-positive mini-swe-agent `instance_cost` SHALL be treated as unpriced, never as zero spend. A reported total SHALL never exceed the cap on paper. A run whose model has no known price SHALL NOT start with a cap unless the operator explicitly allows unpriced usage.
 
 #### Scenario: The cap stops the run exactly at the limit
 
@@ -34,6 +34,12 @@ A published run SHALL have exactly one cost cap in US dollars. The orchestrator 
 - **WHEN** the orchestrator writes the instance row
 - **THEN** the spend is the sum of those two prices, and a record with no price makes the instance unpriced rather than pricing both records at the main model's rate
 
+#### Scenario: A role the definition prices is charged at that rate
+
+- **GIVEN** a decision arm whose decision model states a `pricing` entry and whose trajectory carries a decision-model record the product stamped no price on
+- **WHEN** the orchestrator writes the instance row
+- **THEN** the record is charged at the definition's rate from its token lanes, so the instance is priced where the catalog would have left it unpriced
+
 #### Scenario: A baseline instance without a positive cost is unpriced
 
 - **GIVEN** a mini-swe-agent baseline trajectory whose `instance_cost` is missing, zero or negative
@@ -64,8 +70,12 @@ model's facts and price from, and a model that resolves none SHALL be refused by
 other. The refusal SHALL name the arm and the model, SHALL say which entry would price it, and SHALL
 exit nonzero without starting an instance, writing an instance row or writing a summary. The check
 SHALL make no network request and SHALL write its record — one entry per model with its price, its
-source and the alias a baseline runs — under the run tree before any instance starts. A merge pass
-SHALL spend nothing and therefore SHALL NOT need the check.
+source and the alias a baseline runs — under the run tree before any instance starts. A `pricing`
+entry the check accepts SHALL be the rate the run accounts at, not only the rate it reads: a role
+the definition prices — an arm's chat model, a decision arm's decision model or a
+semantic-search-on arm's embeddings model — SHALL be charged at that entry's rate from its usage
+records' token lanes, and the models overlay a semantic-search-on arm's prepared home carries SHALL
+state the entry's rate. A merge pass SHALL spend nothing and therefore SHALL NOT need the check.
 
 #### Scenario: A model with no price refuses the run by name
 
@@ -84,6 +94,12 @@ SHALL spend nothing and therefore SHALL NOT need the check.
 - **GIVEN** a run definition whose model carries a `pricing` entry and whose catalog carries no price for it
 - **WHEN** the orchestrator resolves the run's prices
 - **THEN** the model resolves from that entry, the record names the source as the definition, and the sample starts
+
+#### Scenario: An explicit price entry is the rate the run charges
+
+- **GIVEN** a run definition whose decision arm states a `pricing` entry for its decision model and whose prepared home carries an embeddings overlay
+- **WHEN** the orchestrator records an instance's spend and prepares the home
+- **THEN** the decision model's records are charged at the entry's rate and the overlay states that same rate, so the price the pre-flight accepted is the price the run accounts at
 
 #### Scenario: A catalog price is enough
 

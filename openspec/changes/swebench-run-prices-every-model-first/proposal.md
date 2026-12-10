@@ -23,6 +23,12 @@ registry does not carry becomes an unpriced row, and an unpriced row becomes a f
   per-token rates for the alias it runs as, and the orchestrator writes the registry LiteLLM reads from
   the committed registry plus those entries, so the opencode-go route is priced by configuration instead
   of by luck.
+- **A definition's price is the price the run charges.** A `pricing` entry the pre-flight accepts is
+  also the rate the run accounts at: a decision arm's decision model and a semantic-search-on arm's
+  embeddings model are charged at the definition's rate from their usage records' token lanes, so a
+  model priced only by the definition cannot pass the pre-flight and then surface as an unpriced row or
+  be charged at a different catalog rate. The embeddings overlay an arm's prepared home carries states
+  the same rate.
 - **An unpriced row never reads as cap exhaustion.** The arm still stops before the next instance and the
   run total is still reported as unknown, but `capReached` is set only when priced spend actually reached
   the cap. The summary carries `pricedSpendUsd`, `unpricedInstances` and `capBasis: "priced rows only"`,
@@ -49,8 +55,9 @@ None.
 - `scripts/eval/swebench_run.py` — the price pre-flight before the balance pre-flight, the pricing record
   under the run tree, the cap flag and the priced-spend/unpriced fields on the arm file, and the merged
   summary.
-- `scripts/eval/swebench_run_support.py` — `pricedSpendUsd` on an arm summary and the rendered unpriced
-  line.
+- `scripts/eval/swebench_run_support.py` — `pricedSpendUsd` on an arm summary, the rendered unpriced
+  line, the per-model trajectory records and the rate a definition-priced role is charged at, and the
+  overlay's stated price.
 - `scripts/eval/swebench_baseline.py` — the registry path the definition resolves, so a pinned price
   reaches LiteLLM.
 - `tests/scripts/` — the refusal, the resolution order, an unpriced row that is not cap exhaustion and the

@@ -43,6 +43,7 @@ from swebench_run_support import (  # noqa: E402
 )
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
+from swebench_pricing import declared_role_prices  # noqa: E402
 from swebench_support import forwarded_environment, home_credentials  # noqa: E402
 from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
@@ -281,6 +282,16 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual("openai/text-embedding-3-small", overlay["wireId"])
         self.assertEqual("openai-chat", overlay["apiFamily"])
         self.assertEqual(["embeddings"], overlay["capabilities"]["apis"])
+
+    def test_a_configured_embeddings_price_reaches_the_overlay(self) -> None:
+        on = on_arm()
+        on["embeddings"]["pricing"] = {"input": 5, "output": 0}
+
+        overlay = semantic_search_home_files(on)["models.json"]["models"][0]
+
+        # The product learns the rate the pre-flight resolved, so the overlay's price and the rate
+        # the run accounts at are the same entry (#1132).
+        self.assertEqual({"input": 5.0, "output": 0.0}, overlay["pricing"])
 
     def test_the_on_arms_home_credential_is_the_one_the_run_forwards(self) -> None:
         on = on_arm()
@@ -716,6 +727,86 @@ class SwebenchRunSpendTests(unittest.TestCase):
             # The two records are priced at their own rates, not both at the main model's.
             self.assertAlmostEqual(0.32, arm_instance_spend(model, totals, {"input": 0.15}))
             self.assertAlmostEqual(0.32, record_spend(totals))
+
+    def test_a_definition_rate_prices_the_role_it_names(self) -> None:
+        model = {
+            "tier": "decision",
+            "main": {"id": "opencode-go/main", "credential": "KEY"},
+            "decision": {
+                "id": "opencode-go/decision",
+                "credential": "KEY",
+                "pricing": {"input": 2, "output": 0},
+            },
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/main",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.1,
+                        },
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/decision",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                        },
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path, "opencode-go/decision")
+            spend = arm_instance_spend(model, totals, None, declared_role_prices(model))
+
+            # The definition's rate prices the decision record, which the product stamped no price
+            # on because the catalog does not carry the model; the main record keeps its price.
+            self.assertAlmostEqual(2.1, spend)
+
+    def test_a_definition_rate_prices_the_embedding_records(self) -> None:
+        model = {
+            "tier": "budget",
+            "id": "opencode-go/main",
+            "credential": "KEY",
+            "semanticSearch": "on",
+            "embeddings": {
+                "id": "openrouter/openai/text-embedding-3-small",
+                "credential": "EMBED",
+                "pricing": {"input": 5, "output": 0},
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/main",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.1,
+                        },
+                        {
+                            "type": "usage_updated",
+                            "modelId": "openrouter/openai/text-embedding-3-small",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                        },
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path, None, "openrouter/openai/text-embedding-3-small")
+            spend = arm_instance_spend(model, totals, None, declared_role_prices(model))
+
+            self.assertAlmostEqual(5.1, spend)
 
     def test_a_record_without_a_price_makes_the_arm_unpriced(self) -> None:
         model = {
@@ -2697,6 +2788,21 @@ class SwebenchRunRowTests(unittest.TestCase):
         self.assertEqual(1, row["decisionSteps"])
         self.assertEqual(185.0, row["seconds"])
         self.assertIsNone(row["failure"])
+
+    def test_the_row_charges_the_configured_decision_rate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = self.run_dir(Path(directory))
+            arm = self.decision_arm()
+            arm["decision"]["pricing"] = {"input": 2, "output": 4}
+
+            row = swebench_run.read_lunate_row(
+                {}, "alpha__one-1", arm, Path(directory), run_dir, 0
+            )
+
+        # The decision record is the fixture's 500 input and 50 output tokens at the definition's
+        # rate, not the 0.005 the trajectory stamped: the pre-flight's rate is the rate the row
+        # accounts at (#1132).
+        self.assertAlmostEqual(0.0312, row["spendUsd"])
 
     def test_a_collector_failure_is_the_row_failure_not_an_empty_patch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -23,17 +23,17 @@ from pathlib import Path
 from swebench_run_support import (
     MODELS,
     REPOSITORY,
+    PricingError,
     arm_chat_model,
     arm_id,
     arm_tool,
     decision_model_id,
+    declared_pricing,
     embeddings_model_id,
     model_pricing,
 )
 
 BASELINE_REGISTRY = REPOSITORY / "eval" / "swebench" / "litellm-models.json"
-PRICE_LANES = ("input", "output", "cacheRead", "cacheWrite")
-REQUIRED_LANES = ("input", "output")
 REGISTRY_KEYS = {
     "input": "input_cost_per_token",
     "output": "output_cost_per_token",
@@ -41,40 +41,6 @@ REGISTRY_KEYS = {
     "cacheWrite": "cache_creation_input_token_cost",
 }
 TOKENS_PER_MILLION = 1_000_000.0
-
-
-class PricingError(ValueError):
-    """A model the definition names carries no usable price, so the run cannot certify its spend."""
-
-
-def lane_rates(pricing: object, where: str) -> dict:
-    """A definition's ``pricing`` entry as lane rates, refusing a shape the harness cannot charge."""
-    if not isinstance(pricing, dict):
-        raise PricingError(f"{where} names a 'pricing' entry that is not an object")
-    lanes: dict[str, float] = {}
-    for lane in PRICE_LANES:
-        rate = pricing.get(lane)
-        if rate is None:
-            continue
-        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate < 0:
-            raise PricingError(
-                f"{where}'s 'pricing' entry names a '{lane}' rate that is not a non-negative number"
-            )
-        lanes[lane] = float(rate)
-    missing = [lane for lane in REQUIRED_LANES if lane not in lanes]
-    if missing:
-        raise PricingError(
-            f"{where}'s 'pricing' entry must name an 'input' and an 'output' rate "
-            "(US dollars per million tokens)"
-        )
-    return lanes
-
-
-def declared_pricing(entry: object, where: str) -> dict | None:
-    """The lane rates an arm or a nested model entry states, or None when it states none."""
-    if not isinstance(entry, dict) or entry.get("pricing") is None:
-        return None
-    return lane_rates(entry["pricing"], where)
 
 
 def catalog_price(model_id: str, catalog_path: Path = MODELS) -> dict | None:
@@ -118,6 +84,28 @@ def lunate_price(model: dict) -> dict | None:
         or declared_pricing(model.get("main"), f"arm '{arm_id(model)}' (main)")
         or catalog_price(arm_chat_model(model))
     )
+
+
+def declared_role_prices(model: dict) -> dict[str, dict]:
+    """The lane rates the definition itself states for an arm, keyed by the role they price.
+
+    The pre-flight accepts a ``pricing`` entry before the catalog, so the row the run records must
+    charge the same rate: chat (on the arm or a decision arm's ``main``), decision and embeddings.
+    A role without an entry is absent, so its records keep the price the product stamped from the
+    catalog; a chat price stays resolved by ``lunate_price``.
+    """
+    arm = f"arm '{arm_id(model)}'"
+    prices: dict[str, dict] = {}
+    chat = declared_pricing(model, arm) or declared_pricing(model.get("main"), f"{arm} (main)")
+    if chat is not None:
+        prices["chat"] = chat
+    decision = declared_pricing(model.get("decision"), f"{arm} (decision)")
+    if decision is not None:
+        prices["decision"] = decision
+    embeddings = declared_pricing(model.get("embeddings"), f"{arm} (embeddings)")
+    if embeddings is not None:
+        prices["embeddings"] = embeddings
+    return prices
 
 
 def baseline_alias(definition: dict, model: dict) -> str:

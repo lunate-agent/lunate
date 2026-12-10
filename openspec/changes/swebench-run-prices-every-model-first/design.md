@@ -44,8 +44,9 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
 - Adding an `--allow-unpriced` operator flag. No operator flag exists today, so "a run whose model has
   no price does not start with a cap" holds without one; adding the escape hatch is a follow-up if a
   maintainer wants it.
-- Changing how a semantic-search-on arm prices its embeddings records: they stay priced by the
-  product's per-record `costUsd`.
+- Changing how a semantic-search-on arm prices its embeddings records beyond a definition-declared
+  rate: a role the definition prices itself is charged at that rate, and a record with no definition
+  rate and no product-stamped price still makes the instance unpriced.
 - Any product (C#) code or doc-search eval behaviour.
 
 ## Decisions
@@ -90,6 +91,17 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
    unpriceable arm is broken configuration, and a baseline-only pass over it would otherwise start
    against a model the same file says it cannot price. A merge pass spends nothing and skips the check.
 
+7. **A `pricing` entry is the rate the run accounts at, not only the rate the pre-flight reads.** A
+   model the definition prices is charged at that entry from its usage records' token lanes: the
+   trajectory's per-model records are grouped by model id, and a role the definition prices — chat,
+   decision or embeddings — is priced from its lanes at the definition's rate instead of the `costUsd`
+   the product stamped from the catalog it knows. Roles the definition does not price keep the stamped
+   price, which is the catalog rate the pre-flight also read, so both paths agree. A semantic-search-on
+   arm's generated overlay states the definition's rate for the same reason: the product and the run
+   must agree about the price of the model they both charge. Alternative considered: refuse a
+   definition price for a role the runtime cannot charge — rejected because the definition price is the
+   operator's way to price a model the shipped catalog lacks, which is the case the card exists for.
+
 ## Risks / Trade-offs
 
 - [A new refusal breaks an existing run definition whose model the catalog does not price] -> The
@@ -103,6 +115,9 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
 - [A semantic-search-on arm's embeddings model is unpriced] -> It resolves from the same catalog entry
   the arm's provider overlay copies, and a model the catalog does not carry refuses by name with the
   `pricing` entry that would price it — the arm is not refused for a model the product already charges.
+- [A definition price and the product's catalog price disagree] -> The run accounts at the
+  definition's rate because the pre-flight accepted it, and the overlay the arm's home carries states
+  the same rate, so the trajectory's own record and the run's row cannot tell two prices.
 
 ## Migration Plan
 
