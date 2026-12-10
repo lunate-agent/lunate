@@ -8,11 +8,14 @@ The template is the base of the prompt. On top of it the composer SHALL add the 
 overlay** for the prompt class the chat profile resolves to, as its own section after the base and
 after the `AGENTS.md` chain and the project notes the base substitutes, joined with one blank line.
 A class whose overlay is not shipped SHALL add no section, so a class without an overlay composes the
-base alone. Class overlays SHALL be embedded resources and SHALL never be read from a file, a
-setting or a remote source at composition time. The composition SHALL be deterministic: the same
-workspace, tool names, prompt class and date compose the same bytes. The launch directives SHALL be
-applied after every layer: `--system-prompt` still replaces the whole composed prompt, including the
-class overlay, and `--append-system-prompt` still appends one section after it.
+base alone. The class overlay SHALL compose on every composition path — print, interactive and ACP —
+and before any mode overlay a later layer ships; a mode overlay, where one is shipped, SHALL compose
+after the class overlay and only in its own mode. Class overlays SHALL be embedded resources and
+SHALL never be read from a file, a setting or a remote source at composition time. The composition
+SHALL be deterministic: the same workspace, tool names, prompt class and date compose the same bytes.
+The launch directives SHALL be applied after every layer: `--system-prompt` still replaces the whole
+composed prompt, including the class overlay, and `--append-system-prompt` still appends one section
+after it.
 
 #### Scenario: Composed prompt leads the request
 
@@ -67,6 +70,13 @@ class overlay, and `--append-system-prompt` still appends one section after it.
 - **GIVEN** a profile whose prompt class ships an overlay
 - **WHEN** the prompt is composed for it
 - **THEN** the base template's text comes first and the overlay's text follows it as one section
+
+#### Scenario: The class overlay composes on every path
+
+- **GIVEN** a print run, an interactive session and an ACP session whose selected profile names `small`
+- **WHEN** each composes its prompt
+- **THEN** each one's composition is the base followed by the small class overlay, and none carries a
+  mode overlay
 
 #### Scenario: A class without an overlay composes the base alone
 

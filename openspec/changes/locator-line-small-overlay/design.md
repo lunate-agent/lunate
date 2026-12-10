@@ -28,8 +28,8 @@ text (`prompt_for`), and its arm table is closed at four ids; an on arm's prepar
 
 **Non-Goals:**
 
-- The per-model-family class defaults, the model-family tweak layer, the mode overlay and the
-  layer *report* — ADR-0048's remaining items, owed by their own cards. This change records the
+- The per-model-family class defaults, the model-family tweak layer, the mode overlay (#1136) and
+  the layer *report* — ADR-0048's remaining items, owed by their own cards. This change records the
   class layer on the session; it adds no command that prints the record.
 - Shrinking the base prompt. This change adds a layer; it does not move text out of the base.
 - Any change to the tool set, the step ceiling, the approval tier, the session format or the usage
@@ -52,14 +52,42 @@ eval arm sets it; the family defaults land with their own evidence.
 
 ### Composition appends one section after the base
 
-`Compose` resolves the class's `<class>-overlay.md` at the project root as an embedded resource, and appends it as its own section
-after the substituted base, joined by one blank line. Only `small-overlay.md` is shipped here, so
+`Compose` resolves the class's `<class>-overlay.md` at the project root as an embedded resource, and
+appends it as its own section after the substituted base, joined by one blank line. It is the first
+of ADR-0048's layers after the base: a mode overlay, when one ships, composes after this section, and
+the launch directives are applied after every layer. Only `small-overlay.md` is shipped here, so
 `frontier` and `standard` resolve to no resource and compose the base exactly as today — which is
 what keeps the change byte-neutral for every existing session. `--system-prompt` still replaces the
 whole composition, because it is applied after the layers (ADR-0048 decision 1).
 
 The line reads: "When the answer lives in the repository's prose, find the file that owns it first —
 search for a distinctive phrase or path, then read the section — before you answer."
+
+### The class layer and the `-p` mode layer are separate (#1136)
+
+ADR-0048 fixes the order base → class overlay → family tweak → mode overlay. #1136 implements the
+`print` mode overlay and its `printOverlay` row; this change implements the class overlay and
+`promptClass`. They meet on the print path, so their deltas must read as one composition:
+
+- The class overlay composes on print, interactive and ACP whenever the selected profile's class
+  ships one. The mode change's "interactive and ACP compose the base and nothing else" means "no
+  *mode* overlay": those paths compose the base plus any class overlay, with no `print` section.
+- The mode overlay composes only for `-p` with `printOverlay` on, after the class overlay, and never
+  in interactive or ACP.
+- The session records are separate entries of the same `SessionPromptSectionEntry` kind:
+  `prompt-class` carries the class layer (`small (chosen)`), written by all three paths when a class
+  overlay contributed; `layers` carries the mode layer names in order (`base`, `print`), written by a
+  print run as #1136 defines. A session can carry both, and neither replaces the other; both are
+  inert records and neither is replayed as instruction.
+- Where #1136's `agent-loop` delta says interactive and ACP compose "the base alone" and its
+  `agent-sessions` delta says their session entries "stay as they are", the combined reading is
+  "base plus any class overlay" and "records its `prompt-class` entry when a class layer contributed
+  and no `layers` entry". This change's delta specs state that on their side; the two archives are
+  merged in ADR-0048's order, never by hand-editing `openspec/specs/**`.
+
+If #1136 lands before this change, this change's archive is re-run after the merge so the class
+requirements are applied on top of the mode requirement; if it lands after, its archive must preserve
+this change's two requirements. Neither archive replaces the other's layer requirement.
 
 ### The budget covers base plus overlay
 
@@ -86,7 +114,9 @@ It is written where the prompt is composed — `SystemPrompt.RecordLayer`, calle
 three `Compose` call sites with the session that composition belongs to — not at session creation:
 the class comes from the chat profile the run resolved, and a `/model` switch composes again. The
 same rule as the `skills` section keeps the file quiet: append only when the record differs from
-the last one. A `--system-prompt` replacement composes no layer either, so it records none.
+the last one. A `--system-prompt` replacement composes no layer either, so it records none. The
+entry is distinct from the mode layer's `layers` entry (#1136): both ride the same kind of
+prompt-section entry, a session may carry both, and this change writes only `prompt-class`.
 
 Alternative: a new session entry type — rejected, because ADR-0048 names the prompt-section entry
 and a new type would be a schema change the record does not need.
@@ -133,6 +163,9 @@ flowchart LR
   exactly as the fourth arm does.
 - A project file can now change the prompt class -> that is prompt text, which the project scope
   already owns through `--append-system-prompt` and profiles; it changes no limit or tool.
+- The class layer and #1136's mode layer both touch the prompt and the session -> the coordination
+  above fixes the order and the two record names, and the archive that lands second is re-run after
+  the merge rather than hand-resolving a spec conflict.
 
 ## Migration
 

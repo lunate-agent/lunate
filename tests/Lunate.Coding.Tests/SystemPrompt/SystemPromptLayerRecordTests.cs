@@ -132,6 +132,27 @@ public sealed class SystemPromptLayerRecordTests
     }
 
     [Fact]
+    public void The_class_record_does_not_replace_a_mode_record()
+    {
+        using var temp = new TempDirectory();
+        Session session = NewDetachedSession(temp);
+        session.AppendPromptSection("layers", "base\nprint");
+
+        SystemPrompt.RecordLayer(
+            session,
+            new LaunchOptions(),
+            new PromptClasses.Selection("small", true)
+        );
+
+        Assert.Equal("small (chosen)", Assert.Single(LayerRecords(session)));
+        SessionPromptSectionEntry mode = Assert.Single(
+            session.Entries.OfType<SessionPromptSectionEntry>(),
+            entry => string.Equals(entry.Section, "layers", StringComparison.Ordinal)
+        );
+        Assert.Equal("base\nprint", mode.Text);
+    }
+
+    [Fact]
     public async Task A_resumed_session_records_the_class_it_now_runs_with()
     {
         using var temp = new TempDirectory();

@@ -10,8 +10,11 @@ the only layer, so its entry is a `prompt-class` section whose text carries the 
 `chosen` or `defaulted`. A class that ships no overlay contributes no text, so it records nothing and
 the session of an unset, `standard` or unknown class is exactly what it was; the record appears when
 a class layer composes. The record SHALL be written by every composition path (print, interactive and
-ACP) on the session that composition belongs to, and SHALL be written for no other session. The
-record SHALL NOT be replayed as instruction: a resume recomposes from the current binary and records
+ACP) on the session that composition belongs to, and SHALL be written for no other session. It SHALL
+be distinct from a mode layer's `layers` entry: a session may carry both, a class entry is written on
+every path when a class layer contributes, and a mode entry is written only where a mode layer
+composes. The record SHALL NOT be replayed as instruction: a resume recomposes from the current
+binary and records
 the layers it now runs with, unlike the `system` and `system-append` directive sections, which
 replay. A composition whose prompt is replaced by `--system-prompt` carries no layer and SHALL record
 none. A recomposition that resolves the same record SHALL NOT append a duplicate entry; one that
@@ -54,6 +57,13 @@ resolves a different record SHALL append the new one after the old.
 - **WHEN** the session resumes with a profile that resolves to `standard`
 - **THEN** the composed prompt carries no small overlay and records no class layer, because none
   composed
+
+#### Scenario: The class record does not replace a mode record
+
+- **GIVEN** a session that already carries a `layers` prompt-section entry
+- **WHEN** the class layer for a profile selecting `small` composes on it
+- **THEN** the session carries the existing `layers` entry unchanged and a separate `prompt-class`
+  entry reading `small (chosen)`
 
 #### Scenario: Each composition path records it
 

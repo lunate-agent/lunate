@@ -57,5 +57,8 @@
   arms) and `eval/README.md`'s doc-search bullet.
 - [x] 6.2 Document the layer record where the session's prompt sections are documented, and write
   `changes/<pull-request-number>.md`; run `dotnet csharpier format .`.
+- [x] 6.4 Reconcile the class layer with the `-p` mode overlay (#1136): the class overlay composes
+  on every path and before any mode layer, and its `prompt-class` record is a separate entry from
+  the mode layer's `layers` record. The design and both delta specs state the coordination.
 - [ ] 6.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
   archive the change as the last commit.
