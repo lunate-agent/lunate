@@ -13,8 +13,8 @@ carry).
 
 ## The run's definition, and its allowance check
 
-The run was launched from a config on the run host (`/home/daniel/swebench-860/config/run-1044-luna.json`),
-outside this repository. That config named no `providerBalance`, so the pre-flight printed
+The run was launched from a config on the run host, outside this repository. That config named no
+`providerBalance`, so the pre-flight printed
 
     swebench-run: provider balance not checked for 'opencode-go': run.json names no providerBalance endpoint for 'opencode-go'
 
