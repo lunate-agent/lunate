@@ -1,0 +1,72 @@
+## Why
+
+A `-p` run today is an interactive session with the lights off: the model is offered `ask_user`,
+`todo` and the web tools nobody can answer, watch or grant, and nothing in the prompt tells it that
+it is on its own or that its job ends when the fix is verified. The offline SWE-bench arm shows
+where that ends: 6 of the off arm's 9 resolves landed exactly at step 50, while the baseline on the
+same instances and model finished in 8–40 steps — the run keeps working after the fix because
+nothing told it to stop. ADR-0048 makes the prompt a minimal base plus layers chosen per mode; this
+change is its `-p` mode overlay (#1110).
+
+## What Changes
+
+- **A mode overlay composes after the base prompt.** The `print` overlay appends one section to the
+  composed prompt — the run is unattended, so make the decision, state the assumption and continue;
+  there is no todo list to keep and no web to search — and interactive and ACP runs compose the base
+  bytes they compose today. The overlay is an embedded resource, so a release changes it and nothing
+  is fetched at runtime (ADR-0048 decisions 1, 3 and 4).
+- **The `print` overlay narrows the model-facing tool set.** `ask_user`, `todo`, `web_search` and
+  `web_fetch` are not registered in a print run — a tool nobody can answer, see or grant is not
+  offered to the model, and a provider-native `web_search` is not declared either because the local
+  tool it replaces is gone. An invented call to a withheld name gets the loop's teaching unknown-tool
+  result. `--tools` selects from what the mode offers and cannot add a withheld tool back
+  (ADR-0048 decision 2: a layer narrows, never widens).
+- **The stop is explicit and "verified" is defined.** The overlay tells the model to run the
+  targeted test that reproduces the issue first and then the tests covering the files it changed,
+  that where the repository's full suite cannot run the targeted test is the verification, and that
+  it finishes with a short answer and stops after that — no re-reading, no polishing, no second
+  opinion.
+- **Interactive sessions are unchanged.** The base prompt bytes, the full tool set (including
+  `ask_user`, `todo` and the web tools) and the end-on-answer behaviour stay exactly as they are.
+- `doctor`'s print-run tool list names the narrowed set, and the print-mode documentation says which
+  tools a headless run offers and why.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `print-mode`: a print run offers no tool that needs a person (`ask_user`, `todo`, `web_*`), its
+  prompt says it is unattended and where to stop, and its JSON stream therefore carries no
+  `todo_updated` line.
+- `agent-loop`: the composed prompt is the base plus a mode overlay chosen by the launch mode, the
+  1,000-token budget covers base plus layers, and interactive composition is byte-for-byte unchanged.
+- `agent-tools`: the `todo` tool and the ask tool are registered in the frontends that have a
+  person, not in a `-p` run.
+- `web-tools`: a mode that withholds the local web tools (print mode) declares neither the local
+  tool nor the provider's built-in search, and an `ask`-policy print run never sees a web call to
+  decline because the tools are not offered.
+- `doctor`: the tools a print run is offered exclude `ask_user`, `todo`, `web_search` and
+  `web_fetch`.
+
+## Impact
+
+- `src/Lunate.Coding/SystemPrompt/SystemPrompt.cs` and a new embedded overlay resource — the
+  composition seam and the `print` section.
+- `src/Lunate.Coding/Tools/HarnessFactory.cs` — the factory withholds the mode's excluded tools for
+  the main registry and the workspace (subagent) factory alike.
+- `src/Lunate.Coding/Print/PrintMode.cs` — no `ask_user` registration, the overlays' tool set, and
+  the mode's composition.
+- `src/Lunate.Coding/Commands/DoctorTools.cs` — the print-run tool list.
+- `docs/print.md`, `docs/usage.md` — what a `-p` run offers and where it stops.
+- Tests: `SystemPromptTests`, `SystemPromptParityTests`, `PrintModeTests`,
+  `PrintQuestionFallbackTests`, `PrintEventJsonTests`, `NativeWebSearchPrintModeTests`,
+  `WebToolApprovalTests`, `DoctorCommandTests`, `OptionalToolRegistrationTests`.
+- No public API change (the mode-aware composer overload is internal), no new NuGet package, no
+  session-format change: the composed prompt is already what the session records.
+- The card's measured outcome — the paired SWE-bench sample that ADR-0048 decision 6's ship gate
+  asks for — needs a container host, the official instance images and a provider credential. It is
+  not runnable in this lane; the run that produces it is named in the pull request.
