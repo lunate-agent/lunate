@@ -105,7 +105,7 @@ class SwebenchPricingResolutionTests(unittest.TestCase):
         self.assertEqual(["chat", "decision"], [item["role"] for item in records])
         self.assertEqual(["catalog", "catalog"], [item["pricedBy"] for item in records])
 
-    def test_an_embeddings_model_is_priced_by_its_records(self) -> None:
+    def test_an_aggregator_embeddings_model_prices_from_the_catalog_entry_it_overlays(self) -> None:
         arm = lunate_arm(
             semanticSearch="on",
             embeddings={"id": "openrouter/openai/text-embedding-3-small", "credential": "EMBED"},
@@ -114,10 +114,38 @@ class SwebenchPricingResolutionTests(unittest.TestCase):
         records = price_records(definition([arm]))
         embeddings = next(item for item in records if item["role"] == "embeddings")
 
-        # The shipped catalog carries no embedding price and the run never charged one from it: the
-        # product stamps each record, so refusing the arm here would break a working on arm.
-        self.assertEqual("record", embeddings["pricedBy"])
+        # The catalog carries the aggregator id's facts under the bare id and the overlay copies that
+        # entry's price, so the pre-flight reads the same rate the arm is charged at.
+        self.assertEqual("catalog", embeddings["pricedBy"])
+        self.assertAlmostEqual(0.02, embeddings["pricing"]["input"])
         self.assertIsNone(missing_price_error(records))
+
+    def test_an_explicit_embeddings_price_wins_over_the_catalog(self) -> None:
+        arm = lunate_arm(
+            semanticSearch="on",
+            embeddings={
+                "id": "openrouter/openai/text-embedding-3-small",
+                "credential": "EMBED",
+                "pricing": {"input": 5, "output": 0},
+            },
+        )
+
+        record = self.record(arm, "embeddings")
+
+        self.assertEqual("definition", record["pricedBy"])
+        self.assertEqual({"input": 5.0, "output": 0.0}, record["pricing"])
+
+    def test_an_embeddings_model_with_no_price_refuses_by_name(self) -> None:
+        arm = lunate_arm(
+            semanticSearch="on",
+            embeddings={"id": "openrouter/openai/unpriced-embed", "credential": "EMBED"},
+        )
+
+        error = missing_price_error(price_records(definition([arm])))
+
+        self.assertIn("arm 'budget'", error)
+        self.assertIn("openrouter/openai/unpriced-embed", error)
+        self.assertIn("pricing", error)
 
 
 class SwebenchPricingBaselineTests(unittest.TestCase):

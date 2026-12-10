@@ -10,7 +10,8 @@ so a model with no price refuses the run by name instead of surfacing as an acco
 The prices are the ones the harness already charges at: a Lunate arm's row is priced from the
 catalog's lane rates, and a baseline row from the registry LiteLLM bills from. A baseline alias a
 definition pins is written into that registry, so the pin changes what the arm is billed rather than
-only what the pre-flight reads.
+only what the pre-flight reads. An embeddings model resolves like the other Lunate models, from the
+catalog entry the product is charged at, so no configured model reaches the first instance unpriced.
 """
 
 from __future__ import annotations
@@ -81,6 +82,27 @@ def catalog_price(model_id: str, catalog_path: Path = MODELS) -> dict | None:
     if not isinstance(pricing, dict) or not pricing:
         return None
     return {lane: float(rate) for lane, rate in pricing.items() if isinstance(rate, (int, float))}
+
+
+def embeddings_catalog_price(model_id: str, catalog_path: Path = MODELS) -> dict | None:
+    """The catalog's lane rates for an embeddings model id, or None when it prices none.
+
+    A semantic-search arm may bind an aggregator id — ``openrouter/openai/text-embedding-3-small`` —
+    that the embedded catalog carries under the bare id or the wire id. The overlay that teaches the
+    product that model copies the source entry's ``pricing``, so the pre-flight reads the same entry
+    the arm is charged at rather than recording a model with no price as priced.
+    """
+    names = {model_id, model_id.rsplit("/", 1)[-1], model_id.split("/", 1)[-1]}
+    for entry in json.loads(catalog_path.read_text(encoding="utf-8")).get("models", []):
+        if not names & {entry.get("id"), entry.get("wireId")}:
+            continue
+        pricing = entry.get("pricing")
+        if not isinstance(pricing, dict) or not pricing:
+            return None
+        return {
+            lane: float(rate) for lane, rate in pricing.items() if isinstance(rate, (int, float))
+        }
+    return None
 
 
 def lunate_price(model: dict) -> dict | None:
@@ -206,18 +228,10 @@ def price_records(definition: dict, models: list[dict] | None = None) -> list[di
                 _lunate_record(model, "decision", decision_model_id(model), model.get("decision"))
             )
         if embeddings_model_id(model) is not None:
-            # The run has never priced embeddings from the harness's catalog: the product stamps
-            # each record's price, and a record without one is already an unpriced row.
             records.append(
-                {
-                    "arm": arm_id(model),
-                    "tool": "lunate",
-                    "role": "embeddings",
-                    "model": embeddings_model_id(model),
-                    "alias": None,
-                    "pricedBy": "record",
-                    "pricing": None,
-                }
+                _lunate_record(
+                    model, "embeddings", embeddings_model_id(model), model.get("embeddings")
+                )
             )
     return records
 
@@ -227,7 +241,8 @@ def _lunate_record(model: dict, role: str, model_id: str, entry: object) -> dict
     rates = declared_pricing(entry, where)
     source = "definition" if rates is not None else "catalog"
     if rates is None:
-        rates = catalog_price(model_id)
+        price_of = embeddings_catalog_price if role == "embeddings" else catalog_price
+        rates = price_of(model_id)
     return {
         "arm": arm_id(model),
         "tool": "lunate",

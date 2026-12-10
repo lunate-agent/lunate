@@ -3485,6 +3485,35 @@ class SwebenchRunPricePreflightTests(unittest.TestCase):
             self.assertEqual("catalog", entry["pricedBy"])
             self.assertAlmostEqual(0.15, entry["pricing"]["input"])
 
+    def test_an_embeddings_model_with_no_price_refuses_the_run_and_names_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                        "semanticSearch": "on",
+                        "embeddings": {
+                            "id": "openrouter/openai/unpriced-embed",
+                            "credential": "EMBED",
+                        },
+                    }
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config)
+
+            self.assertEqual(1, code)
+            self.assertIn("arm 'budget'", errors)
+            self.assertIn("openrouter/openai/unpriced-embed", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.lunate.json").exists())
+            self.assertFalse((root / "summary.json").exists())
+
     def test_a_merge_pass_resolves_no_price(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

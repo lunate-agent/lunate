@@ -46,7 +46,8 @@ A published run SHALL have exactly one cost cap in US dollars. The orchestrator 
 
 The orchestrator SHALL resolve the price of every model its own cost model charges before the first
 instance of a run and SHALL refuse to start when one has no price. The check SHALL cover each Lunate
-arm's chat model, a decision arm's decision model, and each baseline arm's model alias. A Lunate
+arm's chat model, a decision arm's decision model, a semantic-search-on arm's embeddings model, and
+each baseline arm's model alias. A Lunate
 model's price SHALL come from an explicit `pricing` entry in the run definition (the catalog's lane
 shape: `input`, `output`, `cacheRead`, `cacheWrite` as US dollars per million tokens) or, when the
 entry declares none, from the embedded catalog `src/Lunate.Ai/models.json`. A baseline alias's price
@@ -54,10 +55,11 @@ SHALL come from the LiteLLM price registry the definition names (`baseline.price
 to the definition, defaulting to `eval/swebench/litellm-models.json`), and a `pricing` entry on the
 baseline arm SHALL pin or override the rates of the alias it runs as; the orchestrator SHALL write
 the registry the baseline arm is billed from as the committed registry merged with those entries, so
-a pinned price reaches LiteLLM instead of only the pre-flight. An arm the run prices
-from the per-record prices its trajectory carries — a semantic-search-on arm's embeddings model —
-SHALL be recorded as priced by its records, and a record without a price keeps the unpriced-row
-rule. The refusal SHALL name the arm and the model, SHALL say which entry would price it, and SHALL
+a pinned price reaches LiteLLM instead of only the pre-flight. A semantic-search-on arm's
+embeddings model SHALL resolve the same way: from a `pricing` entry on the arm's `embeddings` entry
+or, when that entry declares none, from the catalog entry the arm's aggregator overlay copies the
+model's facts and price from, and a model that resolves none SHALL be refused by name like any
+other. The refusal SHALL name the arm and the model, SHALL say which entry would price it, and SHALL
 exit nonzero without starting an instance, writing an instance row or writing a summary. The check
 SHALL make no network request and SHALL write its record — one entry per model with its price, its
 source and the alias a baseline runs — under the run tree before any instance starts. A merge pass
@@ -80,6 +82,18 @@ SHALL spend nothing and therefore SHALL NOT need the check.
 - **GIVEN** a run definition whose model declares no `pricing` entry and whose id the embedded catalog prices
 - **WHEN** the orchestrator resolves the run's prices
 - **THEN** the model resolves from the catalog and the sample starts
+
+#### Scenario: An aggregator embeddings id resolves from the catalog entry it overlays
+
+- **GIVEN** a semantic-search-on arm whose embeddings model is an aggregator id the embedded catalog carries under its bare id or its wire id, with a `pricing` entry on that catalog entry
+- **WHEN** the orchestrator resolves the run's prices
+- **THEN** the embeddings model resolves from that catalog entry, the record names the source as the catalog, and the sample starts
+
+#### Scenario: An embeddings model with no price refuses the run by name
+
+- **GIVEN** a semantic-search-on arm whose embeddings model has neither a `pricing` entry on the arm nor a catalog entry it resolves to
+- **WHEN** the orchestrator resolves the run's prices before its first instance
+- **THEN** it exits nonzero, names the arm and the embeddings model, and starts no instance and writes no summary
 
 #### Scenario: A baseline alias without a registry price refuses the run
 

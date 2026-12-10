@@ -14,11 +14,11 @@ registry does not carry becomes an unpriced row, and an unpriced row becomes a f
 ## What Changes
 
 - **Every priced model is resolved before the run starts.** A new pre-flight resolves the price of every
-  model the harness charges — each Lunate arm's chat model (and a decision arm's decision model) from an
-  explicit `pricing` entry in the run definition or from the embedded catalog, and each baseline arm's
-  LiteLLM alias from the registry the definition names — and refuses to start, naming the arm and the
-  model, when one has no price. The refusal says which entry to add. `Unpriced model` becomes a
-  pre-flight failure, never a runtime surprise.
+  model the harness charges — each Lunate arm's chat model, a decision arm's decision model, a
+  semantic-search-on arm's embeddings model (from the catalog entry its aggregator overlay copies), and
+  each baseline arm's LiteLLM alias from the registry the definition names — and refuses to start, naming
+  the arm and the model, when one has no price. The refusal says which entry to add. `Unpriced model`
+  becomes a pre-flight failure, never a runtime surprise.
 - **A baseline price can be pinned in the run definition.** A baseline arm's `pricing` entry states the
   per-token rates for the alias it runs as, and the orchestrator writes the registry LiteLLM reads from
   the committed registry plus those entries, so the opencode-go route is priced by configuration instead

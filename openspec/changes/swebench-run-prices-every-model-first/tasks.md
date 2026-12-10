@@ -4,8 +4,9 @@
       `pricing` entry before the catalog; a catalog price resolves when the entry declares none; a model
       in neither raises with the arm and the model named; a baseline alias resolves from the registry the
       definition names; a baseline arm's `pricing` pins an alias the committed registry omits and the merged
-      registry carries LiteLLM's per-token lanes; an embeddings model is recorded as priced by its
-      records rather than refused.
+      registry carries LiteLLM's per-token lanes; an embeddings model resolves from its `pricing`
+      entry or the catalog entry its aggregator overlay copies, and one that resolves none refuses
+      by name.
 - [x] 1.2 Add an orchestrator test: a config naming a model with no price fails the pre-flight with the
       model and arm named, exits nonzero, writes no instance row, no summary and no baseline registry.
 - [x] 1.3 Change the two unpriced-row `run_arm` tests (`test_an_unpriced_instance_stops_the_run_and_leaves_the_total_unknown`,
@@ -15,8 +16,8 @@
 - [x] 1.4 Add a `summarize_arm`/`render_markdown` test: a summary with one unpriced row and priced spend
       below the cap renders the unpriced instance and the cap basis beside the cap line and does not
       print the cap-reached sentence.
-- [x] 1.5 Add a `merge` test: the merged summary carries `pricedSpendUsd`, `unpricedInstances` and
-      `capBasis`, and an arm file written before `pricedSpendUsd` falls back to its `totalSpendUsd`.
+- [x] 1.6 Add an orchestrator test: a semantic-search-on arm whose embeddings model has no price
+      refuses the pre-flight, names the model, starts no instance and writes no summary.
 
 ## 2. Price resolution
 
@@ -42,4 +43,7 @@
       in `eval/README.md`.
 - [ ] 4.2 Run the touched test classes, `openspec validate swebench-run-prices-every-model-first
       --strict`, and `dotnet csharpier check .`.
-- [ ] 4.3 Add the change line to `changes/<pr>.md` and archive the change as the last commit.
+- [x] 4.3 Add the change line to `changes/<pr>.md` and archive the change as the last commit.
+- [x] 4.4 Rework after review: an embeddings model resolves from its `pricing` entry or the catalog
+      entry its aggregator overlay copies, and refuses by name when it resolves none, with a
+      resolution test, an explicit-entry test, a refusal test and an orchestrator refusal test.

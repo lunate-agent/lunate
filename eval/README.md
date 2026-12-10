@@ -123,7 +123,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 | `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
-| `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the pass prices — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog`, `registry`, or `record` for a model the product prices per usage record). |
+| `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the pass prices — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog` or `registry`; no record is written for a model the pre-flight refused). |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -397,10 +397,12 @@ A model's price resolves in this order:
 A baseline arm's `pricing` entry is its alias's pin: the orchestrator writes the registry LiteLLM
 reads as the committed registry plus that entry, beside the arm's trajectory
 (`<run-id>/baseline/litellm-models.json`), so a route the committed registry does not carry — the
-opencode-go route a frontier run takes — is priced by the definition instead of by luck. An arm the
-run prices from the per-record prices on its usage events (a `semantic_search` on arm's embeddings
-model) is recorded as priced by its records; one record without a price still makes that instance
-unpriced.
+opencode-go route a frontier run takes — is priced by the definition instead of by luck. A
+`semantic_search` on arm's embeddings model is priced the same way: an aggregator id such as
+`openrouter/openai/text-embedding-3-small` resolves to the catalog entry its provider overlay copies
+(`text-embedding-3-small`), so the rate the pre-flight records is the rate the product charges, and an
+embeddings model the catalog does not carry refuses the run by name. Within a run, one usage record
+whose spend the product stamps no price on still makes that instance unpriced.
 
 ### The provider's balance and a billing wall
 

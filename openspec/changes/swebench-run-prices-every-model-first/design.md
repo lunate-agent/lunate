@@ -72,11 +72,13 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
    than advisory, including in a test that calls the arm directly.
 
 4. **The pre-flight covers the models the harness's cost model charges.** That is each Lunate chat
-   model, a decision arm's decision model, and each baseline alias. An embeddings model is recorded as
-   priced by its records (`pricedBy: record`) because the run has never priced embeddings from the
-   harness's catalog — the product stamps those records' prices, and a record without one is already an
-   unpriced row. Refusing an on arm because the shipped catalog carries no embedding price would break
-   a working arm; the accepted card behaviour is about the models the harness bills.
+   model, a decision arm's decision model, a semantic-search-on arm's embeddings model, and each
+   baseline alias. The embeddings model resolves like the other Lunate models — a `pricing` entry on
+   its `embeddings` entry first, then the embedded catalog entry the arm's aggregator overlay copies
+   the model's facts from (`openrouter/openai/text-embedding-3-small` reads
+   `text-embedding-3-small`'s rates) — so the price recorded is the one the product charges the arm
+   at. A model that resolves none refuses the run by name instead of being recorded as priced by
+   records the pre-flight never saw.
 
 5. **`capReached` only from priced spend.** `run_arm` keeps accumulating `spent` from priced rows (and
    the initial spend) and sets `capReached` only at the loop head when `spent >= cap`. An unpriced row
@@ -98,8 +100,9 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
 - [A pinned wrong price makes spend look smaller than it is] -> The pin is data in the run definition
   beside the alias it prices, so it is reviewable where the baseline's model is chosen, and the pre-flight
   record shows the source as the definition rather than the committed registry.
-- [A per-record arm's embeddings price is still unchecked] -> Accepted: that path has never used the
-  catalog, and the unpriced-row rule still stops the arm and leaves `capReached` false.
+- [A semantic-search-on arm's embeddings model is unpriced] -> It resolves from the same catalog entry
+  the arm's provider overlay copies, and a model the catalog does not carry refuses by name with the
+  `pricing` entry that would price it — the arm is not refused for a model the product already charges.
 
 ## Migration Plan
 
