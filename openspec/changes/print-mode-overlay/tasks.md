@@ -110,3 +110,5 @@
       `docs/print.md`, `docs/ci.md` and `docs/how-lunate-works.md` match.
 - [x] 9.6 `changes/1136.md` records the user-only switch, `openspec validate --all --strict`, and
       the re-archive lands as the last commit.
+- [x] 9.7 `PrintModeTests`: a user row beside a project `false` keeps the selection, and the
+      ignored row is a startup warning in the `--json` stream as well as on stderr.

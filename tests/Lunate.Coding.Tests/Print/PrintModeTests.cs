@@ -213,6 +213,69 @@ public sealed class PrintModeTests
     }
 
     [Fact]
+    public async Task A_project_row_beside_a_user_row_neither_adds_nor_removes_the_selection()
+    {
+        using var temp = new TempDirectory();
+        // The user turned the layer on; the project row says false and is still ignored, so the
+        // selection stands and the run reports what it ignored (#1110 decision 5).
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion":2,"printOverlay":true}"""
+        );
+        Directory.CreateDirectory(temp.File(".lunate"));
+        File.WriteAllText(
+            temp.File(".lunate/settings.json"),
+            """{ "schemaVersion": 2, "printOverlay": false }"""
+        );
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "Hi",
+        };
+
+        (int exitCode, _, string errors) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(0, exitCode);
+        Assert.EndsWith(PrintOverlay.Text(), client.Requests[0][0].Text, StringComparison.Ordinal);
+        Assert.Contains("ignoring 'printOverlay'", errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_ignored_project_row_is_a_startup_warning_in_the_json_stream()
+    {
+        using var temp = new TempDirectory();
+        Directory.CreateDirectory(temp.File(".lunate"));
+        File.WriteAllText(
+            temp.File(".lunate/settings.json"),
+            """{ "schemaVersion": 2, "printOverlay": true }"""
+        );
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "Hi",
+            Json = true,
+        };
+
+        (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(0, exitCode);
+        List<JsonElement> lines = PrintModeTestSupport.ParseLines(output);
+        // It is a startup warning, so it precedes the run as the stream's own `warning` line.
+        Assert.Equal("warning", PrintModeTestSupport.TypeOf(lines[0]));
+        string message = lines[0].GetProperty("message").GetString()!;
+        Assert.Contains("ignoring 'printOverlay'", message, StringComparison.Ordinal);
+        Assert.False(lines[0].TryGetProperty("runId", out _));
+        Assert.Equal("run_started", PrintModeTestSupport.TypeOf(lines[1]));
+        Assert.Equal($"lunate: {message}\n", errors);
+    }
+
+    [Fact]
     public async Task A_call_to_a_withheld_tool_is_the_unknown_tool_result()
     {
         using var temp = new TempDirectory();
