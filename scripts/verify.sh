@@ -441,6 +441,8 @@ docs_profile() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_collector_preflight.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_run.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_arms.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_budget.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_infra.py"
 
   # The prose doc-search eval's question set and three-arm harness are pure Python and drive a fake
   # Lunate binary, so the docs profile can run them beside the SWE-bench adapter's (#1063).
@@ -597,6 +599,8 @@ platform_checks() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_collector_preflight.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_run.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_arms.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_budget.py"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_infra.py"
 
   step "doc-search eval"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_doc_search.py"

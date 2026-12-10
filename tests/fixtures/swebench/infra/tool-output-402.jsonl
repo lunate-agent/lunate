@@ -1,0 +1,3 @@
+{"type":"run_started","runId":"run_1","sessionId":"s_20261209-083000-ab12"}
+{"type":"tool_call_result","runId":"run_1","callId":"c_1","toolName":"bash","isError":false,"output":"tests/test_monthly.py::test_402 HTTP 402 Payment Required passed"}
+{"type":"run_finished","runId":"run_1","sessionId":"s_20261209-083000-ab12","stopReason":"stop"}

@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from swebench_run_support import (
     arm_chat_model,
+    arm_credential_for,
     arm_credentials,
     arm_framing,
     arm_id,
@@ -45,6 +46,7 @@ from swebench_run_support import (
     load_subset,
     model_pricing,
     official_counts,
+    provider_preset,
     render_markdown,
     semantic_search_enabled,
     semantic_search_home_files,
@@ -53,6 +55,8 @@ from swebench_run_support import (
     trajectory_totals,
 )
 from swebench_baseline import run_baseline_instance
+from swebench_budget import BalanceError, balance_refusal, describe_balance, read_balance
+from swebench_infra import instance_infra_failure
 from swebench_process import instance_image, run_command, safe, utc_now
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -67,6 +71,97 @@ class PreflightError(RuntimeError):
 
 def collector_preflight_path(work_root: Path) -> Path:
     return work_root / "preflight" / "collector" / "preflight.json"
+
+
+def balance_preflight_path(work_root: Path) -> Path:
+    return work_root / "preflight" / "balance" / "balance.json"
+
+
+def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> list[dict]:
+    """Ask each provider what remains before the sample spends, and refuse a balance under the cap.
+
+    The cap bounds what the harness spends, not whether the provider can serve it: the 2026-12-09
+    run started with $2.46 left of a $60 balance and spent its cap on HTTP 402 refusals. One GET
+    per distinct provider, with the arm's own credential by name, is cheaper than any instance. A
+    provider the definition names no endpoint for, or whose credential variable is not in the
+    environment, is recorded as unchecked rather than assumed sufficient; a configured endpoint that
+    cannot answer refuses, because a run that cannot certify its balance is the run this
+    guards (#1131).
+    """
+    cap = float(definition["limits"]["maxCostUsd"])
+    endpoints = definition.get("providerBalance") or {}
+    records: list[dict] = []
+    checked: set[str] = set()
+    for model in models:
+        provider = provider_preset(arm_chat_model(model))
+        if provider in checked:
+            continue
+        checked.add(provider)
+        endpoint = endpoints.get(provider)
+        if not endpoint:
+            reason = f"run.json names no providerBalance endpoint for '{provider}'"
+            print(
+                f"swebench-run: provider balance not checked for '{provider}': {reason}",
+                file=sys.stderr,
+            )
+            records.append({"provider": provider, "checked": False, "reason": reason})
+            continue
+        credential = arm_credential_for(model, "main")
+        if not os.environ.get(credential):
+            # A provider this run holds no credential for is not asked: the arm's own instances
+            # fail on the same missing credential, so the record says unchecked rather than the
+            # run stopping on a request it could not have made (#1131).
+            reason = (
+                f"the credential variable '{credential}' is not set, so '{provider}' cannot be "
+                "asked for its remaining balance"
+            )
+            print(
+                f"swebench-run: provider balance not checked for '{provider}': {reason}",
+                file=sys.stderr,
+            )
+            records.append({"provider": provider, "checked": False, "reason": reason})
+            continue
+        try:
+            record = read_balance(provider, endpoint, credential, os.environ)
+        except BalanceError as error:
+            raise PreflightError(
+                f"provider balance pre-flight failed for '{provider}': {error}"
+            ) from error
+        record["checked"] = True
+        records.append(record)
+        refusal = balance_refusal(record, cap)
+        if refusal:
+            # The refusal is the check's evidence too: a rerun or a review reads why it stopped.
+            write_balance(work_root, records)
+            raise PreflightError(refusal)
+        print(
+            f"swebench-run: provider balance for '{provider}': {describe_balance(record)} "
+            f"against the ${cap:.2f} cap",
+            file=sys.stderr,
+        )
+    write_balance(work_root, records)
+    return records
+
+
+def write_balance(work_root: Path, records: list[dict]) -> None:
+    path = balance_preflight_path(work_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def balance_remaining(definition: dict, provider: str) -> float | None:
+    """The remaining balance the pre-flight read for a provider, or None when it read none."""
+    for record in definition.get("_balance") or []:
+        if record.get("provider") == provider:
+            remaining = record.get("remainingUsd")
+            if isinstance(remaining, (int, float)) and not isinstance(remaining, bool):
+                return float(remaining)
+    return None
+
+
+def infra_failure_text(failure: dict) -> str:
+    """The instance row's failure: the provider's own wall, never `exit 1` or `empty patch`."""
+    return f"provider {failure['kind']} error: {failure['message']}"
 
 
 def collector_preflight_passed(work_root: Path, subset: list[str]) -> bool:
@@ -310,8 +405,17 @@ def read_lunate_row(
     instance = (run_json.get("instances") or [{}])[0]
     exit_code = int(instance.get("exitCode", returncode))
     has_patch = bool(instance.get("hasPatch"))
+    # The adapter records the classification; a run written before it did is classified from the
+    # same evidence here, so an old run tree reads honestly too (#1131).
+    infra = instance.get("infraFailure") or instance_infra_failure(
+        run_dir / instance_id / "trajectory.jsonl", run_dir / instance_id / "lunate.log"
+    )
     failure = instance.get("failure")
-    if failure is None and totals.get("limit") and totals["limit"].get("kind") == "cost":
+    if infra is not None:
+        # A provider wall is not an instance that produced no patch, so it replaces the exit code
+        # and the empty-patch reason on the row.
+        failure = infra_failure_text(infra)
+    elif failure is None and totals.get("limit") and totals["limit"].get("kind") == "cost":
         failure = f"cost limit ({totals['limit'].get('spendUsd')} of {totals['limit'].get('maxCostUsd')})"
     elif failure is None and exit_code != 0:
         failure = f"exit {exit_code}"
@@ -339,6 +443,7 @@ def read_lunate_row(
         "outputTokens": totals["outputTokens"],
         "limit": totals.get("limit"),
         "failure": failure,
+        "infraFailure": infra,
         "collectorExitCode": instance.get("collectorExitCode"),
         "collectorTraceback": instance.get("collectorTraceback"),
         "workDir": evidence_path(run_dir, work_root),
@@ -390,6 +495,8 @@ def run_arm(
             "capReached": False,
             "failed": False,
             "shortArms": [],
+            "infraFailure": None,
+            "balance": definition.get("_balance") or [],
             "hostArchitecture": platform.machine(),
         }
     if subset:
@@ -402,6 +509,7 @@ def run_arm(
     rows_by_arm = {arm_id(model): [] for model in models}
     cap_reached = False
     unknown_spend = False
+    infra_failure = None
     for instance_id in subset:
         if spent >= cap:
             cap_reached = True
@@ -438,9 +546,28 @@ def run_arm(
                 spent += row["spendUsd"]
         for model, row in zip(models, rows):
             rows_by_arm[arm_id(model)].append(row)
+        # A provider billing/auth wall ends the arm where it happened: the rows of this instance
+        # are the ones already in flight, and no further instance starts, so the rest of the
+        # sample leaves no 0-step rows behind (#1131).
+        for model, row in zip(models, rows):
+            failure = row.get("infraFailure")
+            if failure:
+                provider = provider_preset(arm_chat_model(model))
+                infra_failure = {
+                    "kind": failure.get("kind"),
+                    "status": failure.get("status"),
+                    "message": failure.get("message"),
+                    "remaining": balance_remaining(definition, provider),
+                    "provider": provider,
+                    "arm": arm_id(model),
+                    "instanceId": row["instanceId"],
+                }
+                break
         if not definition.get("_keep_images"):
             image = instance_image(instance_id)
             subprocess.run([definition["_docker"], "rmi", "-f", image], capture_output=True, text=True, check=False)
+        if infra_failure is not None:
+            break
         if unknown_spend:
             cap_reached = True
             break
@@ -471,8 +598,11 @@ def run_arm(
         # stopped after one instance as a complete arm of the comparison.
         arm_summary["sampleSize"] = len(subset)
         shortfall = short_sample(arm_summary, len(subset))
-        arm_summary["failed"] = shortfall is not None
+        own_infra = infra_failure is not None and infra_failure.get("arm") == arm_id(model)
+        arm_summary["failed"] = shortfall is not None or own_infra
         arm_summary["shortfall"] = shortfall
+        if own_infra:
+            arm_summary["infraFailure"] = infra_failure
         arms.append(arm_summary)
     short_arms = [arm.get("armId") or arm["tier"] for arm in arms if arm.get("failed")]
     return {
@@ -488,10 +618,26 @@ def run_arm(
         "total": len(subset),
         "totalSpendUsd": None if unknown_spend else round(spent, 6),
         "capReached": cap_reached,
-        "failed": bool(short_arms),
+        "failed": bool(short_arms) or infra_failure is not None,
         "shortArms": short_arms,
+        "infraFailure": infra_failure,
+        "balance": definition.get("_balance") or [],
         "hostArchitecture": platform.machine(),
     }
+
+
+def merged_balance(lunate: dict | None, baseline: dict | None) -> list[dict]:
+    """The pre-flight's records across the arm files, one per provider."""
+    records: list[dict] = []
+    seen: set[str] = set()
+    for source in (lunate or {}, baseline or {}):
+        for record in source.get("balance") or []:
+            provider = record.get("provider")
+            if provider in seen:
+                continue
+            seen.add(provider)
+            records.append(record)
+    return records
 
 
 def merge(summary_dir: Path, run_id: str) -> dict:
@@ -509,10 +655,11 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         arm["attempted"] = int(arm.get("attempted") or arm.get("total") or 0)
         arm["sampleSize"] = sample
         shortfall = short_sample(arm, sample)
-        arm["failed"] = shortfall is not None
+        arm["failed"] = shortfall is not None or arm.get("infraFailure") is not None
         arm["shortfall"] = shortfall
         if shortfall:
             short_arms.append(arm.get("armId") or arm["tier"])
+    infra = lunate.get("infraFailure") or (baseline.get("infraFailure") if baseline else None)
     totals = [lunate["totalSpendUsd"]]
     if baseline:
         totals.append(baseline["totalSpendUsd"])
@@ -527,8 +674,10 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "maxCostUsd": lunate["maxCostUsd"],
         "totalSpendUsd": total_spend,
         "capReached": lunate["capReached"] or bool(baseline and baseline.get("capReached")),
-        "failed": bool(short_arms),
+        "failed": bool(short_arms) or infra is not None,
         "shortArms": short_arms,
+        "infraFailure": infra,
+        "balance": merged_balance(lunate, baseline),
         "arms": arms,
         "lunate": {"startedAt": lunate["startedAt"], "finishedAt": lunate["finishedAt"]},
         "baseline": (
@@ -575,7 +724,26 @@ def main(argv: list[str] | None = None) -> int:
     summary_dir = Path(args.summary_dir).resolve()
     summary_dir.mkdir(parents=True, exist_ok=True)
     failed = False
+    infra_failure = None
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
+    # The balance guard runs before anything spends, and before the collector preflight pulls an
+    # image: a provider that cannot cover the cap is the cheapest thing to find out (#1131).
+    spending_tool = {"baseline": "mini-swe-agent"}.get(args.arm)
+    spending_models = (
+        [
+            model
+            for model in definition["models"]
+            if spending_tool is None or arm_tool(model) == spending_tool
+        ]
+        if args.arm in ("lunate", "baseline", "all") and subset
+        else []
+    )
+    if spending_models:
+        try:
+            definition["_balance"] = preflight_balance(definition, spending_models, work_root)
+        except PreflightError as error:
+            print(f"swebench-run: {error}", file=sys.stderr)
+            return 1
     if args.arm in ("lunate", "all") and lunate_models:
         # The collector every Lunate instance writes is proven on the interpreters the sample's
         # images run before the first instance spends; a baseline or merge pass writes none.
@@ -595,6 +763,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         previous_spent = arm["totalSpendUsd"]
         failed = failed or bool(arm.get("failed"))
+        infra_failure = arm.get("infraFailure") or infra_failure
     else:
         lunate_path = summary_dir / f"{args.run_id}.lunate.json"
         if lunate_path.is_file():
@@ -603,7 +772,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             previous_spent = 0.0
     if args.arm in ("baseline", "all"):
-        if previous_spent is None:
+        if infra_failure is not None:
+            # A billing/auth wall stops the run, not just its arm: the baseline behind it would
+            # spend on the same wall and start instances after the stop (#1131).
+            print(
+                "swebench-run: the run stopped on a provider "
+                f"{infra_failure.get('kind')} wall, so the baseline arm is not started",
+                file=sys.stderr,
+            )
+        elif previous_spent is None:
             print(
                 "swebench-run: the Lunate arm has an unpriced instance, so the cap cannot be "
                 "certified; not starting the baseline",
@@ -615,16 +792,28 @@ def main(argv: list[str] | None = None) -> int:
                 json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
             failed = failed or bool(arm.get("failed"))
+            infra_failure = arm.get("infraFailure") or infra_failure
     if args.arm in ("merge", "all"):
         summary = merge(summary_dir, args.run_id)
         failed = failed or bool(summary.get("failed"))
+        infra_failure = summary.get("infraFailure") or infra_failure
     if failed:
-        # A short arm is a completed-but-failed run: exit 1, not the usage error 2.
-        print(
-            "swebench-run: an arm attempted fewer instances than the run's sample, so the run is "
-            "not a complete comparison; the summary records it as failed",
-            file=sys.stderr,
-        )
+        # A completed-but-failed run exits 1, not the usage error 2. An infrastructure failure
+        # names its own wall rather than only the short arm it left behind (#1131).
+        if infra_failure:
+            print(
+                f"swebench-run: the run stopped on a provider {infra_failure.get('kind')} wall "
+                f"(HTTP {infra_failure.get('status')}) in arm '{infra_failure.get('arm')}' on "
+                f"'{infra_failure.get('instanceId')}': {infra_failure.get('message')}; no further "
+                "instance started and the summary records the run as failed",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "swebench-run: an arm attempted fewer instances than the run's sample, so the run "
+                "is not a complete comparison; the summary records it as failed",
+                file=sys.stderr,
+            )
         return 1
     return 0
 
