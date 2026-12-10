@@ -1823,11 +1823,14 @@ public sealed partial class AgentHarness
     /// <summary>
     /// Whether this request declares the provider's built-in search instead of the local
     /// <c>web_search</c>: the user's opt-in, the request model's declared <c>web_search</c>
-    /// feature, and a tool selection that still offers the local tool all have to agree.
+    /// feature, the local tool being registered in this run, and a tool selection that still offers
+    /// it all have to agree. The registration check is what keeps a mode that withholds the local
+    /// tool — the print overlay does — from declaring the provider's search in its place.
     /// </summary>
     private bool NativeWebSearchActive(ModelInfo? model, IReadOnlyList<string>? activeTools) =>
         _options.NativeWebSearch
         && model?.Capabilities?.Features?.Contains(WebSearchName, StringComparer.Ordinal) == true
+        && _tools.Find(WebSearchName) is not null
         && (activeTools is null || activeTools.Contains(WebSearchName, StringComparer.Ordinal));
 
     /// <summary>The catalog entry of the harness's model; null when no catalog declares it.</summary>

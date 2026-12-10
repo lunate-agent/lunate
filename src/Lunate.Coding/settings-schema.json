@@ -147,6 +147,13 @@
       "description": "Characters of one tool result before truncation. A project file may lower it, never raise it. `LUNATE_TOOL_OUTPUT_LIMIT` overrides it."
     },
     {
+      "name": "printOverlay",
+      "type": "boolean",
+      "default": "false",
+      "scope": "user",
+      "description": "Composes the `print` mode overlay into a `-p` run's system prompt: the run is unattended and stops when the fix is verified. Off by default, so a print run composes the base bytes until this row turns the layer on; an interactive session and ACP never compose it. The layer changes prompt text only — the withheld tool set is the mode's own. User scope only: a cloned repository must not change the prompt the run composes, so a present project settings row is ignored with a warning and never selects the layer. There is no environment-variable override."
+    },
+    {
       "name": "profiles.*.apiFamily",
       "type": "string",
       "default": "unset",

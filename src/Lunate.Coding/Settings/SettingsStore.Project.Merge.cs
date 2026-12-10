@@ -87,6 +87,11 @@ public static partial class SettingsStore
         // ToolEnvironment is deliberately absent: the pass-through list is user-scope only, so a
         // project can never overlay it (ADR-0035). ValidateProjectScope refuses the section by
         // name before this merge is reached.
+        //
+        // printOverlay is absent for the same reason (#1110 decision 5): the switch selects a
+        // prompt layer and is user-settings only, so a cloned repository cannot change the prompt
+        // the run composes. The project row is ignored, not refused, and a print run warns about
+        // it; the user's own selection stands whatever the project file says.
         return user with
         {
             Profiles = profiles,
