@@ -58,7 +58,7 @@
           "limit": null,
           "exitStatus": "RepeatedFormatError",
           "failure": "baseline RepeatedFormatError",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/astropy__astropy-12907"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "astropy__astropy-14365",
@@ -77,7 +77,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/astropy__astropy-14365"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "astropy__astropy-8707",
@@ -96,7 +96,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/astropy__astropy-8707"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-11095",
@@ -115,7 +115,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-11095"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-11211",
@@ -134,7 +134,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-11211"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-11477",
@@ -153,7 +153,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-11477"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-11790",
@@ -172,7 +172,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-11790"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-12050",
@@ -191,7 +191,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-12050"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-12308",
@@ -210,7 +210,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-12308"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-12858",
@@ -229,7 +229,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-12858"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-13128",
@@ -248,7 +248,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-13128"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-13363",
@@ -267,7 +267,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-13363"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-13568",
@@ -286,7 +286,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-13568"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-13810",
@@ -305,7 +305,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-13810"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-14034",
@@ -324,7 +324,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-14034"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-14349",
@@ -343,7 +343,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-14349"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-14559",
@@ -362,7 +362,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-14559"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-14792",
@@ -381,7 +381,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-14792"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-15128",
@@ -400,7 +400,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-15128"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-15380",
@@ -419,7 +419,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-15380"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-15572",
@@ -438,7 +438,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-15572"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-15930",
@@ -457,7 +457,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-15930"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-16145",
@@ -476,7 +476,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": null,
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-16145"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-16502",
@@ -495,7 +495,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-16502"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-16667",
@@ -514,7 +514,7 @@
           "limit": null,
           "exitStatus": "Submitted",
           "failure": "unresolved",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-16667"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         },
         {
           "instanceId": "django__django-17087",
@@ -533,7 +533,7 @@
           "limit": null,
           "exitStatus": null,
           "failure": "baseline run failed",
-          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline/django__django-17087"
+          "workDir": "eval/swebench/runs/1044-frontier-luna/baseline"
         }
       ],
       "resolved": 16,
