@@ -217,6 +217,14 @@
       "description": "The catalog model id the profile selects; required."
     },
     {
+      "name": "profiles.*.promptClass",
+      "type": "string",
+      "default": "standard",
+      "scope": "user, project",
+      "allowed": ["frontier", "standard", "small"],
+      "description": "The system prompt class the profile composes: `frontier`, `standard` or `small`, selecting the shipped class overlay added on top of the base prompt. Absent resolves to `standard`, which ships no overlay. A class changes prompt text only, never the tool set, a limit or the session format."
+    },
+    {
       "name": "profiles.*.provider",
       "type": "string",
       "default": "unset",

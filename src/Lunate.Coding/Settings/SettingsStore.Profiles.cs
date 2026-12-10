@@ -78,6 +78,7 @@ public static partial class SettingsStore
             ModelCapabilityDescriptor? capabilities = null;
             string? apiFamily = null;
             string? description = null;
+            string? promptClass = null;
             foreach (JsonProperty field in property.Value.EnumerateObject())
             {
                 switch (field.Name)
@@ -112,6 +113,9 @@ public static partial class SettingsStore
                     case "description":
                         description = ReadProfileString(field.Value, name, field.Name, problems);
                         break;
+                    case "promptClass":
+                        promptClass = ReadProfilePromptClass(field.Value, name, problems);
+                        break;
                     default:
                         problems.Add($"unknown key 'profiles.{name}.{field.Name}'");
                         break;
@@ -143,7 +147,8 @@ public static partial class SettingsStore
                         contextWindow,
                         capabilities,
                         apiFamily,
-                        description
+                        description,
+                        promptClass
                     )
                 );
             }
@@ -235,6 +240,31 @@ public static partial class SettingsStore
         }
 
         return family;
+    }
+
+    private static string? ReadProfilePromptClass(
+        JsonElement value,
+        string profile,
+        List<string> problems
+    )
+    {
+        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            problems.Add("'profiles." + profile + ".promptClass' must be a non-empty string");
+            return null;
+        }
+
+        string promptClass = value.GetString()!;
+        if (!PromptClasses.IsKnown(promptClass))
+        {
+            problems.Add(
+                $"'profiles.{profile}.promptClass' is '{promptClass}'; supported classes: "
+                    + string.Join(", ", PromptClasses.All)
+            );
+            return null;
+        }
+
+        return promptClass;
     }
 
     private static int? ReadProfileInt(

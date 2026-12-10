@@ -36,6 +36,7 @@ GREP_HINT = (
     "Locate the relevant file first with grep before answering: search for a distinctive phrase "
     "from the question, then read the file and section it returns. Do not answer from memory."
 )
+SMALL_CLASS = "small"
 
 FAKE_LUNATE = '''\
 #!{python}
@@ -163,7 +164,9 @@ if entry is not None:
 cost = float(os.environ.get("FAKE_DOC_COST", "0.01"))
 print(json.dumps(dict(type="usage_updated", modelId="fake/chat", costUsd=cost,
                       usage=dict(inputTokenCount=100, outputTokenCount=10))))
-if os.environ.get("LUNATE_HOME"):
+# A home alone is not the tool: a class arm's home sets a prompt class and names no tool, so the
+# search call follows the composed tool set, exactly as the product would offer it.
+if "semantic_search" in composed_tools(sys.argv[1:]):
     print(json.dumps(dict(type="tool_call_start", toolName="semantic_search")))
 print(json.dumps(dict(type="text_message_start", messageId="m1")))
 print(json.dumps(dict(type="text_message_content", messageId="m1", text=answer)))
@@ -229,6 +232,25 @@ def four_arms() -> list[dict]:
             "credential": "CHAT_KEY",
             "semanticSearch": "off",
             "hint": GREP_HINT,
+        },
+        on,
+        on_hint,
+    ]
+
+
+def five_arms() -> list[dict]:
+    """The four arms plus the small-class arm, in the committed order."""
+    off, grep_hint, on, on_hint = four_arms()
+    return [
+        off,
+        grep_hint,
+        {
+            "arm": "tool-off-small-class",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "off",
+            "promptClass": SMALL_CLASS,
         },
         on,
         on_hint,
@@ -312,12 +334,18 @@ class DocSearchDefinitionTests(unittest.TestCase):
             self.load(document)
         self.assertIn(expected, str(raised.exception))
 
-    def test_the_committed_definition_names_the_four_arms_and_the_cap(self):
+    def test_the_committed_definition_names_the_five_arms_and_the_cap(self):
         loaded = doc_search.load_definition(DEFINITION)
         by_arm = {model["arm"]: model for model in loaded["models"]}
         self.assertEqual(
             sorted(by_arm),
-            ["tool-off", "tool-off-grep-hint", "tool-on", "tool-on-hint"],
+            [
+                "tool-off",
+                "tool-off-grep-hint",
+                "tool-off-small-class",
+                "tool-on",
+                "tool-on-hint",
+            ],
         )
         self.assertEqual({model["id"] for model in loaded["models"]}, {MODEL})
         self.assertEqual(by_arm["tool-off"]["semanticSearch"], "off")
@@ -329,6 +357,10 @@ class DocSearchDefinitionTests(unittest.TestCase):
             doc_search.hint_locator(by_arm["tool-off-grep-hint"]["hint"]), "grep"
         )
         self.assertNotIn("semantic_search", by_arm["tool-off-grep-hint"]["hint"])
+        self.assertEqual(by_arm["tool-off-small-class"]["semanticSearch"], "off")
+        self.assertEqual(by_arm["tool-off-small-class"]["promptClass"], SMALL_CLASS)
+        self.assertNotIn("embeddings", by_arm["tool-off-small-class"])
+        self.assertNotIn("hint", by_arm["tool-off-small-class"])
         self.assertEqual(by_arm["tool-on"]["embeddings"]["id"], EMBEDDINGS)
         self.assertEqual(by_arm["tool-on-hint"]["embeddings"]["id"], EMBEDDINGS)
         self.assertEqual(
@@ -336,6 +368,29 @@ class DocSearchDefinitionTests(unittest.TestCase):
         )
         self.assertNotIn("hint", by_arm["tool-on"])
         self.assertEqual(loaded["limits"]["maxCostUsd"], 2.0)
+
+    def test_the_five_arm_definition_carries_the_class_only_on_the_class_arm(self):
+        loaded = self.load(definition(five_arms()))
+        by_arm = {model["arm"]: model for model in loaded["models"]}
+
+        self.assertEqual(by_arm["tool-off-small-class"]["promptClass"], SMALL_CLASS)
+        for arm in ("tool-off", "tool-off-grep-hint", "tool-on", "tool-on-hint"):
+            self.assertNotIn("promptClass", by_arm[arm])
+
+    def test_a_class_arm_without_a_class_is_refused(self):
+        broken = five_arms()
+        broken[2].pop("promptClass")
+        self.assert_refused(definition(broken), "must name its promptClass")
+
+    def test_a_class_outside_the_three_is_refused(self):
+        broken = five_arms()
+        broken[2]["promptClass"] = "tiny"
+        self.assert_refused(definition(broken), "must name its promptClass")
+
+    def test_a_prompt_class_on_an_arm_without_one_is_refused(self):
+        broken = five_arms()
+        broken[0]["promptClass"] = SMALL_CLASS
+        self.assert_refused(definition(broken), "is not a class arm")
 
     def test_the_three_arm_definition_still_validates_unchanged(self):
         loaded = self.load(definition(three_arms()))
@@ -378,7 +433,7 @@ class DocSearchDefinitionTests(unittest.TestCase):
         self.assertEqual("openai-chat", overlay["apiFamily"])
 
     def test_a_missing_arm_is_refused(self):
-        self.assert_refused(definition(three_arms()[:2]), "exactly the arms")
+        self.assert_refused(definition(three_arms()[:2]), "must name the arms")
 
     def test_an_on_arm_without_an_embeddings_model_is_refused(self):
         broken = three_arms()
@@ -598,6 +653,56 @@ class DocSearchHarnessTests(unittest.TestCase):
         rendered = (run_dir / "summary.md").read_text(encoding="utf-8")
         self.assertIn("| Hint |", rendered)
         self.assertIn("| `tool-off-grep-hint` | `" + MODEL + "` | off | grep |", rendered)
+
+    def test_the_class_arm_runs_the_small_class_with_no_hint_and_no_preflight(self):
+        self.config_path.write_text(json.dumps(definition(five_arms())), encoding="utf-8")
+
+        code, run_dir = self.execute()
+
+        self.assertEqual(code, 0)
+        calls = self.calls()
+        # Five arms over two questions, and three probes for each of the two on arms.
+        self.assertEqual(len(calls), 16)
+        questions = [call for call in calls if "--no-session" not in call["argv"]]
+        self.assertEqual(len(questions), 10)
+        class_calls = [
+            call
+            for call in questions
+            if call["home"].endswith("tool-off-small-class")
+        ]
+        self.assertEqual(len(class_calls), 2)
+        # The instruction is the product's, not the harness's: the question carries no hint.
+        for call in class_calls:
+            self.assertNotIn(GREP_HINT, call["prompt"])
+            self.assertNotIn(HINT, call["prompt"])
+            # The home's chat usage is the model selection, so the arm passes no --model: the
+            # class reaches the prompt through the profile the home configures.
+            self.assertNotIn("--model", call["argv"])
+        home = json.loads(
+            (Path(class_calls[0]["home"]) / "settings.json").read_text(encoding="utf-8")
+        )
+        profile = home["profiles"][home["usages"]["chat"]]
+        self.assertEqual(profile["promptClass"], SMALL_CLASS)
+        self.assertEqual(profile["model"], MODEL)
+        self.assertNotIn("tools", home)
+        self.assertNotIn("embeddings", home["usages"])
+        self.assertEqual(len(self.search_probes()), 2)
+
+        summary = self.summary(run_dir)
+        by_arm = {arm["armId"]: arm for arm in summary["arms"]}
+        small = by_arm["tool-off-small-class"]
+        self.assertEqual(small["semanticSearch"], "off")
+        self.assertEqual(small["promptClass"], SMALL_CLASS)
+        self.assertIsNone(small["hint"])
+        self.assertIsNone(small["hintLocator"])
+        self.assertEqual(small["semanticSearchCalls"], 0)
+        self.assertIsNone(by_arm["tool-off"]["promptClass"])
+        for arm in summary["arms"]:
+            for row in arm["instances"]:
+                self.assertEqual(row["promptClass"], arm["promptClass"])
+        rendered = (run_dir / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| Class |", rendered)
+        self.assertIn("| none | small |", rendered)
 
     def test_every_question_passes_the_arms_declared_chat_model(self):
         other = "opencode-go/other-budget-model"

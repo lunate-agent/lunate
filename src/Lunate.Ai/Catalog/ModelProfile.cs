@@ -16,7 +16,8 @@ internal sealed record ModelProfile(
     int? ContextWindow = null,
     ModelCapabilityDescriptor? CapabilitiesOverride = null,
     string? ApiFamily = null,
-    string? Description = null
+    string? Description = null,
+    string? PromptClass = null
 );
 
 /// <summary>A profile resolved to one user provider entry and one catalog model.</summary>

@@ -21,7 +21,7 @@ user-visible outcome rather than the trajectory: an arm is resolved on a questio
 final answer names both. How the file was found — `grep`, `read` or `semantic_search` — is not
 scored directly; the `semantic_search` call count is measured beside it.
 
-## The four arms
+## The five arms
 
 [`eval/doc-search/run.json`](../../../eval/doc-search/run.json) names the budget model and the arms
 as data:
@@ -30,6 +30,7 @@ as data:
 | --- | --- | --- | --- |
 | `tool-off` | off | — | No prepared `LUNATE_HOME`; the product as it ships. |
 | `tool-off-grep-hint` | off | `grep` | The same configuration, plus a prompt hint to locate the answer with `grep`/`find` first. |
+| `tool-off-small-class` | off | — | The same configuration, plus a prepared home that sets the chat profile's `promptClass` to `small`, so the product composes its own small-class overlay (the locator line) and nothing is added to the question. |
 | `tool-on` | on | — | A prepared home whose `tools.extra` names the tool and whose `usages.embeddings` binds `openrouter/openai/text-embedding-3-small`. |
 | `tool-on-hint` | on | `semantic_search` | The same home, plus a prompt hint to locate the answer with `semantic_search` first. |
 
@@ -38,6 +39,14 @@ same kind of instruction as `tool-on-hint` — locate the relevant file first, t
 points at the locators every arm already has, so a `tool-on-hint` win over `tool-off` is only the
 tool's when it also beats `tool-off-grep-hint`. A definition may omit it; `tool-off`, `tool-on` and
 `tool-on-hint` are required, and no other arm id is accepted.
+
+The small-class arm answers a different question: whether the same instruction carries its gain from
+the **product's** prompt instead of from a per-run hint. It is the only arm that carries a
+`promptClass`, its prepared home names that class and no tool, and it runs with no hint text at all.
+Read it against `tool-off` (the base prompt) for the gain, and beside `tool-off-grep-hint` (the same
+instruction in the question) to see whether the prompt-carried line holds it. A class arm without its
+class, a class outside `frontier`/`standard`/`small`, and a `promptClass` on any other arm are
+definition errors.
 
 A hint is judged by what it points at, not by the arm's tool state. A hint must name exactly one
 locator: `semantic_search`, or `grep`/`find`. An off arm may carry a grep hint, because those tools
@@ -56,7 +65,7 @@ models.dev catalog does not list OpenRouter's embedding route, the home also car
 `models.json` overlay under the OpenRouter provider; the product resolves the profile from those
 three files exactly as it would from a user's own home.
 
-All four arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
+All five arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and the same question
 set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
 harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) passes each
 arm's declared chat model as `--model`, refuses a definition with a missing required arm, an arm
@@ -114,7 +123,8 @@ record; a `semantic_search` call is a `tool_call_start` event naming the tool, s
 a step never becomes a step. Per arm: its id, its hint text and locator, resolved count, spend,
 steps, summed tokens, summed search calls and cost per resolved question; `summary.md` renders the
 locator in a `Hint` column of both the arm table and the per-question table, so a question's rows
-for all four arms read side by side. A question whose usage record carries no price makes
+for all five arms read side by side, each carrying its hint locator and the prompt class it ran
+with. A question whose usage record carries no price makes
 the run unpriced and stops it, and reaching the cap stops it with the spend and the limit stop
 recorded.
 

@@ -1107,13 +1107,29 @@ internal sealed partial class InteractiveSession : IDisposable
             toolNames.Add("decide");
         }
 
+        // The class layer the selected chat profile carries is composed before the harness is
+        // built. With routing on, the profile is only known per model call, so the harness callback
+        // recomposes and records it there; otherwise this build owns the record (ADR-0048).
+        LaunchOptions directives = SystemPrompt.Directives(_options.Launch, _session);
+        PromptClasses.Selection promptClass = PromptClasses.Select(
+            _settings,
+            chatModel?.ProfileName
+        );
+        bool routed = _settings.Decisions.Routing != DecisionMode.Off;
+        if (!routed)
+        {
+            SystemPrompt.RecordLayer(_session, directives, promptClass);
+        }
+
         var harnessOptions = new AgentHarnessOptions
         {
             SystemPrompt = SystemPrompt.Compose(
                 _workspace,
                 toolNames,
-                SystemPrompt.Directives(_options.Launch, _session)
+                directives,
+                promptClass: promptClass.Class
             ),
+            SystemPromptForProfile = routed ? ComposeForProfile : null,
             PromptSections = _skillSection is { } skills
                 ? [new AgentPromptSection("skills", skills)]
                 : null,
@@ -1169,6 +1185,24 @@ internal sealed partial class InteractiveSession : IDisposable
             : chatModel?.Client ?? CreateSessionClient(model);
         ApplyTodoReplay();
         return new AgentHarness(client, _tools, harnessOptions);
+
+        // Routing selects the profile after the request is built; this composes the class layer
+        // for the profile the call actually uses (the configured chat profile when it keeps it)
+        // and records that layer on the session.
+        string ComposeForProfile(string? routedProfile)
+        {
+            PromptClasses.Selection selection = PromptClasses.Select(
+                _settings,
+                routedProfile ?? chatModel?.ProfileName
+            );
+            SystemPrompt.RecordLayer(_session, directives, selection);
+            return SystemPrompt.Compose(
+                _workspace,
+                toolNames,
+                directives,
+                promptClass: selection.Class
+            );
+        }
     }
 
     /// <summary>

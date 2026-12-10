@@ -117,6 +117,9 @@ public static partial class SettingsStore
                 // The API family selects one of the user provider's own URLs; a project override
                 // would redirect the family this entry resolves to, so it stays user-owned.
                 ApiFamily = existing.ApiFamily,
+                // The prompt class is prompt text, not a limit or a route: a project may set it,
+                // like the profile's own description (ADR-0048 decision 3).
+                PromptClass = overlay.PromptClass ?? existing.PromptClass,
             };
 
     private static void EnsureProjectLimitDoesNotRise(
