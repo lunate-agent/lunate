@@ -28,6 +28,8 @@ PRESET_FIELDS = (
     "familyHeaders",
     "credentialPlacement",
 )
+PRICE_LANES = ("input", "output", "cacheRead", "cacheWrite")
+REQUIRED_PRICE_LANES = ("input", "output")
 COMMITTED_RUNS = Path("eval") / "swebench" / "runs"
 PREFLIGHT_PROMPT = "Reply with OK."
 PREFLIGHT_MAX_TIME = "1"
@@ -60,6 +62,9 @@ def evidence_path(run_dir: Path, work_root: Path) -> str:
 
 def load_definition(path: Path) -> dict:
     definition = json.loads(path.read_text(encoding="utf-8"))
+    # The definition's own directory: a path it names — its framing file, its price registry — is
+    # relative to it, whether the orchestrator or a test read the file (#1132).
+    definition["_config_dir"] = str(path.parent.resolve())
     models = definition.get("models") or []
     if not definition.get("dataset") or not definition.get("split"):
         raise ValueError("run.json must record the dataset name and split")
@@ -452,6 +457,13 @@ def embedding_catalog_overlay(model: dict, presets: dict[str, dict] | None = Non
     for field in ("maxOutput", "pricing"):
         if field in source:
             entry[field] = source[field]
+    declared = declared_pricing(
+        model.get("embeddings"), f"arm '{arm_id(model)}' (embeddings)"
+    )
+    if declared is not None:
+        # The definition's own price is the rate the run accounts at, so the overlay teaches the
+        # product that rate instead of the catalog source's (#1132).
+        entry["pricing"] = declared
     return {"schemaVersion": 2, "models": [entry]}
 
 
@@ -573,6 +585,40 @@ def model_pricing(catalog_path: Path, model_id: str) -> dict | None:
     return None
 
 
+class PricingError(ValueError):
+    """A model's ``pricing`` entry is not a shape the harness can charge."""
+
+
+def lane_rates(pricing: object, where: str) -> dict:
+    """A definition's ``pricing`` entry as lane rates, refusing a shape the harness cannot charge."""
+    if not isinstance(pricing, dict):
+        raise PricingError(f"{where} names a 'pricing' entry that is not an object")
+    lanes: dict[str, float] = {}
+    for lane in PRICE_LANES:
+        rate = pricing.get(lane)
+        if rate is None:
+            continue
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate < 0:
+            raise PricingError(
+                f"{where}'s 'pricing' entry names a '{lane}' rate that is not a non-negative number"
+            )
+        lanes[lane] = float(rate)
+    missing = [lane for lane in REQUIRED_PRICE_LANES if lane not in lanes]
+    if missing:
+        raise PricingError(
+            f"{where}'s 'pricing' entry must name an 'input' and an 'output' rate "
+            "(US dollars per million tokens)"
+        )
+    return lanes
+
+
+def declared_pricing(entry: object, where: str) -> dict | None:
+    """The lane rates an arm or a nested model entry states, or None when it states none."""
+    if not isinstance(entry, dict) or entry.get("pricing") is None:
+        return None
+    return lane_rates(entry["pricing"], where)
+
+
 def trajectory_totals(
     path: Path, decision_model: str | None = None, embeddings_model: str | None = None
 ) -> dict:
@@ -582,9 +628,11 @@ def trajectory_totals(
     is a ``decisionSteps`` call and one that names its embeddings model is an ``embeddingCalls``
     request, so the arm's step count stays comparable with a single-model arm's.
     ``uncostedRecords`` counts usage lines the run stamped no price on, which makes the instance
-    unpriced for a multi-model arm instead of pricing it at one model's rate. ``semanticSearchCalls``
-    counts the ``tool_call_start`` events that name the optional tool, so a tool call inside a step
-    is measured without becoming a step.
+    unpriced for a multi-model arm instead of pricing it at one model's rate. ``byModel`` keeps the
+    same token lanes and stamped price per model id, so a role the definition prices itself can be
+    charged at that rate from its own records. ``semanticSearchCalls`` counts the
+    ``tool_call_start`` events that name the optional tool, so a tool call inside a step is measured
+    without becoming a step.
     """
     totals = {
         "steps": 0,
@@ -599,6 +647,7 @@ def trajectory_totals(
         "cacheWriteTokens": 0,
         "costUsd": 0.0,
         "recordCostUsd": 0.0,
+        "byModel": {},
         "limit": None,
     }
     if not path.is_file():
@@ -618,16 +667,33 @@ def trajectory_totals(
             else:
                 totals["steps"] += 1
             usage = event.get("usage") or {}
-            totals["inputTokens"] += int(usage.get("inputTokenCount") or 0)
-            totals["outputTokens"] += int(usage.get("outputTokenCount") or 0)
-            totals["cacheReadTokens"] += int(event.get("cacheReadTokens") or 0)
-            totals["cacheWriteTokens"] += int(event.get("cacheWriteTokens") or 0)
+            record = totals["byModel"].setdefault(
+                model_id,
+                {
+                    "inputTokens": 0,
+                    "outputTokens": 0,
+                    "cacheReadTokens": 0,
+                    "cacheWriteTokens": 0,
+                    "recordCostUsd": 0.0,
+                    "uncostedRecords": 0,
+                },
+            )
+            for field, tokens in (
+                ("inputTokens", int(usage.get("inputTokenCount") or 0)),
+                ("outputTokens", int(usage.get("outputTokenCount") or 0)),
+                ("cacheReadTokens", int(event.get("cacheReadTokens") or 0)),
+                ("cacheWriteTokens", int(event.get("cacheWriteTokens") or 0)),
+            ):
+                totals[field] += tokens
+                record[field] += tokens
             cost = event.get("costUsd")
             if isinstance(cost, (int, float)) and not isinstance(cost, bool):
                 totals["costUsd"] += float(cost)
                 totals["recordCostUsd"] += float(cost)
+                record["recordCostUsd"] += float(cost)
             else:
                 totals["uncostedRecords"] += 1
+                record["uncostedRecords"] += 1
         elif kind == "tool_call_start":
             if event.get("toolName") == "semantic_search":
                 totals["semanticSearchCalls"] += 1
@@ -673,26 +739,110 @@ def instance_spend(totals: dict, pricing: dict | None) -> float | None:
     return priced_spend(pricing, totals)
 
 
-def record_spend(totals: dict) -> float | None:
-    """The sum of the per-record prices a multi-model trajectory carries, or None when unpriced."""
+def record_spend(
+    totals: dict,
+    declared: dict[str, dict] | None = None,
+    decision_model: str | None = None,
+    embeddings_model: str | None = None,
+) -> float | None:
+    """The sum of the per-record prices a multi-model trajectory carries, or None when unpriced.
+
+    A role the definition prices itself is charged at that rate from its own records' token lanes,
+    so an explicit ``pricing`` entry is the rate the harness accounts at and not only what the
+    pre-flight read; every other role keeps the price the product stamped on its records. Records
+    are grouped by model id, so a declared role stays priced when the product knew no catalog price
+    for it and stamped none. A record on a declared role that uses an unpriced lane, like a record
+    no price covers, makes the instance unpriced.
+    """
+    by_model = totals.get("byModel")
+    if not declared or not by_model:
+        return stamped_record_spend(totals)
+    cost = 0.0
+    for model_id, lanes in by_model.items():
+        rates = declared.get(usage_role(model_id, decision_model, embeddings_model))
+        if rates is None:
+            stamped = stamped_record_spend(lanes)
+            if stamped is None:
+                return None
+            cost += stamped
+            continue
+        priced = priced_spend(rates, lanes)
+        if priced is None:
+            return None
+        cost += priced
+    return round(cost, 9)
+
+
+def stamped_record_spend(totals: dict) -> float | None:
+    """The prices the product stamped on the records, or None when one carries none."""
     if totals.get("uncostedRecords"):
         return None
     return round(totals.get("recordCostUsd") or 0.0, 9)
 
 
-def arm_instance_spend(model: dict, totals: dict, pricing: dict | None) -> float | None:
-    """The instance's spend for every arm shape: the cap event first, then prices.
+def usage_role(
+    model_id: str | None, decision_model: str | None, embeddings_model: str | None
+) -> str:
+    """Which of an arm's models a usage record names: its decision, embeddings or chat model."""
+    if decision_model is not None and model_id == decision_model:
+        return "decision"
+    if embeddings_model is not None and model_id == embeddings_model:
+        return "embeddings"
+    return "chat"
+
+
+def charged_roles(totals: dict, model: dict) -> set[str]:
+    """The roles a row's usage records name, so a definition's rate is charged where it applies.
+
+    A single-model arm has no per-model records, so one usage record is its chat role; an arm with
+    attributed models names the role in each record.
+    """
+    by_model = totals.get("byModel") or {}
+    if not by_model:
+        return {"chat"} if totals.get("usageRecords") else set()
+    decision_model = decision_model_id(model)
+    embeddings_model = embeddings_model_id(model)
+    return {
+        usage_role(model_id, decision_model, embeddings_model) for model_id in by_model
+    }
+
+
+def arm_instance_spend(
+    model: dict,
+    totals: dict,
+    pricing: dict | None,
+    declared: dict[str, dict] | None = None,
+) -> float | None:
+    """The instance's spend for every arm shape: the definition's rates first, the limit event last.
 
     A decision arm runs two models and a semantic-search-on arm adds an embeddings model, so an arm
-    with a non-chat usage model is priced by the sum of the per-record prices the run stamped; a
-    single-model arm keeps the lane price of its one model.
+    with a non-chat usage model is priced by the sum of the per-record prices the run stamped, at
+    the rate the definition states for any role it prices itself; a single-model arm keeps the
+    lane price of its one model. A role the definition prices is charged at that rate from its
+    records' token lanes even when the row also carries the arm's own cost-limit event, so the
+    spend the cap compares is the rate the pre-flight accepted and a record it cannot price leaves
+    the row unpriced. A role no entry prices, and a row whose priced role carries no record, keep
+    what the run already accounted: the stamped price, or the arm's own limit event.
     """
     limit = totals.get("limit") or {}
-    spend = limit.get("spendUsd")
-    if limit.get("kind") == "cost" and isinstance(spend, (int, float)):
-        return float(spend)
+    reported = limit.get("spendUsd")
+    limited = (
+        limit.get("kind") == "cost"
+        and isinstance(reported, (int, float))
+        and not isinstance(reported, bool)
+    )
+    if declared and charged_roles(totals, model) & set(declared):
+        if runs_attributed_models(model):
+            return record_spend(
+                totals, declared, decision_model_id(model), embeddings_model_id(model)
+            )
+        return priced_spend(pricing, totals)
+    if limited:
+        return float(reported)
     if runs_attributed_models(model):
-        return record_spend(totals)
+        return record_spend(
+            totals, declared, decision_model_id(model), embeddings_model_id(model)
+        )
     return priced_spend(pricing, totals)
 
 
@@ -745,6 +895,8 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     priced_rows = [row for row in rows if row.get("spendUsd") is not None]
     resolved = sum(1 for row in rows if row.get("resolved"))
     spend = round(sum(spend_values), 6) if len(priced_rows) == len(rows) else None
+    # The priced rows alone: an unknown arm total still says what the cap can be compared with.
+    priced_spend = round(sum(spend_values), 6) if spend_values else None
     seconds = [row.get("seconds") for row in rows]
     timed = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in seconds)
     return {
@@ -758,6 +910,7 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         "attempted": len(rows),
         "total": len(rows),
         "spendUsd": spend,
+        "pricedSpendUsd": priced_spend,
         "steps": sum(int(row.get("steps") or 0) for row in rows),
         "decisionSteps": sum(int(row.get("decisionSteps") or 0) for row in rows),
         "semanticSearchCalls": sum(int(row.get("semanticSearchCalls") or 0) for row in rows),
@@ -851,7 +1004,23 @@ def render_markdown(summary: dict) -> str:
             reason = record.get("reason") or "no reason recorded"
             lines += ["", f"Provider balance for '{provider}' was not checked: {reason}."]
     if summary.get("capReached"):
-        lines += ["", "The run reached its cost cap; later instances were not started."]
+        lines += [
+            "",
+            "The run reached its cost cap on its priced rows; later instances were not started.",
+        ]
+    unpriced = summary.get("unpricedInstances") or []
+    if unpriced:
+        # An unpriced row stops the run like the cap does, so the report must say which stop it was:
+        # the cap flag alone would read as spend that was never reached by any priced measure.
+        priced = summary.get("pricedSpendUsd")
+        amount = "unknown" if priced is None else f"${priced:.4f}"
+        names = ", ".join(f"`{instance}`" for instance in unpriced)
+        lines += [
+            "",
+            f"Unpriced instances ({len(unpriced)}): {names}. The cap counts "
+            f"{summary.get('capBasis') or 'priced rows only'}, so an unpriced row is not cap "
+            f"exhaustion: priced spend is {amount} of the ${summary['maxCostUsd']:.2f} cap.",
+        ]
     lines.append("")
     return "\n".join(lines)
 

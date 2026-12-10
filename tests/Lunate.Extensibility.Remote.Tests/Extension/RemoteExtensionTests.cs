@@ -280,12 +280,14 @@ public sealed class RemoteExtensionTests
             .HandleAsync(new ToolCallingPayload("r1", "c1", "read", EmptyArgs), cts.Token)
             .AsTask();
         // Cancel only once the child is handling the call: a cancel that lands during the
-        // handshake is a different path (and covered by the handshake tests).
-        await inFlight.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        // handshake is a different path (and covered by the handshake tests). Both waits are the
+        // child's own scheduling — the hook the read loop dispatched and the cancel token it fires
+        // — so they take the suite's scheduling ceiling, never a window sized for an idle machine.
+        await inFlight.Task.WaitAsync(RemoteWaitBudget.Scheduling, Ct);
         cts.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
-        await canceled.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        await canceled.Task.WaitAsync(RemoteWaitBudget.Scheduling, Ct);
 
         // The wire survived the cancel (a cancel that threw on the receiving side would have
         // closed it): a following hook call still round-trips and the child was not restarted.

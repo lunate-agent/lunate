@@ -43,6 +43,7 @@ from swebench_run_support import (  # noqa: E402
 )
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
+from swebench_pricing import declared_role_prices, lunate_price  # noqa: E402
 from swebench_support import forwarded_environment, home_credentials  # noqa: E402
 from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
@@ -281,6 +282,16 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertEqual("openai/text-embedding-3-small", overlay["wireId"])
         self.assertEqual("openai-chat", overlay["apiFamily"])
         self.assertEqual(["embeddings"], overlay["capabilities"]["apis"])
+
+    def test_a_configured_embeddings_price_reaches_the_overlay(self) -> None:
+        on = on_arm()
+        on["embeddings"]["pricing"] = {"input": 5, "output": 0}
+
+        overlay = semantic_search_home_files(on)["models.json"]["models"][0]
+
+        # The product learns the rate the pre-flight resolved, so the overlay's price and the rate
+        # the run accounts at are the same entry (#1132).
+        self.assertEqual({"input": 5.0, "output": 0.0}, overlay["pricing"])
 
     def test_the_on_arms_home_credential_is_the_one_the_run_forwards(self) -> None:
         on = on_arm()
@@ -717,6 +728,86 @@ class SwebenchRunSpendTests(unittest.TestCase):
             self.assertAlmostEqual(0.32, arm_instance_spend(model, totals, {"input": 0.15}))
             self.assertAlmostEqual(0.32, record_spend(totals))
 
+    def test_a_definition_rate_prices_the_role_it_names(self) -> None:
+        model = {
+            "tier": "decision",
+            "main": {"id": "opencode-go/main", "credential": "KEY"},
+            "decision": {
+                "id": "opencode-go/decision",
+                "credential": "KEY",
+                "pricing": {"input": 2, "output": 0},
+            },
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/main",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.1,
+                        },
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/decision",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                        },
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path, "opencode-go/decision")
+            spend = arm_instance_spend(model, totals, None, declared_role_prices(model))
+
+            # The definition's rate prices the decision record, which the product stamped no price
+            # on because the catalog does not carry the model; the main record keeps its price.
+            self.assertAlmostEqual(2.1, spend)
+
+    def test_a_definition_rate_prices_the_embedding_records(self) -> None:
+        model = {
+            "tier": "budget",
+            "id": "opencode-go/main",
+            "credential": "KEY",
+            "semanticSearch": "on",
+            "embeddings": {
+                "id": "openrouter/openai/text-embedding-3-small",
+                "credential": "EMBED",
+                "pricing": {"input": 5, "output": 0},
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/main",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.1,
+                        },
+                        {
+                            "type": "usage_updated",
+                            "modelId": "openrouter/openai/text-embedding-3-small",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                        },
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path, None, "openrouter/openai/text-embedding-3-small")
+            spend = arm_instance_spend(model, totals, None, declared_role_prices(model))
+
+            self.assertAlmostEqual(5.1, spend)
+
     def test_a_record_without_a_price_makes_the_arm_unpriced(self) -> None:
         model = {
             "tier": "decision",
@@ -773,6 +864,106 @@ class SwebenchRunSpendTests(unittest.TestCase):
         }
 
         self.assertAlmostEqual(2.01, arm_instance_spend(model, totals, None))
+
+    def test_a_definition_rate_prices_a_row_that_hit_the_cost_limit(self) -> None:
+        model = {
+            "tier": "budget",
+            "id": "opencode-go/budget",
+            "credential": "KEY",
+            "pricing": {"input": 2, "output": 0},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.3,
+                        },
+                        {"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 1.0},
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path)
+            spend = arm_instance_spend(
+                model, totals, lunate_price(model), declared_role_prices(model)
+            )
+
+        # The definition's rate over the row's own token lanes, not the 1.0 the arm's own limit
+        # event reported: the spend the cap compares is the rate the pre-flight accepted (#1132).
+        self.assertAlmostEqual(2.0, spend)
+
+    def test_a_definition_rate_prices_the_decision_records_of_a_limited_row(self) -> None:
+        model = {
+            "tier": "decision",
+            "main": {"id": "opencode-go/main", "credential": "KEY"},
+            "decision": {
+                "id": "opencode-go/decision",
+                "credential": "KEY",
+                "pricing": {"input": 2, "output": 0},
+            },
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/main",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.1,
+                        },
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/decision",
+                            "usage": {"inputTokenCount": 500_000, "outputTokenCount": 0},
+                            "costUsd": 0.005,
+                        },
+                        {"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 1.0},
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path, "opencode-go/decision")
+            spend = arm_instance_spend(model, totals, None, declared_role_prices(model))
+
+        # Only the role the definition prices is recharged: the decision record is 500k input at
+        # its entry's rate, and the chat record keeps the 0.1 the product stamped on it.
+        self.assertAlmostEqual(1.1, spend)
+
+    def test_a_limited_row_keeps_the_event_when_no_priced_role_has_a_record(self) -> None:
+        model = {
+            "tier": "decision",
+            "main": {"id": "opencode-go/main", "credential": "KEY"},
+            "decision": {
+                "id": "opencode-go/decision",
+                "credential": "KEY",
+                "pricing": {"input": 2, "output": 0},
+            },
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+        totals = {
+            "usageRecords": 0,
+            "byModel": {},
+            "uncostedRecords": 0,
+            "recordCostUsd": 0.0,
+            "limit": {"kind": "cost", "maxCostUsd": 2, "spendUsd": 2.01},
+        }
+
+        # Nothing carries the decision role, so there is no record to charge its rate against and
+        # the arm's own account of the row stands.
+        self.assertAlmostEqual(2.01, arm_instance_spend(model, totals, None, declared_role_prices(model)))
 
     def test_elapsed_seconds_reads_the_run_stamps(self) -> None:
         self.assertEqual(90.0, elapsed_seconds("2026-11-14T11:25:15Z", "2026-11-14T11:26:45Z"))
@@ -1229,6 +1420,88 @@ class SwebenchRunSummaryTests(unittest.TestCase):
 
         self.assertIsNone(arm["spendUsd"])
         self.assertIsNone(arm["costPerResolvedUsd"])
+
+    def test_an_unpriced_arm_reports_its_priced_spend_beside_its_unknown_total(self) -> None:
+        rows = [
+            {
+                "instanceId": "alpha__one-1",
+                "resolved": False,
+                "spendUsd": 0.25,
+                "steps": 4,
+                "seconds": 10.0,
+                "failure": "baseline run failed",
+            },
+            {
+                "instanceId": "beta__two-2",
+                "resolved": False,
+                "spendUsd": None,
+                "steps": 0,
+                "seconds": 10.0,
+                "failure": "baseline run failed",
+            },
+        ]
+
+        arm = summarize_arm("mini-swe-agent", "budget", "opencode-go/model", rows)
+
+        # The arm's total stays unknown; the priced rows alone are what a cap can be compared with.
+        self.assertIsNone(arm["spendUsd"])
+        self.assertAlmostEqual(0.25, arm["pricedSpendUsd"])
+        self.assertEqual(["beta__two-2"], arm["unpricedInstances"])
+
+    def test_an_unpriced_row_prints_its_basis_beside_the_cap(self) -> None:
+        summary = {
+            "runId": "run-1",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "total": 27,
+            "maxCostUsd": 7.5,
+            "totalSpendUsd": None,
+            "pricedSpendUsd": 1.3356,
+            "unpricedInstances": ["django__django-13568"],
+            "capBasis": "priced rows only",
+            "capReached": False,
+            "arms": [
+                {
+                    "arm": "mini-swe-agent",
+                    "armId": "baseline",
+                    "tier": "budget",
+                    "model": "openrouter/anthropic/claude-opus-5.5",
+                    "resolved": 3,
+                    "total": 13,
+                    "spendUsd": None,
+                    "failures": [],
+                }
+            ],
+        }
+
+        markdown = render_markdown(summary)
+
+        self.assertIn("Unpriced instances (1)", markdown)
+        self.assertIn("`django__django-13568`", markdown)
+        self.assertIn("priced rows only", markdown)
+        self.assertIn("$1.3356", markdown)
+        self.assertIn("$7.50", markdown)
+        self.assertNotIn("reached its cost cap", markdown)
+
+    def test_a_cap_stop_on_priced_spend_prints_the_cap_line(self) -> None:
+        summary = {
+            "runId": "run-1",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "total": 2,
+            "maxCostUsd": 7.5,
+            "totalSpendUsd": 7.5,
+            "pricedSpendUsd": 7.5,
+            "unpricedInstances": [],
+            "capBasis": "all rows priced",
+            "capReached": True,
+            "arms": [],
+        }
+
+        markdown = render_markdown(summary)
+
+        self.assertIn("reached its cost cap on its priced rows", markdown)
+        self.assertNotIn("Unpriced instances", markdown)
 
     def test_the_markdown_names_the_cap_and_the_arms(self) -> None:
         summary = {
@@ -1696,7 +1969,13 @@ if "--lunate-home" in args:
                         "limits": {"maxCostUsd": 2, "maxTimeSeconds": 60},
                         "instanceTimeoutSeconds": 60,
                         "models": [
-                            {"tier": "budget", "id": "opencode-go/budget", "credential": "FAKE_KEY"},
+                            {
+                                "tier": "budget",
+                                "id": "opencode-go/budget",
+                                "credential": "FAKE_KEY",
+                                # The catalog does not carry this id, so the definition prices it.
+                                "pricing": {"input": 0.15, "output": 0.6},
+                            },
                             {
                                 "tier": "frontier",
                                 "id": "openrouter/anthropic/claude-opus-5.5",
@@ -2072,7 +2351,11 @@ class SwebenchRunCapTests(unittest.TestCase):
             {("alpha__one-1", "budget"), ("alpha__one-1", "frontier")}, set(calls)
         )
         self.assertIsNone(arm["totalSpendUsd"])
-        self.assertTrue(arm["capReached"])
+        # An unpriced row is an accounting stop, not the cap: only the priced row is compared.
+        self.assertFalse(arm["capReached"])
+        self.assertAlmostEqual(0.5, arm["pricedSpendUsd"])
+        self.assertEqual(["alpha__one-1"], arm["unpricedInstances"])
+        self.assertEqual("priced rows only", arm["capBasis"])
         self.assertEqual([1, 1], [len(item["instances"]) for item in arm["arms"]])
 
     def test_the_baseline_arm_keeps_completed_lunate_artifacts(self) -> None:
@@ -2122,7 +2405,11 @@ class SwebenchRunCapTests(unittest.TestCase):
 
         self.assertEqual({("alpha__one-1", "budget")}, set(calls))
         self.assertIsNone(arm["totalSpendUsd"])
-        self.assertTrue(arm["capReached"])
+        # Every row is unpriced, so there is no priced spend and no cap stop to report.
+        self.assertFalse(arm["capReached"])
+        self.assertIsNone(arm["pricedSpendUsd"])
+        self.assertEqual(["alpha__one-1"], arm["unpricedInstances"])
+        self.assertEqual("priced rows only", arm["capBasis"])
         self.assertEqual(["baseline"], [item["armId"] for item in arm["arms"]])
 
     def test_the_cap_stops_before_the_next_instance(self) -> None:
@@ -2153,6 +2440,135 @@ class SwebenchRunCapTests(unittest.TestCase):
         self.assertAlmostEqual(15.0, arm["totalSpendUsd"])
         self.assertEqual([1, 1], [len(item["instances"]) for item in arm["arms"]])
 
+    def test_a_definition_rate_under_the_cap_does_not_report_the_cap(self) -> None:
+        from unittest import mock
+
+        model = {
+            "tier": "budget",
+            "id": "opencode-go/budget",
+            "credential": "KEY",
+            "pricing": {"input": 0.2, "output": 0},
+        }
+        definition = {
+            "_run_id": "run-1",
+            "_started_at": "2026-11-10T00:00:00Z",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "limits": {"maxCostUsd": 0.5, "maxTimeSeconds": 60},
+            "models": [model],
+            "_keep_images": True,
+            "_resume": False,
+        }
+
+        def runner(defn, instance_id, arm_model, work_root, remaining):
+            # The arm's own limit event reports 0.6, above the cap; its token lanes price to 0.2 at
+            # the rate the definition pinned, which is what the cap must compare (#1132).
+            run_dir = work_root / "lunate" / f"budget-{safe(instance_id)}"
+            (run_dir / safe(instance_id)).mkdir(parents=True)
+            (run_dir / safe(instance_id) / "trajectory.jsonl").write_text(
+                json.dumps(
+                    {
+                        "type": "usage_updated",
+                        "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                        "costUsd": 0.6,
+                    }
+                )
+                + "\n"
+                + json.dumps(
+                    {"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 0.6}
+                ),
+                encoding="utf-8",
+            )
+            return swebench_run.read_lunate_row(
+                defn, instance_id, arm_model, work_root, run_dir, 0
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(swebench_run, "run_lunate_instance", side_effect=runner):
+                arm = swebench_run.run_arm(
+                    definition, ["alpha__one-1", "beta__two-2"], "lunate", Path(directory)
+                )
+
+        self.assertFalse(arm["capReached"])
+        self.assertEqual(2, len(arm["arms"][0]["instances"]))
+        self.assertAlmostEqual(0.4, arm["totalSpendUsd"])
+        self.assertEqual([], arm["unpricedInstances"])
+
+    def test_merge_carries_the_priced_spend_and_the_unpriced_rows(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1", "beta__two-2"],
+                        "total": 2,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": None,
+                        "pricedSpendUsd": 1.3356,
+                        "unpricedInstances": ["beta__two-2"],
+                        "capBasis": "priced rows only",
+                        "capReached": False,
+                        "startedAt": "2026-12-09T00:00:00Z",
+                        "finishedAt": "2026-12-09T00:10:00Z",
+                        "arms": [
+                            {
+                                "arm": "lunate",
+                                "tier": "budget",
+                                "model": "opencode-go/model",
+                                "attempted": 2,
+                                "total": 2,
+                                "resolved": 0,
+                                "spendUsd": None,
+                                "unpricedInstances": ["beta__two-2"],
+                                "failures": [],
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = swebench_run.merge(root, "run-1")
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertIsNone(summary["totalSpendUsd"])
+        self.assertAlmostEqual(1.3356, summary["pricedSpendUsd"])
+        self.assertEqual(["beta__two-2"], summary["unpricedInstances"])
+        self.assertEqual("priced rows only", summary["capBasis"])
+        self.assertFalse(summary["capReached"])
+        self.assertIn("`beta__two-2`", markdown)
+
+    def test_merge_reads_an_arm_file_written_before_the_priced_spend(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1"],
+                        "total": 1,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": 0.4,
+                        "capReached": False,
+                        "startedAt": "2026-12-09T00:00:00Z",
+                        "finishedAt": "2026-12-09T00:10:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = swebench_run.merge(root, "run-1")
+
+        self.assertAlmostEqual(0.4, summary["pricedSpendUsd"])
+        self.assertEqual([], summary["unpricedInstances"])
+        self.assertEqual("all rows priced", summary["capBasis"])
+
     def test_merge_does_not_turn_an_unknown_total_into_a_number(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2175,11 +2591,98 @@ class SwebenchRunCapTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            swebench_run.merge(root, "run-1")
+            summary = swebench_run.merge(root, "run-1")
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
 
-            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
-            self.assertIsNone(summary["totalSpendUsd"])
-            self.assertIn("unknown", (root / "summary.md").read_text(encoding="utf-8"))
+        self.assertIsNone(summary["totalSpendUsd"])
+        # The file was written when an unpriced row set the cap flag; merge cannot pay for the cap
+        # with an unknown total, so the flag is re-derived from the priced spend (#1135).
+        self.assertIsNone(summary["pricedSpendUsd"])
+        self.assertFalse(summary["capReached"])
+        self.assertEqual("priced rows only", summary["capBasis"])
+        self.assertIn("unknown", markdown)
+        self.assertNotIn("reached its cost cap", markdown)
+
+    def test_merge_keeps_the_cap_reached_when_the_priced_total_reached_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1"],
+                        "total": 1,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": 7.5,
+                        "capReached": True,
+                        "startedAt": "2026-11-10T00:00:00Z",
+                        "finishedAt": "2026-11-10T00:01:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = swebench_run.merge(root, "run-1")
+
+        # An arm file written before pricedSpendUsd existed still reports a real cap stop through
+        # its priced total, so re-deriving the flag keeps that stop (#1135).
+        self.assertAlmostEqual(7.5, summary["pricedSpendUsd"])
+        self.assertTrue(summary["capReached"])
+
+    def test_merge_clears_a_legacy_baseline_cap_flag_on_an_unknown_total(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1", "beta__two-2"],
+                        "total": 2,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": 0.0841,
+                        "pricedSpendUsd": 0.0841,
+                        "capReached": False,
+                        "startedAt": "2026-12-10T00:00:00Z",
+                        "finishedAt": "2026-12-10T00:10:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (root / "run-1.baseline.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "arm": "baseline",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1", "beta__two-2"],
+                        "total": 2,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": None,
+                        "unpricedInstances": ["beta__two-2"],
+                        "capReached": True,
+                        "startedAt": "2026-12-10T00:00:00Z",
+                        "finishedAt": "2026-12-10T00:10:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = swebench_run.merge(root, "run-1")
+
+        # The shape #1044 hit: the baseline arm flagged the cap when its one unknown row stopped it.
+        # A merge must not keep that flag without priced spend that reached the cap (#1135).
+        self.assertIsNone(summary["totalSpendUsd"])
+        self.assertFalse(summary["capReached"])
+        self.assertEqual(["beta__two-2"], summary["unpricedInstances"])
+        self.assertEqual("priced rows only", summary["capBasis"])
 
 
     def test_baseline_is_not_started_when_the_lunate_total_is_unknown(self) -> None:
@@ -2194,11 +2697,17 @@ class SwebenchRunCapTests(unittest.TestCase):
                         "instancesFile": "instances.txt",
                         "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
                         "models": [
-                            {"tier": "budget", "id": "opencode-go/budget", "credential": "KEY"},
+                            {
+                                "tier": "budget",
+                                "id": "opencode-go/budget",
+                                "credential": "KEY",
+                                "pricing": {"input": 0.1, "output": 0.2},
+                            },
                             {
                                 "tier": "frontier",
                                 "id": "opencode-go/frontier",
                                 "credential": "KEY",
+                                "pricing": {"input": 0.1, "output": 0.2},
                             },
                         ],
                     }
@@ -2286,13 +2795,21 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
                     "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
                     "instanceTimeoutSeconds": 60,
                     "models": [
-                        {"tier": "budget", "id": "opencode-go/budget", "credential": "KEY"},
+                        {
+                            "tier": "budget",
+                            "id": "opencode-go/budget",
+                            "credential": "KEY",
+                            "pricing": {"input": 0.15, "output": 0.6},
+                        },
                         {
                             "arm": "baseline",
                             "tool": "mini-swe-agent",
                             "tier": "budget",
                             "id": "opencode-go/budget",
                             "credential": "KEY",
+                            # The same pinned price the pre-flight resolves the baseline at; the
+                            # arm itself is a fake runner in these tests.
+                            "pricing": {"input": 0.15, "output": 0.6},
                         },
                     ],
                 }
@@ -2512,6 +3029,43 @@ class SwebenchRunRowTests(unittest.TestCase):
         self.assertEqual(1, row["decisionSteps"])
         self.assertEqual(185.0, row["seconds"])
         self.assertIsNone(row["failure"])
+
+    def test_the_row_charges_the_configured_decision_rate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = self.run_dir(Path(directory))
+            arm = self.decision_arm()
+            arm["decision"]["pricing"] = {"input": 2, "output": 4}
+
+            row = swebench_run.read_lunate_row(
+                {}, "alpha__one-1", arm, Path(directory), run_dir, 0
+            )
+
+        # The decision record is the fixture's 500 input and 50 output tokens at the definition's
+        # rate, not the 0.005 the trajectory stamped: the pre-flight's rate is the rate the row
+        # accounts at (#1132).
+        self.assertAlmostEqual(0.0312, row["spendUsd"])
+
+    def test_the_row_charges_the_configured_rate_after_a_cost_limit_event(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = self.run_dir(Path(directory))
+            path = run_dir / "alpha__one-1" / "trajectory.jsonl"
+            path.write_text(
+                path.read_text(encoding="utf-8")
+                + "\n"
+                + json.dumps({"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 1.0}),
+                encoding="utf-8",
+            )
+            arm = self.decision_arm()
+            arm["decision"]["pricing"] = {"input": 2, "output": 4}
+
+            row = swebench_run.read_lunate_row(
+                {}, "alpha__one-1", arm, Path(directory), run_dir, 0
+            )
+
+        # The row's own limit event does not replace the rate the pre-flight accepted: the
+        # decision record is still charged at the definition's rate (#1132).
+        self.assertAlmostEqual(0.0312, row["spendUsd"])
+        self.assertEqual("cost", row["limit"]["kind"])
 
     def test_a_collector_failure_is_the_row_failure_not_an_empty_patch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3157,6 +3711,318 @@ output = Path(value("--output-dir")) / value("--run-id")
             encoding="utf-8",
         )
         return run_dir
+
+
+class SwebenchRunPricePreflightTests(unittest.TestCase):
+    """A model with no price refuses the run before an instance spends (#1132)."""
+
+    def write_run(self, root: Path, models: list[dict], baseline: dict | None = None) -> Path:
+        (root / "instances.txt").write_text("alpha__one-1\n", encoding="utf-8")
+        definition = {
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "instancesFile": "instances.txt",
+            "limits": {"maxCostUsd": 7.5, "maxTimeSeconds": 60},
+            "instanceTimeoutSeconds": 60,
+            "models": models,
+        }
+        if baseline is not None:
+            definition["baseline"] = baseline
+        config = root / "run.json"
+        config.write_text(json.dumps(definition), encoding="utf-8")
+        return config
+
+    def row(self, instance_id: str) -> dict:
+        return {
+            "instanceId": instance_id,
+            "resolved": False,
+            "spendUsd": 0.1,
+            "steps": 1,
+            "seconds": 1.0,
+            "failure": None,
+        }
+
+    def run_with(self, root: Path, config: Path, arm: str = "lunate") -> tuple[int, str, list[str]]:
+        calls: list[str] = []
+        arguments = [
+            "--config",
+            str(config),
+            "--work-dir",
+            str(root / "work"),
+            "--summary-dir",
+            str(root),
+            "--run-id",
+            "run-1",
+            "--arm",
+            arm,
+            "--lunate-bin",
+            str(root / "lunate"),
+            "--mini-extra",
+            "mini-extra",
+            "--keep-images",
+        ]
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                mock.patch.object(swebench_run, "run_lunate_instance", side_effect=runner)
+            )
+            stack.enter_context(
+                mock.patch.object(swebench_run, "run_baseline_instance", side_effect=runner)
+            )
+            stack.enter_context(mock.patch.object(swebench_run, "preflight_collector"))
+            stack.enter_context(contextlib.redirect_stderr(output))
+            code = swebench_run.main(arguments)
+        return code, output.getvalue(), calls
+
+    def pricing_record(self, root: Path) -> Path:
+        return root / "work" / "run-1" / "preflight" / "pricing" / "pricing.json"
+
+    def test_a_lunate_model_with_no_price_refuses_the_run_and_names_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [{"tier": "budget", "id": "opencode-go/unpriced-frontier", "credential": "KEY"}],
+            )
+
+            code, errors, calls = self.run_with(root, config)
+
+            self.assertEqual(1, code)
+            self.assertIn("opencode-go/unpriced-frontier", errors)
+            self.assertIn("arm 'budget'", errors)
+            self.assertIn("'pricing' entry", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.lunate.json").exists())
+            self.assertFalse((root / "summary.json").exists())
+
+    def test_a_decision_arms_main_price_starts_the_run_and_names_its_rate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "decision",
+                        "main": {
+                            "id": "opencode-go/unpriced-frontier",
+                            "credential": "KEY",
+                            "pricing": {"input": 6, "output": 9},
+                        },
+                        "decision": {
+                            "id": "opencode-go/deepseek-v4.1-flash",
+                            "credential": "KEY",
+                        },
+                        "decisionLayer": "on",
+                        "note": "advises on routing and stops",
+                    }
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config)
+
+            # The chat model a decision arm names under `main` is priced by `main.pricing`, so the
+            # run starts rather than refusing a model the catalog does not carry.
+            self.assertEqual(0, code, errors)
+            self.assertEqual(["alpha__one-1"], calls)
+            record = json.loads(self.pricing_record(root).read_text(encoding="utf-8"))
+            chat = next(item for item in record["models"] if item["role"] == "chat")
+            self.assertEqual("opencode-go/unpriced-frontier", chat["model"])
+            self.assertEqual("definition", chat["pricedBy"])
+            self.assertEqual({"input": 6.0, "output": 9.0}, chat["pricing"])
+
+    def test_a_baseline_alias_with_no_registry_price_refuses_the_run_and_names_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    },
+                    {
+                        "arm": "baseline",
+                        "tool": "mini-swe-agent",
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    },
+                ],
+                baseline={
+                    "models": {
+                        "opencode-go/deepseek-v4.1-flash": "opencode_go/anthropic/claude-opus-5.5"
+                    }
+                },
+            )
+
+            code, errors, calls = self.run_with(root, config, arm="baseline")
+
+            self.assertEqual(1, code)
+            self.assertIn("arm 'baseline'", errors)
+            self.assertIn("opencode_go/anthropic/claude-opus-5.5", errors)
+            self.assertEqual([], calls)
+            self.assertFalse((root / "run-1.baseline.json").exists())
+
+    def test_a_lunate_pass_refuses_an_unpriced_baseline_model(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    },
+                    {
+                        "arm": "baseline",
+                        "tool": "mini-swe-agent",
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    },
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config, arm="lunate")
+
+            # The baseline arm this pass does not run is still an arm the definition says the
+            # run cannot price, so the Lunate pass refuses it too (#1132).
+            self.assertEqual(1, code)
+            self.assertIn("arm 'baseline'", errors)
+            self.assertIn("'opencode-go/deepseek-v4.1-flash'", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.lunate.json").exists())
+            self.assertFalse((root / "summary.json").exists())
+
+    def test_a_baseline_pass_refuses_an_unpriced_lunate_model(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/unpriced-frontier",
+                        "credential": "KEY",
+                    },
+                    {
+                        "arm": "baseline",
+                        "tool": "mini-swe-agent",
+                        "tier": "budget",
+                        "id": "opencode-go/unpriced-frontier",
+                        "credential": "KEY",
+                    },
+                ],
+                baseline={
+                    "models": {
+                        "opencode-go/unpriced-frontier": "opencode_go/deepseek-v4.1-flash"
+                    }
+                },
+            )
+
+            code, errors, calls = self.run_with(root, config, arm="baseline")
+
+            self.assertEqual(1, code)
+            self.assertIn("arm 'budget'", errors)
+            self.assertIn("opencode-go/unpriced-frontier", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.baseline.json").exists())
+            self.assertFalse((root / "summary.json").exists())
+
+    def test_the_pricing_record_is_written_before_the_sample(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    }
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config)
+
+            self.assertEqual(0, code, errors)
+            self.assertEqual(["alpha__one-1"], calls)
+            record = json.loads(self.pricing_record(root).read_text(encoding="utf-8"))
+            entry = record["models"][0]
+            self.assertEqual("budget", entry["arm"])
+            self.assertEqual("opencode-go/deepseek-v4.1-flash", entry["model"])
+            self.assertEqual("catalog", entry["pricedBy"])
+            self.assertAlmostEqual(0.15, entry["pricing"]["input"])
+
+    def test_an_embeddings_model_with_no_price_refuses_the_run_and_names_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                        "semanticSearch": "on",
+                        "embeddings": {
+                            "id": "openrouter/openai/unpriced-embed",
+                            "credential": "EMBED",
+                        },
+                    }
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config)
+
+            self.assertEqual(1, code)
+            self.assertIn("arm 'budget'", errors)
+            self.assertIn("openrouter/openai/unpriced-embed", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.lunate.json").exists())
+            self.assertFalse((root / "summary.json").exists())
+
+    def test_a_merge_pass_resolves_no_price(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [{"tier": "budget", "id": "opencode-go/unpriced-frontier", "credential": "KEY"}],
+            )
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1"],
+                        "total": 1,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": 0.1,
+                        "capReached": False,
+                        "startedAt": "2026-12-09T00:00:00Z",
+                        "finishedAt": "2026-12-09T00:10:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            code, errors, _ = self.run_with(root, config, arm="merge")
+
+            self.assertEqual(0, code, errors)
+            self.assertFalse(self.pricing_record(root).exists())
 
 
 if __name__ == "__main__":

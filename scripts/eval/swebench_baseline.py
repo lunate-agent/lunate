@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from swebench_process import instance_image, run_command, safe, utc_now
+from swebench_pricing import baseline_registry_for
 from swebench_run_support import arm_id, elapsed_seconds, evidence_path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -41,7 +42,10 @@ def baseline_command(definition: dict, instance_id: str, model: dict, trajectory
     """
     baseline = definition["baseline"]
     alias = baseline["models"][model["id"]]
-    registry = (SWEBENCH_DIR / "litellm-models.json").resolve()
+    # The committed registry, or the committed one merged with the arm's pinned 'pricing' entry, so
+    # a price the run definition states is what LiteLLM bills rather than only what the pre-flight
+    # reads (#1132).
+    registry = baseline_registry_for(definition, Path(trajectory).parent).resolve()
     cost_limit = min(float(baseline.get("costLimitUsd") or remaining), remaining)
     command = [
         definition.get("_mini_extra") or "mini-extra",
