@@ -73,13 +73,11 @@ public sealed class InteractiveSessionBashConversationTests
         await host.Client.WaitForCallAsync(2);
 
         IReadOnlyList<ChatMessage> messages = host.Client.Requests[1];
-        Assert.Equal(baselineCount + 3, messages.Count);
+        IReadOnlyList<ChatMessage> conversation = messages.WithoutMeter();
+        Assert.Equal(baselineCount + 2, conversation.Count);
         Assert.Equal(
             baseline,
-            JsonSerializer.Serialize(
-                messages.WithoutMeter().Take(baselineCount),
-                SessionJson.Options
-            )
+            JsonSerializer.Serialize(conversation.Take(baselineCount), SessionJson.Options)
         );
         Assert.DoesNotContain(messages, message =>
             Text(message).Contains("secret", StringComparison.Ordinal)

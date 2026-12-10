@@ -73,8 +73,8 @@ public sealed class InteractiveSessionEndToEndTests
         steering.Enqueue("steer mid-run");
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
-        // The meter is the request's last message; the steering drain lands before it.
-        Assert.Equal("steer mid-run", host.Client.Requests[1][^2].Text);
+        // The meter is transient; the steering drain is the last conversation message.
+        Assert.Equal("steer mid-run", host.Client.Requests[1].WithoutMeter()[^1].Text);
 
         // Approval round trip: y for the first write, a (always) for the second; the third
         // write of the same tool runs without a prompt, provable by reaching call 5.
