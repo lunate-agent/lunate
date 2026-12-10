@@ -78,6 +78,7 @@ public static partial class SettingsStore
             ModelCapabilityDescriptor? capabilities = null;
             string? apiFamily = null;
             string? description = null;
+            string? promptClass = null;
             foreach (JsonProperty field in property.Value.EnumerateObject())
             {
                 switch (field.Name)
@@ -112,6 +113,9 @@ public static partial class SettingsStore
                     case "description":
                         description = ReadProfileString(field.Value, name, field.Name, problems);
                         break;
+                    case "promptClass":
+                        promptClass = ReadProfilePromptClass(field.Value, name, problems);
+                        break;
                     default:
                         problems.Add($"unknown key 'profiles.{name}.{field.Name}'");
                         break;
@@ -143,7 +147,8 @@ public static partial class SettingsStore
                         contextWindow,
                         capabilities,
                         apiFamily,
-                        description
+                        description,
+                        promptClass
                     )
                 );
             }
@@ -212,6 +217,37 @@ public static partial class SettingsStore
     /// The profile's API-family override. A value that does not name a known family is refused by
     /// name with the supported set, so a typo never silently resolves to another endpoint.
     /// </summary>
+    /// <summary>
+    /// Reads the profile's prompt class. It must be one of ADR-0048's three classes: a typo would
+    /// otherwise silently never match a class overlay row, so it is refused at load with the
+    /// accepted values. A profile without the key resolves the unknown-model default,
+    /// <c>standard</c>.
+    /// </summary>
+    private static string? ReadProfilePromptClass(
+        JsonElement value,
+        string profile,
+        List<string> problems
+    )
+    {
+        if (value.ValueKind != JsonValueKind.String)
+        {
+            problems.Add($"'profiles.{profile}.promptClass' must be a string");
+            return null;
+        }
+
+        string promptClass = value.GetString() ?? string.Empty;
+        if (!MeterSettings.Classes.Contains(promptClass, StringComparer.Ordinal))
+        {
+            problems.Add(
+                $"'profiles.{profile}.promptClass' names '{promptClass}'; the accepted values are "
+                    + string.Join(", ", MeterSettings.Classes)
+            );
+            return null;
+        }
+
+        return promptClass;
+    }
+
     private static string? ReadProfileFamily(
         JsonElement value,
         string profile,

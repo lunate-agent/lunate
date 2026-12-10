@@ -36,3 +36,12 @@
 - [x] 6.1 Add `changes/<pull-request-number>.md`.
 - [x] 6.2 CSharpier, the touched Release builds, the named test classes, `openspec validate turn-meter --strict`.
 - [x] 6.3 Sync the delta specs and archive as the last commit.
+
+## 7. Rework: two layers, class selection, layer record
+
+- [x] 7.1 Split the meter into an independent model-context layer (`meter.enabled`, default `false`) and TUI layer (`meter.footer`, default `true`); a footer-only meter observes without appending, and `TurnMeterOptions.AppendToRequest` carries the model layer.
+- [x] 7.2 Update the settings parser, schema, project merge, docs and generated reference for `meter.footer`; update the delta specs to the corrected defaults.
+- [x] 7.3 Add `profiles.<id>.promptClass` (`frontier`, `standard`, `small`, default `standard`) and resolve the run's class from the chat profile in `MeterSettings.ResolvePromptClass`, passing it at the interactive, print and ACP call sites.
+- [x] 7.4 Record the contributing meter layers on the session as a `meter-layers` prompt-section entry (name, order, defaulted or chosen, model on/off), record nothing for an unconfigured run, and print the latest record from `/session`.
+- [x] 7.5 Tests: the two independent layers, a footer-only observer, the default-off request unchanged, a real print-mode run receiving its profile's class row, the profile class default, the session layer record and its `/session` print.
+- [x] 7.6 Re-run CSharpier, the touched Release builds, the named test classes and `openspec validate turn-meter --strict`, then sync and re-archive as the last commit.

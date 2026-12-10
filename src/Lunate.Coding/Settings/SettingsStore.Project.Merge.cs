@@ -99,6 +99,7 @@ public static partial class SettingsStore
             Subagents = subagents,
             MeterEnabled = project.MeterEnabled ?? user.MeterEnabled,
             MeterText = project.MeterText ?? user.MeterText,
+            MeterFooter = project.MeterFooter ?? user.MeterFooter,
             MeterOverlays = [.. user.MeterOverlays, .. project.MeterOverlays],
         };
     }
@@ -118,6 +119,7 @@ public static partial class SettingsStore
                 // The API family selects one of the user provider's own URLs; a project override
                 // would redirect the family this entry resolves to, so it stays user-owned.
                 ApiFamily = existing.ApiFamily,
+                PromptClass = overlay.PromptClass ?? existing.PromptClass,
             };
 
     private static void EnsureProjectLimitDoesNotRise(

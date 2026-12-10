@@ -133,10 +133,18 @@ public sealed record AgentSettings
     public TimeSpan? MaxTime { get; init; }
 
     /// <summary>
-    /// The meter's on/off (the <c>meter.enabled</c> key); null leaves the shipped default, so an
-    /// overlay's value is what applies until the user or the project overrides it.
+    /// The model-context meter's on/off (the <c>meter.enabled</c> key); null leaves the shipped
+    /// default, which is off: the model sees the meter only when a person, the project or an
+    /// overlay selects it, so an unmetered run's request keeps its bytes.
     /// </summary>
     internal bool? MeterEnabled { get; init; }
+
+    /// <summary>
+    /// The TUI meter's on/off (the <c>meter.footer</c> key); null leaves the shipped default, which
+    /// is on. The footer layer is independent of the model-context layer: the person can watch the
+    /// numbers while the request stays unmetered.
+    /// </summary>
+    internal bool? MeterFooter { get; init; }
 
     /// <summary>
     /// The meter's text template (the <c>meter.text</c> key); null leaves the shipped default.
@@ -648,6 +656,7 @@ public static partial class SettingsStore
                         settings = settings with
                         {
                             MeterEnabled = meter.Enabled,
+                            MeterFooter = meter.Footer,
                             MeterText = meter.Text,
                             MeterOverlays = meter.Overlays,
                         };

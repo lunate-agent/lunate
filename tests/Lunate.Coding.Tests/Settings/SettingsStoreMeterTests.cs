@@ -19,14 +19,16 @@ public sealed class SettingsStoreMeterTests
         AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), _ => null);
 
         Assert.Null(settings.MeterEnabled);
+        Assert.Null(settings.MeterFooter);
         Assert.Null(settings.MeterText);
         MeterResolution meter = MeterSettings.Resolve(settings, MeterSettings.InteractiveMode);
-        Assert.True(meter.Enabled);
+        Assert.False(meter.ModelEnabled);
+        Assert.True(meter.FooterEnabled);
         Assert.Equal(TurnMeter.DefaultText, meter.Text);
     }
 
     [Fact]
-    public void The_meter_section_resolves_both_keys()
+    public void The_meter_section_resolves_its_keys()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(
@@ -34,15 +36,23 @@ public sealed class SettingsStoreMeterTests
             """
             {
               "schemaVersion": 2,
-              "meter": { "enabled": false, "text": "{steps}/{max} left {remaining}" }
+              "meter": {
+                "enabled": true,
+                "footer": false,
+                "text": "{steps}/{max} left {remaining}"
+              }
             }
             """
         );
 
         AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), _ => null);
 
-        Assert.False(settings.MeterEnabled);
+        Assert.True(settings.MeterEnabled);
+        Assert.False(settings.MeterFooter);
         Assert.Equal("{steps}/{max} left {remaining}", settings.MeterText);
+        MeterResolution meter = MeterSettings.Resolve(settings, MeterSettings.InteractiveMode);
+        Assert.True(meter.ModelEnabled);
+        Assert.False(meter.FooterEnabled);
     }
 
     [Theory]
@@ -88,6 +98,7 @@ public sealed class SettingsStoreMeterTests
 
     [Theory]
     [InlineData("""{ "enabled": "yes" }""", "'meter.enabled' must be true or false")]
+    [InlineData("""{ "footer": "yes" }""", "'meter.footer' must be true or false")]
     [InlineData("""{ "text": 4 }""", "'meter.text' must be a string")]
     [InlineData("""{ "switch": true }""", "unknown key 'meter.switch'")]
     [InlineData("""true""", "'meter' must be an object")]
@@ -129,7 +140,7 @@ public sealed class SettingsStoreMeterTests
             """
             {
               "schemaVersion": 2,
-              "meter": { "enabled": true, "text": "user {steps}/{max}" }
+              "meter": { "enabled": true, "footer": true, "text": "user {steps}/{max}" }
             }
             """
         );
@@ -138,7 +149,7 @@ public sealed class SettingsStoreMeterTests
             """
             {
               "schemaVersion": 2,
-              "meter": { "enabled": false, "text": "project {steps}/{max}" }
+              "meter": { "enabled": false, "footer": false, "text": "project {steps}/{max}" }
             }
             """
         );
@@ -151,8 +162,11 @@ public sealed class SettingsStoreMeterTests
         );
 
         Assert.False(settings.MeterEnabled);
+        Assert.False(settings.MeterFooter);
         Assert.Equal("project {steps}/{max}", settings.MeterText);
-        Assert.Null(MeterSettings.Options(settings, MeterSettings.InteractiveMode));
+        MeterResolution meter = MeterSettings.Resolve(settings, MeterSettings.InteractiveMode);
+        Assert.False(meter.ModelEnabled);
+        Assert.False(meter.FooterEnabled);
     }
 
     [Fact]
@@ -192,17 +206,11 @@ public sealed class SettingsStoreMeterTests
 
         Assert.Equal(
             "project row",
-            Assert
-                .IsType<TurnMeterOptions>(
-                    MeterSettings.Options(settings, MeterSettings.InteractiveMode)
-                )
-                .Text
+            MeterSettings.Resolve(settings, MeterSettings.InteractiveMode).Text
         );
         Assert.Equal(
             "plain {steps}/{max}",
-            Assert
-                .IsType<TurnMeterOptions>(MeterSettings.Options(settings, MeterSettings.PrintMode))
-                .Text
+            MeterSettings.Resolve(settings, MeterSettings.PrintMode).Text
         );
     }
 
@@ -242,17 +250,11 @@ public sealed class SettingsStoreMeterTests
         // still wins for the mode it names; the project's plain text is what the other mode gets.
         Assert.Equal(
             "user row",
-            Assert
-                .IsType<TurnMeterOptions>(
-                    MeterSettings.Options(settings, MeterSettings.InteractiveMode)
-                )
-                .Text
+            MeterSettings.Resolve(settings, MeterSettings.InteractiveMode).Text
         );
         Assert.Equal(
             "project plain {steps}/{max}",
-            Assert
-                .IsType<TurnMeterOptions>(MeterSettings.Options(settings, MeterSettings.PrintMode))
-                .Text
+            MeterSettings.Resolve(settings, MeterSettings.PrintMode).Text
         );
     }
 

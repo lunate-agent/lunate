@@ -472,6 +472,15 @@ internal static class AcpMode
         // composition error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
+        // The meter's layers are resolved once for the run: the model-context layer is off unless
+        // settings or an overlay select it, and the class the chat profile names is what a class
+        // row matches. The session records the layers it ran with.
+        MeterResolution meter = MeterSettings.Resolve(
+            effective,
+            MeterSettings.InteractiveMode,
+            MeterSettings.ResolvePromptClass(effective)
+        );
+        MeterSettings.Record(session, meter);
         var options = new AgentHarnessOptions
         {
             SystemPrompt = SystemPrompt.Compose(
@@ -491,7 +500,7 @@ internal static class AcpMode
             MaxSteps = effective.MaxSteps,
             MaxCostUsd = effective.MaxCostUsd,
             MaxTime = effective.MaxTime,
-            Meter = MeterSettings.Options(effective, MeterSettings.InteractiveMode),
+            Meter = MeterSettings.Options(meter, observe: null),
             AllowUnpricedCost = directives.AllowUnpriced,
             ThinkingLevel = effective.Thinking,
             DecisionMode = effective.Decisions.Approvals,

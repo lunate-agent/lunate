@@ -90,10 +90,10 @@ public sealed class TuiInteractionTests
     }
 
     [Fact]
-    public async Task A_disabled_meter_leaves_the_footer_alone()
+    public async Task A_footer_switch_off_leaves_the_footer_alone()
     {
         using var host = new InteractiveSessionHost(
-            settingsJson: """{ "schemaVersion": 2, "meter": { "enabled": false } }"""
+            settingsJson: """{ "schemaVersion": 2, "meter": { "footer": false } }"""
         );
         host.Console.Size = new ConsoleSize(200, 24);
         host.Client.Enqueue(UsageUpdate(), Scripts.Text("done"), Scripts.Stop());
@@ -108,6 +108,39 @@ public sealed class TuiInteractionTests
         });
 
         Assert.DoesNotContain("[meter]", host.Frames, StringComparison.Ordinal);
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task The_footer_shows_the_meter_while_the_model_layer_stays_off()
+    {
+        // The two layers are independent: the model's request stays unmetered while the person
+        // still sees the numbers the model would have been given.
+        using var host = new InteractiveSessionHost(
+            settingsJson: """{ "schemaVersion": 2, "meter": { "enabled": false } }"""
+        );
+        host.Console.Size = new ConsoleSize(200, 24);
+        host.Client.Enqueue(UsageUpdate(), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+
+        host.Console.SendText("go");
+        host.Console.SendEnter();
+        await host.WaitUntilAsync(() =>
+        {
+            host.Advance(33);
+            return host.Frames.Contains("[meter] steps 0/50", StringComparison.Ordinal);
+        });
+
+        Assert.DoesNotContain(host.Client.Requests[0], message =>
+            message.Text.Contains("[meter]", StringComparison.Ordinal)
+        );
+        Assert.Contains(
+            "[meter] steps 0/50 · 50 left · $0.00 · 0s",
+            host.Frames,
+            StringComparison.Ordinal
+        );
 
         host.Console.Complete();
         await run;

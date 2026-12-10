@@ -130,9 +130,13 @@ public sealed class PrintModeTests
         Scripts.Args(("text", text), ("status", status));
 
     [Fact]
-    public async Task The_print_request_carries_the_meter_after_the_prompt()
+    public async Task The_print_request_carries_the_meter_after_the_prompt_when_selected()
     {
         using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{ "schemaVersion": 2, "meter": { "enabled": true } }"""
+        );
         var client = new ScriptedChatClient().Enqueue(Scripts.Text("answer"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
@@ -147,6 +151,92 @@ public sealed class PrintModeTests
         Assert.Equal(0, exitCode);
         Assert.Equal("hi", client.Requests[0].WithoutMeter()[^1].Text);
         Assert.Equal("[meter] steps 0/50 · 50 left · $0.00 · 0s", client.Requests[0][^1].Text);
+        Assert.Contains(
+            "\"section\":\"meter-layers\"",
+            File.ReadAllText(
+                Path.Combine(
+                    temp.File("sessions"),
+                    PrintModeTestSupport.SingleSessionId(temp) + ".jsonl"
+                )
+            ),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task An_unselected_meter_leaves_the_print_request_alone()
+    {
+        using var temp = new TempDirectory();
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("answer"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "hi",
+        };
+
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("hi", client.Requests[0][^1].Text);
+        Assert.DoesNotContain(client.Requests[0], message =>
+            message.Text.Contains("[meter]", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(
+            "meter-layers",
+            File.ReadAllText(
+                Path.Combine(
+                    temp.File("sessions"),
+                    PrintModeTestSupport.SingleSessionId(temp) + ".jsonl"
+                )
+            ),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task A_class_row_changes_the_text_for_the_class_the_profile_selects()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "main": {
+                  "provider": "gateway",
+                  "model": "gpt-5",
+                  "promptClass": "small"
+                }
+              },
+              "usages": { "chat": "main" },
+              "meter": {
+                "enabled": true,
+                "overlays": {
+                  "class/small": { "class": "small", "text": "[meter] small {steps}/{max}" }
+                }
+              }
+            }
+            """
+        );
+        ChatUsageProfileTestSupport.SaveProvider(temp);
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("answer"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "hi",
+        };
+
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
+
+        // The class is the profile's own: a real run hands it to the meter resolver, so the row
+        // its profile selects is what the model receives.
+        Assert.Equal(0, exitCode);
+        Assert.Equal("[meter] small 0/50", client.Requests[0][^1].Text);
     }
 
     [Fact]
@@ -159,6 +249,7 @@ public sealed class PrintModeTests
             {
               "schemaVersion": 2,
               "meter": {
+                "enabled": true,
                 "overlays": {
                   "mode/print": {
                     "mode": "print",

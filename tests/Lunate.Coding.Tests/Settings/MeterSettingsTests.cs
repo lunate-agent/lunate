@@ -1,30 +1,34 @@
 using Lunate.Agent;
+using Lunate.Ai;
 
 namespace Lunate.Coding.Tests;
 
 /// <summary>
-/// The meter's overlay resolution (ADR-0048 decision 1's order): the shipped default, then a class
-/// overlay, then a mode overlay, then the person's settings. A class or mode overlay really does
-/// switch the meter off and change its text, and the settings compose last.
+/// The meter's two layers and its overlay resolution (ADR-0048 decision 1's order): the shipped
+/// default, then a class overlay, then a mode overlay, then the person's settings. The model-context
+/// layer is off by default so an unconfigured request keeps its bytes; the TUI layer is on by
+/// default and independently selectable. A class or mode overlay really does switch the model meter
+/// and change its text, the settings compose last, and the run's class is the chat profile's.
 /// </summary>
 public sealed class MeterSettingsTests
 {
     private static readonly IReadOnlyList<MeterOverlay> Overlays =
     [
-        new MeterOverlay("class/small", Class: "small", Text: "small text"),
-        new MeterOverlay("class/small-off", Class: "small", Enabled: false),
+        new MeterOverlay("class/small-on", Class: "small", Enabled: true),
+        new MeterOverlay("class/small-text", Class: "small", Text: "small text"),
         new MeterOverlay("mode/print", Mode: MeterSettings.PrintMode, Text: "print text"),
     ];
 
     [Fact]
-    public void The_shipped_default_is_the_meter_on_its_default_text()
+    public void The_shipped_default_is_the_model_meter_off_and_the_footer_on()
     {
         MeterResolution meter = MeterSettings.Resolve(
             new AgentSettings(),
             MeterSettings.InteractiveMode
         );
 
-        Assert.True(meter.Enabled);
+        Assert.False(meter.ModelEnabled);
+        Assert.True(meter.FooterEnabled);
         Assert.Equal(TurnMeter.DefaultText, meter.Text);
     }
 
@@ -34,13 +38,15 @@ public sealed class MeterSettingsTests
         Assert.Contains(MeterSettings.Shipped, row => row.Mode == MeterSettings.InteractiveMode);
         Assert.Contains(MeterSettings.Shipped, row => row.Mode == MeterSettings.PrintMode);
 
-        Assert.True(MeterSettings.Resolve(new AgentSettings(), MeterSettings.PrintMode).Enabled);
+        MeterResolution print = MeterSettings.Resolve(new AgentSettings(), MeterSettings.PrintMode);
+        Assert.False(print.ModelEnabled);
+        Assert.True(print.FooterEnabled);
     }
 
     [Fact]
-    public void A_class_overlay_switches_the_meter_off_for_its_class_only()
+    public void A_class_overlay_switches_the_model_meter_on_for_its_class_only()
     {
-        Assert.False(
+        Assert.True(
             MeterSettings
                 .Resolve(
                     new AgentSettings(),
@@ -48,9 +54,9 @@ public sealed class MeterSettingsTests
                     promptClass: "small",
                     Overlays
                 )
-                .Enabled
+                .ModelEnabled
         );
-        Assert.True(
+        Assert.False(
             MeterSettings
                 .Resolve(
                     new AgentSettings(),
@@ -58,7 +64,7 @@ public sealed class MeterSettingsTests
                     promptClass: "frontier",
                     Overlays
                 )
-                .Enabled
+                .ModelEnabled
         );
     }
 
@@ -101,39 +107,149 @@ public sealed class MeterSettingsTests
             Overlays
         );
 
-        Assert.True(meter.Enabled);
+        Assert.True(meter.ModelEnabled);
         Assert.Equal("mine", meter.Text);
     }
 
     [Fact]
     public void The_switch_and_the_text_are_independent()
     {
-        var settings = new AgentSettings { MeterEnabled = false, MeterText = "mine" };
+        var settings = new AgentSettings { MeterText = "mine" };
 
         MeterResolution meter = MeterSettings.Resolve(settings, MeterSettings.InteractiveMode);
 
-        Assert.False(meter.Enabled);
+        Assert.False(meter.ModelEnabled);
         Assert.Equal("mine", meter.Text);
     }
 
     [Fact]
-    public void The_harness_option_is_null_when_the_meter_is_off()
+    public void The_footer_layer_is_independent_of_the_model_layer()
     {
-        var settings = new AgentSettings { MeterEnabled = false };
+        var modelOn = new AgentSettings { MeterEnabled = true };
+        var footerOff = new AgentSettings { MeterFooter = false };
 
-        Assert.Null(MeterSettings.Options(settings, MeterSettings.InteractiveMode));
+        Assert.True(MeterSettings.Resolve(modelOn, MeterSettings.InteractiveMode).ModelEnabled);
+        Assert.True(MeterSettings.Resolve(modelOn, MeterSettings.InteractiveMode).FooterEnabled);
+        Assert.False(MeterSettings.Resolve(footerOff, MeterSettings.InteractiveMode).FooterEnabled);
+        Assert.False(MeterSettings.Resolve(footerOff, MeterSettings.InteractiveMode).ModelEnabled);
     }
 
     [Fact]
-    public void The_harness_option_carries_the_text_and_the_observer()
+    public void The_harness_option_is_null_when_both_layers_are_off()
+    {
+        var settings = new AgentSettings { MeterFooter = false };
+
+        Assert.Null(MeterSettings.Options(settings, MeterSettings.InteractiveMode));
+        Assert.Null(MeterSettings.Options(settings, MeterSettings.InteractiveMode, _ => { }));
+    }
+
+    [Fact]
+    public void A_footer_only_meter_observes_without_appending_to_the_request()
     {
         var observed = new List<string>();
         TurnMeterOptions options = Assert.IsType<TurnMeterOptions>(
-            MeterSettings.Options(new AgentSettings(), MeterSettings.PrintMode, observed.Add)
+            MeterSettings.Options(new AgentSettings(), MeterSettings.InteractiveMode, observed.Add)
         );
 
-        Assert.Equal(TurnMeter.DefaultText, options.Text);
-        options.Observe!("line");
+        Assert.False(options.AppendToRequest);
+        Assert.NotNull(options.Observe);
+        options.Observe("line");
         Assert.Equal(["line"], observed);
+    }
+
+    [Fact]
+    public void A_model_only_meter_appends_without_an_observer()
+    {
+        var settings = new AgentSettings { MeterEnabled = true };
+        TurnMeterOptions options = Assert.IsType<TurnMeterOptions>(
+            MeterSettings.Options(settings, MeterSettings.PrintMode)
+        );
+
+        Assert.True(options.AppendToRequest);
+        Assert.Null(options.Observe);
+    }
+
+    [Fact]
+    public void The_class_comes_from_the_chat_profile_and_defaults_to_standard()
+    {
+        var settings = new AgentSettings
+        {
+            Usages = new Dictionary<string, string>(StringComparer.Ordinal) { ["chat"] = "work" },
+            Profiles = new Dictionary<string, ModelProfile>(StringComparer.Ordinal)
+            {
+                ["work"] = new("work", "openai", "gpt-6-luna", PromptClass: "small"),
+            },
+        };
+
+        Assert.Equal("small", MeterSettings.ResolvePromptClass(settings));
+        Assert.Equal(
+            "standard",
+            MeterSettings.ResolvePromptClass(
+                settings with
+                {
+                    Profiles = new Dictionary<string, ModelProfile>(StringComparer.Ordinal)
+                    {
+                        ["work"] = new("work", "openai", "gpt-6-luna"),
+                    },
+                }
+            )
+        );
+    }
+
+    [Fact]
+    public void The_layer_report_names_each_contributing_layer_in_order()
+    {
+        var settings = new AgentSettings
+        {
+            MeterEnabled = true,
+            MeterOverlays = [new MeterOverlay("mode/interactive", Mode: "interactive", Text: "x")],
+        };
+
+        MeterResolution meter = MeterSettings.Resolve(
+            settings,
+            MeterSettings.InteractiveMode,
+            promptClass: "small"
+        );
+
+        Assert.Equal(
+            "meter layers: meter (chosen), mode/interactive (chosen); model on",
+            meter.LayerReport
+        );
+    }
+
+    [Fact]
+    public void Recording_the_layers_rides_the_prompt_section_entry()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
+        var settings = new AgentSettings { MeterEnabled = true };
+
+        MeterResolution meter = MeterSettings.Resolve(settings, MeterSettings.InteractiveMode);
+        MeterSettings.Record(session, meter);
+
+        SessionPromptSectionEntry entry = Assert.Single(
+            session.Entries.OfType<SessionPromptSectionEntry>()
+        );
+        Assert.Equal(MeterSettings.LayerSection, entry.Section);
+        Assert.Equal(meter.LayerReport, entry.Text);
+        Assert.False(
+            File.ReadAllText(temp.File("s.jsonl")).Contains("[meter]", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void An_unconfigured_off_meter_records_nothing()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
+
+        MeterSettings.Record(
+            session,
+            MeterSettings.Resolve(new AgentSettings(), MeterSettings.InteractiveMode)
+        );
+
+        Assert.DoesNotContain(session.Entries.OfType<SessionPromptSectionEntry>(), entry =>
+            entry.Section == MeterSettings.LayerSection
+        );
     }
 }

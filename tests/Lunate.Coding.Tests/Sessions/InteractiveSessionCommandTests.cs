@@ -723,6 +723,34 @@ public sealed class InteractiveSessionCommandTests
     }
 
     [Fact]
+    public async Task Session_prints_the_meter_layers_it_ran_with()
+    {
+        using var host = new InteractiveSessionHost(
+            settingsJson: """{ "schemaVersion": 2, "meter": { "enabled": true } }"""
+        );
+        host.Scrollback.Profile.Width = 400;
+        host.Client.Enqueue(Usage(1000, 500), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+        await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+        host.Console.SendText("go");
+        host.Console.SendEnter();
+        await host.Client.WaitForCallAsync(1);
+        await WaitForScrollbackAsync(host, "done");
+
+        host.Console.SendText("/session");
+        host.Console.SendEnter();
+        string report = await WaitForScrollbackAsync(host, "tokens: 1000 in / 500 out");
+
+        // The record rides the existing prompt-section entry and prints without a model call.
+        Assert.Contains("meter layers: meter (chosen); model on", report, StringComparison.Ordinal);
+        Assert.Single(host.Client.Requests);
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
     public async Task Session_reports_the_cache_lanes_and_cost_of_a_schema_3_turn()
     {
         using var host = new InteractiveSessionHost(

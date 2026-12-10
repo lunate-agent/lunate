@@ -6,11 +6,12 @@ namespace Lunate.Coding;
 public static partial class SettingsStore
 {
     /// <summary>
-    /// Reads the <c>meter</c> section: <c>enabled</c> (a boolean), <c>text</c> (the template the
-    /// meter renders) and <c>overlays</c> (the person's own layer rows). An absent field stays null
-    /// so the shipped default — or an overlay's value — applies; a field the file names is validated
-    /// and, on refusal, collects with the file's other problems so no partial settings are applied.
-    /// The texts accept only the meter's own placeholders, so a typo is refused at load rather than
+    /// Reads the <c>meter</c> section: <c>enabled</c> (the model-context layer's boolean),
+    /// <c>footer</c> (the TUI layer's boolean), <c>text</c> (the template the meter renders) and
+    /// <c>overlays</c> (the person's own layer rows). An absent field stays null so the shipped
+    /// default — or an overlay's value — applies; a field the file names is validated and, on
+    /// refusal, collects with the file's other problems so no partial settings are applied. The
+    /// texts accept only the meter's own placeholders, so a typo is refused at load rather than
     /// rendered to the model.
     /// </summary>
     private static MeterSection ReadMeter(JsonElement value, List<string> problems)
@@ -18,10 +19,11 @@ public static partial class SettingsStore
         if (value.ValueKind != JsonValueKind.Object)
         {
             problems.Add("'meter' must be an object");
-            return new MeterSection(null, null, []);
+            return new MeterSection(null, null, null, []);
         }
 
         bool? enabled = null;
+        bool? footer = null;
         string? text = null;
         IReadOnlyList<MeterOverlay> overlays = [];
         foreach (JsonProperty property in value.EnumerateObject())
@@ -30,6 +32,9 @@ public static partial class SettingsStore
             {
                 case "enabled":
                     enabled = ReadFlag(property.Value, "meter.enabled", problems);
+                    break;
+                case "footer":
+                    footer = ReadFlag(property.Value, "meter.footer", problems);
                     break;
                 case "text":
                     text = ReadMeterText(property.Value, "meter.text", problems);
@@ -43,7 +48,7 @@ public static partial class SettingsStore
             }
         }
 
-        return new MeterSection(enabled, text, overlays);
+        return new MeterSection(enabled, footer, text, overlays);
     }
 
     /// <summary>
@@ -230,6 +235,7 @@ public static partial class SettingsStore
     /// <summary>The <c>meter</c> section the file named; an absent field stays null.</summary>
     private sealed record MeterSection(
         bool? Enabled,
+        bool? Footer,
         string? Text,
         IReadOnlyList<MeterOverlay> Overlays
     );

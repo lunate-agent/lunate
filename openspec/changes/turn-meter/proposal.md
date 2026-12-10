@@ -16,19 +16,31 @@ the run's monotonic clock) but never shows them.
 - The TUI shows **the same meter string** as one status-footer segment, fed by the harness through a
   small observer seam, so a person reads exactly the numbers the model was given. It degrades in the
   footer's documented narrow-width order.
-- The meter's **on/off and text are settings**, `meter.enabled` (default `true`) and `meter.text`
-  (a template over `{steps}`, `{max}`, `{remaining}`, `{spend}`, `{elapsed}`; default
-  `[meter] steps {steps}/{max} · {remaining} left · {spend} · {elapsed}`), resolved through a
-  **meter-overlay table** in ADR-0048's composition order: the shipped default, then a class
-  overlay, then a mode overlay, then the user's settings. A class or mode overlay can therefore
-  switch the meter off and change its text. The shipped table carries the `interactive` and `print`
-  rows (identical for now, because a differing mode text is a prompt change that owes #1110's
-  measured comparison) and the prompt-composition card adds its rows to it; the user's own rows
-  come from `meter.overlays` in the settings file, a layer name to the class or mode it applies to
-  and the on/off and text it changes, so production configuration can switch the meter by class or
-  mode without a release. Project settings may carry the same meter keys — whether the meter runs is
-  a layer effect ADR-0048 decision 2 names — with the project's fields replacing the user's and its
-  rows composing after the user's.
+- **The meter has two independent layers.** `meter.footer` (default `true`) shows the segment to the
+  person. `meter.enabled` (default `false`) puts the meter in the model's context: with it off the
+  request is byte-for-byte the unmetered one, and a run may be configured to carry it through the
+  user settings, the project settings or an overlay, so the eval can run it. The footer keeps
+  showing the numbers while the model layer stays off.
+- The **text is one setting**, `meter.text` (a template over `{steps}`, `{max}`, `{remaining}`,
+  `{spend}`, `{elapsed}`; default
+  `[meter] steps {steps}/{max} · {remaining} left · {spend} · {elapsed}`), rendered by both layers
+  and resolved through a **meter-overlay table** in ADR-0048's composition order: the shipped
+  default, then a class overlay, then a mode overlay, then the user's settings. A class or mode
+  overlay can therefore switch the model layer and change its text. The shipped table carries the
+  `interactive` and `print` rows (identical for now, because a differing mode text is a prompt
+  change that owes #1110's measured comparison) and the prompt-composition card adds its rows to it;
+  the user's own rows come from `meter.overlays` in the settings file, a layer name to the class or
+  mode it applies to and the on/off and text it changes, so production configuration can switch the
+  meter by class or mode without a release. Project settings may carry the same meter keys — whether
+  the meter runs is a layer effect ADR-0048 decision 2 names — with the project's fields replacing
+  the user's and its rows composing after the user's.
+- The **run's class** is the chat profile's `profiles.<id>.promptClass` (`frontier`, `standard` or
+  `small`), defaulting to `standard` as ADR-0048 decision 3 says, so a class overlay row applies to
+  a real run rather than only to an injected table.
+- The session **records the meter layers it ran with**: each contributing layer by name, in
+  composition order, defaulted or chosen, riding the existing prompt-section entry under
+  `meter-layers`. `/session` prints the record without a model call. An unconfigured run records
+  nothing, so an unmetered session's entries stay as they were.
 - An unpriced turn reads `unpriced`, never `$0`; a spend that is below `$0.0001` reads `<$0.0001`,
   the cost footer's existing formats.
 - `adr/0048-prompt-overlays.md`'s Context sentence is corrected: decision 7 scopes the 1,000-token
@@ -51,10 +63,12 @@ None.
   prefix), and that it is absent when disabled.
 - `tui`: the status footer gains the meter segment carrying the harness's own meter string, with
   its place in the narrow-width drop order.
-- `agent-config`: the settings file gains `meter.enabled`, `meter.text` and the `meter.overlays`
-  rows with their defaults, validation (unknown placeholder, empty text, an unknown class or mode, a
-  row that names neither axis), the overlay resolution order, and their place at both the user and
-  the project scope.
+- `agent-config`: the settings file gains the two independent meter layers (`meter.enabled`, default
+  `false`, and `meter.footer`, default `true`), `meter.text`, the `meter.overlays` rows with their
+  defaults, validation (unknown placeholder, empty text, an unknown class or mode, a row that names
+  neither axis), the overlay resolution order, and their place at both the user and the project
+  scope; a profile gains `promptClass` with `standard` as the default.
+- `agent-sessions`: the meter layer record and its printing.
 
 ## Impact
 

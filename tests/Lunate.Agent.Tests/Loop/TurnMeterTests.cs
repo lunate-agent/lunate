@@ -7,8 +7,9 @@ namespace Lunate.Agent.Tests;
 
 /// <summary>
 /// The turn meter: the numbers it renders (culture-invariantly, with the footer's money rules and
-/// the elapsed-time shapes) and its place in the model request — one transient trailing message per
-/// call, never history, never the session, never the system prefix, and nothing at all when off.
+/// the elapsed-time shapes) and its two independent layers — the model request's transient trailing
+/// message, which is absent when the model layer is off, and the host's observer, which runs for a
+/// footer-only meter without changing the request.
 /// </summary>
 public sealed class TurnMeterTests
 {
@@ -185,6 +186,30 @@ public sealed class TurnMeterTests
             File.ReadAllText(temp.File("s.jsonl")),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task A_footer_only_meter_observes_without_touching_the_request()
+    {
+        List<string> observed = [];
+        var client = new ScriptedChatClient().Enqueue(LoopScripts.Text("Done"), LoopScripts.Stop());
+        var harness = new AgentHarness(
+            client,
+            Registry(),
+            new AgentHarnessOptions
+            {
+                Meter = new TurnMeterOptions { AppendToRequest = false, Observe = observed.Add },
+            }
+        );
+
+        await Run(harness);
+
+        // The TUI layer runs while the model-context layer is off, so the request stays
+        // byte-for-byte the unmetered one and the observer still gets the model's numbers.
+        Assert.DoesNotContain(client.Requests[0].Messages, message =>
+            message.Text.Contains("[meter]", StringComparison.Ordinal)
+        );
+        Assert.Equal(["[meter] steps 0/50 · 50 left · $0.00 · 0s"], observed);
     }
 
     [Fact]

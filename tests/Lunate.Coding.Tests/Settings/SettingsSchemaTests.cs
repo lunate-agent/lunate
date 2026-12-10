@@ -49,6 +49,7 @@ public sealed partial class SettingsSchemaTests
         ["maxSteps"] = 55,
         ["maxTime"] = 90,
         ["meter.enabled"] = false,
+        ["meter.footer"] = false,
         ["meter.text"] = "meter: {steps}/{max} · {remaining} left · {spend} · {elapsed}",
         ["meter.overlays.*.class"] = "small",
         ["meter.overlays.*.enabled"] = true,
@@ -97,6 +98,7 @@ public sealed partial class SettingsSchemaTests
         ["profiles.*.description"] = "A profile's purpose.",
         ["profiles.*.provider"] = ProbeProvider,
         ["profiles.*.model"] = ProbeModel,
+        ["profiles.*.promptClass"] = "small",
         ["profiles.*.reasoningLevel"] = "low",
         ["profiles.*.reasoningBudget"] = 1024,
         ["profiles.*.maxOutput"] = 1024,
@@ -150,6 +152,7 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(400, settings.Skills.IndexBudget);
         Assert.Equal(ProbeProvider, settings.Profiles[WildcardId].Provider);
         Assert.Equal(1024, settings.Profiles[WildcardId].MaxOutput);
+        Assert.Equal("small", settings.Profiles[WildcardId].PromptClass);
         Assert.Equal(0.5, settings.Decisions.ApprovalsThreshold);
         Assert.Equal(55, settings.MaxSteps);
         MeterResolution meter = MeterSettings.Resolve(
@@ -157,7 +160,8 @@ public sealed partial class SettingsSchemaTests
             MeterSettings.InteractiveMode,
             promptClass: "small"
         );
-        Assert.True(meter.Enabled);
+        Assert.True(meter.ModelEnabled);
+        Assert.False(meter.FooterEnabled);
         Assert.StartsWith("row: ", meter.Text, StringComparison.Ordinal);
         Assert.True(settings.Tools.NativeSearch);
         Assert.Equal(500, settings.Tools.SemanticSearch.MaxChunks);

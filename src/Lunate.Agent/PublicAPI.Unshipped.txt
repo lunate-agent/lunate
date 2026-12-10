@@ -386,6 +386,8 @@ Lunate.Agent.TurnMeter.TurnMeter() -> void
 Lunate.Agent.TurnMeter.TurnMeter(int StepsUsed, int MaxSteps, decimal? SpendUsd, System.TimeSpan Elapsed) -> void
 Lunate.Agent.TurnMeterOptions
 Lunate.Agent.TurnMeterOptions.<Clone>$() -> Lunate.Agent.TurnMeterOptions!
+Lunate.Agent.TurnMeterOptions.AppendToRequest.get -> bool
+Lunate.Agent.TurnMeterOptions.AppendToRequest.init -> void
 Lunate.Agent.TurnMeterOptions.Equals(Lunate.Agent.TurnMeterOptions? other) -> bool
 Lunate.Agent.TurnMeterOptions.Observe.get -> System.Action<string!>?
 Lunate.Agent.TurnMeterOptions.Observe.init -> void

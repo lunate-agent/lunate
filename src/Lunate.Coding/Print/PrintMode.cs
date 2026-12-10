@@ -972,6 +972,16 @@ internal static class PrintMode
         // error before this point, so a resolution failure is a run error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
+        // The meter's layers are resolved once for the run, with the class the chat profile
+        // selects; the model-context layer is off unless settings or an overlay turn it on. The
+        // session record rides the existing prompt-section entry, so print mode's session carries
+        // the layers without changing the format.
+        MeterResolution meter = MeterSettings.Resolve(
+            settings,
+            MeterSettings.PrintMode,
+            MeterSettings.ResolvePromptClass(settings)
+        );
+        MeterSettings.Record(session, meter);
         var harnessOptions = new AgentHarnessOptions
         {
             // A deny reaching the threshold still passes through the approver seam; the
@@ -1004,7 +1014,7 @@ internal static class PrintMode
             MaxSteps = settings.MaxSteps,
             MaxCostUsd = settings.MaxCostUsd,
             MaxTime = settings.MaxTime,
-            Meter = MeterSettings.Options(settings, MeterSettings.PrintMode),
+            Meter = MeterSettings.Options(meter, observe: null),
             AllowUnpricedCost = options.Launch.AllowUnpriced,
             TimeProvider = options.TimeProvider,
             ThinkingLevel = settings.Thinking,

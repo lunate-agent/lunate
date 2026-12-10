@@ -1113,6 +1113,16 @@ internal sealed partial class InteractiveSession : IDisposable
             toolNames.Add("decide");
         }
 
+        // The meter's layers are resolved once for the run: the model-context layer is off unless
+        // settings or an overlay select it, the footer layer is on unless `meter.footer` says
+        // otherwise, and the class comes from the chat profile (ADR-0048 decision 3). The session
+        // records the layers that composed the run without carrying the turn's numbers.
+        MeterResolution meter = MeterSettings.Resolve(
+            _settings,
+            MeterSettings.InteractiveMode,
+            MeterSettings.ResolvePromptClass(_settings)
+        );
+        MeterSettings.Record(_session, meter);
         var harnessOptions = new AgentHarnessOptions
         {
             SystemPrompt = SystemPrompt.Compose(
@@ -1135,7 +1145,7 @@ internal sealed partial class InteractiveSession : IDisposable
             MaxSteps = _settings.MaxSteps,
             MaxCostUsd = _settings.MaxCostUsd,
             MaxTime = _settings.MaxTime,
-            Meter = MeterSettings.Options(_settings, MeterSettings.InteractiveMode, ObserveMeter),
+            Meter = MeterSettings.Options(meter, ObserveMeter),
             AllowUnpricedCost = _options.Launch.AllowUnpriced,
             DecisionMode = _settings.Decisions.Approvals,
             RoutingMode = _settings.Decisions.Routing,

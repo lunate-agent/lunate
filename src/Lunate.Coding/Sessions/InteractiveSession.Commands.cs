@@ -199,6 +199,7 @@ internal sealed partial class InteractiveSession
         long cacheRead = 0;
         long cacheWrite = 0;
         CostReport? cost = null;
+        string? layers = null;
         if (_session is { } session)
         {
             path = session.Path;
@@ -216,6 +217,16 @@ internal sealed partial class InteractiveSession
             }
 
             cost = UsageCost.SummarizeSession(_catalog, session, _model.Id);
+            layers = session
+                .Entries.OfType<SessionPromptSectionEntry>()
+                .LastOrDefault(entry =>
+                    string.Equals(
+                        entry.Section,
+                        MeterSettings.LayerSection,
+                        StringComparison.Ordinal
+                    )
+                )
+                ?.Text;
         }
 
         List<string> lines =
@@ -225,6 +236,10 @@ internal sealed partial class InteractiveSession
             FormattableString.Invariant($"messages: {messages}"),
             FormattableString.Invariant($"tokens: {input} in / {output} out"),
         ];
+        if (layers is { } record)
+        {
+            lines.Add(record);
+        }
         if (cacheRead + cacheWrite > 0)
         {
             lines.Add(FormattableString.Invariant($"cache: {cacheRead} read / {cacheWrite} write"));

@@ -21,6 +21,7 @@ public sealed class SettingsStoreMeterOverlayTests
             {
               "schemaVersion": 2,
               "meter": {
+                "enabled": true,
                 "overlays": {
                   "mode/print": { "mode": "print", "text": "print {steps}/{max}" }
                 }
@@ -57,6 +58,7 @@ public sealed class SettingsStoreMeterOverlayTests
             {
               "schemaVersion": 2,
               "meter": {
+                "enabled": true,
                 "overlays": { "class/small": { "class": "small", "enabled": false } }
               }
             }
@@ -68,12 +70,12 @@ public sealed class SettingsStoreMeterOverlayTests
         Assert.False(
             MeterSettings
                 .Resolve(settings, MeterSettings.InteractiveMode, promptClass: "small")
-                .Enabled
+                .ModelEnabled
         );
         Assert.True(
             MeterSettings
                 .Resolve(settings, MeterSettings.InteractiveMode, promptClass: "frontier")
-                .Enabled
+                .ModelEnabled
         );
     }
 
@@ -109,11 +111,11 @@ public sealed class SettingsStoreMeterOverlayTests
             settings,
             MeterSettings.InteractiveMode
         );
-        Assert.True(interactive.Enabled);
+        Assert.True(interactive.ModelEnabled);
         Assert.Equal("row {steps}", interactive.Text);
 
         MeterResolution print = MeterSettings.Resolve(settings, MeterSettings.PrintMode);
-        Assert.False(print.Enabled);
+        Assert.False(print.ModelEnabled);
         Assert.Equal("plain {steps}", print.Text);
     }
 

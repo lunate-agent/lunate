@@ -40,23 +40,29 @@ container: Lunate CLI
 **Goals:**
 
 - The model sees steps used/remaining, the turn's spend and the run's elapsed time on every model
-  request of a run.
-- The person watching sees the identical string in the footer, not a second computation.
+  request of a run whose model-context layer is on.
+- The person watching sees the identical string in the footer, not a second computation, and the
+  footer layer is on by default.
+- The two layers are independent settings: the model layer defaults off, so the eval can run it
+  explicitly and an unconfigured request keeps its bytes; the footer layer defaults on.
 - The meter's on/off and text are settings, resolved through the overlay table so a class or mode
   overlay controls them — the user's own rows from `meter.overlays`, the project file's rows, as
   well as the shipped table — and the shipped default never changes the session format or the
   prefix.
+- The session records the meter layers it ran with and prints them without a model call.
 
 **Non-Goals:**
 
-- No `AgentEvent` case, no JSON-event field, no remote-wire change, no session entry.
+- No `AgentEvent` case, no JSON-event field, no remote-wire change, no new session entry type: the
+  layer record rides the existing prompt-section entry.
 - No shipped class overlay and no shipped mode overlay that differs from the default: a differing
   text is a prompt change that owes #1110's paired measurement (ADR-0048 decision 6). This card
   ships the table and the resolution order, and the person's own rows supply the differences now;
   the prompt-composition card fills the shipped rows.
-- No `promptClass` in the profile schema: class selection lands with the layer composer, not here.
-- No eval arm definition change: the `framed` arm in `eval/swebench/run.json` already runs the
-  product default, and the meter is on by default.
+- No prompt text layer composition: `profiles.<id>.promptClass` is added here so a class meter row
+  can match a real run, not to compose a class prompt. That composition stays with the layer card.
+- No eval arm definition change: the `framed` arm in `eval/swebench/run.json` runs the product
+  default; the model meter is selected in the eval's settings, because it is off by default.
 
 ## Decisions
 
@@ -78,8 +84,16 @@ container: Lunate CLI
   return, so a resume keeps the limit's accounting and starts the meter at zero. An unpriced usage
   marks the run's meter spend unknown (`unpriced`) and a priced sum below `$0.0001` renders through
   `CostCalculator.Format` as `<$0.0001` — the footer's own rules.
+- **The two layers are independent, and the model layer is off by default.** `MeterResolution`
+  carries `ModelEnabled` and `FooterEnabled`; `TurnMeterOptions.AppendToRequest` says whether the
+  request carries the message, and `Observe` feeds the footer. The card's decision 2 makes the
+  split explicit: the TUI layer may ship on (it is, by default), while the model layer ships off so
+  an unconfigured request is byte-for-byte the unmetered one and an eval opts in with
+  `meter.enabled: true`. A footer-only meter still renders and observes; it appends nothing. The
+  alternative — one `enabled` switch — is exactly what the first review sent back: it could not
+  show the numbers to the person while leaving the model's bytes alone.
 - **The TUI is fed the string, not the numbers.** `AgentHarnessOptions.Meter` carries an
-  `Action<string>? Observe`; the harness calls it with the exact rendered text it just appended, and
+  `Action<string>? Observe`; the harness calls it with the exact rendered text it rendered, and
   the interactive session stores it for `StatusFooterModel.Meter`. A second formatter in the TUI
   could drift from the model's text (different spend rounding, a stale step count), and a new event
   would change the closed contract. The observer is display-only: queueing it through the session's
@@ -106,7 +120,7 @@ container: Lunate CLI
   plain keys already say what every run gets. The row composes after the plain keys so a narrower
   correction wins, mirroring the ADR's rule that a user layer composes after the shipped ones. A
   mode row is live in every build; a class row applies as soon as the layer composer resolves
-  `promptClass`, which this card does not add.
+  `promptClass`, which this card resolves from the chat profile with `standard` as the default.
 - **Overlay order is ADR-0048's: base, class, mode, user, project.** `MeterSettings.Resolve` starts
   from the shipped default and applies each matching shipped row, then the user's settings, then the
   project's — the ADR's decision 4 rule that a user or project layer composes after the shipped
@@ -124,11 +138,32 @@ container: Lunate CLI
   about the field rules changes: a project can still not define a provider or credential, and the
   meter stays display and context only.
 
+- **The run's class comes from the chat profile.** `profiles.<id>.promptClass` joins the profile
+  schema (ADR-0048 decision 3), and `MeterSettings.ResolvePromptClass` reads the profile
+  `usages.chat` names, defaulting to `standard` for the profile that names none. Every frontend
+  passes it to `MeterSettings.Resolve`, so a class row matches a real run. The alternative was to
+  leave the class axis test-only until the layer composer lands, which the first review correctly
+  refused: production configuration could not switch the meter by class.
+- **The layer record rides the prompt-section entry.** When the model meter runs (or a meter key was
+  set), the session appends a `meter-layers` prompt-section entry whose text names each contributing
+  layer in order, marks it defaulted or chosen, and states the model layer's final on/off. No new
+  entry type, no version bump, and the per-turn meter text and numbers never enter the session. An
+  unconfigured run records nothing, so golden sessions and unmetered session bytes are untouched.
+  `/session` prints the latest record without a model call; ADR-0048 decision 5 leaves the layer
+  text out of the record and has a resume recompose and record again.
+
 ## Measurement
 
 The card's measured outcome — #1094's 12 no-patch arm-instances must drop — is a SWE-bench run, not a
 unit test. The committed rows of `eval/swebench/runs/framed-arms-1094` are the baseline, and the
-meter is on by default, so the same pinned definition measures it:
+model meter is selected explicitly (`meter.enabled: true` in the eval's settings) because it is
+off by default, so the same pinned definition measures it:
+
+The run's settings must select the model layer, because it is off by default:
+
+```json
+{ "schemaVersion": 2, "meter": { "enabled": true } }
+```
 
 ```bash
 dotnet publish src/Lunate.Coding -c Release -r linux-x64 --self-contained true \
