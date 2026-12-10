@@ -1,0 +1,105 @@
+## Context
+
+ADR-0048 makes the prompt a minimal base plus layers chosen per model class and mode. The base and
+every layer live in the binary; the mode layer is chosen by the mode a run is launched in, never by a
+setting. This change implements that layer for `-p` (#1110): the section text and the tool narrowing
+a headless run needs, plus the explicit stop that makes "verified" mean something with nobody to ask.
+
+Today every frontend composes one prompt and one tool set:
+
+```
+SystemPrompt.Compose ──► base template (+ AGENTS.md chain, notes) ──► system message
+        ▲                                                              ▲
+        │                                                              │
+  PrintMode / InteractiveSession / AcpMode                    AgentHarnessOptions
+
+HarnessFactory.CreateTools ──► core set ──► PrintMode adds ask_user, MCP/extension tools
+```
+
+## Goals / Non-Goals
+
+**Goals.** A `-p` run offers no tool that needs a person; its prompt says it is on its own and where
+to stop; interactive and ACP runs compose exactly the bytes and the tool set they do today.
+
+**Non-goals.** The class overlays and the family tweak (their own cards), the layer record and its
+printing (ADR-0048 decision 5), and the paired measurement that the ship gate needs (a container
+host and a provider credential, not runnable in this lane).
+
+## Decisions
+
+### D1 — The mode layer is one embedded section appended after the base
+
+`src/Lunate.Coding/overlays/print.md` is a new embedded resource with logical name
+`Lunate.Coding.overlays.print.md`, composed after the substituted base (so after the `AGENTS.md` chain
+and the notes), which is the fixed order ADR-0048 decision 1 states. It is a section as a whole — no
+token rewriting — and it is embedded, so a release changes it and nothing is fetched at runtime.
+`SystemPrompt` gains an internal `PromptMode` parameter on its internal directive overload; the
+public `Compose(workspace, toolNames, shellResolver, now)` stays as it is and keeps composing the
+interactive prompt, so no public API entry is added. The public overload and the mode-aware one share
+one composition function, so "interactive is unchanged" is one code path, not two copies.
+
+The replacement directive still replaces the whole prompt (overlay included) and an append still
+appends last: a user who replaces the prompt owns it, exactly as before.
+
+### D2 — A print run withholds the tools; it does not hide them
+
+`PrintOverlay.Withholds(name)` is the one table: `ask_user`, `todo`, `web_search`, `web_fetch`, and
+any name beginning with `web_` from a composed source. Withholding means *not registered*, so the
+tool is not declared, not callable and not in the runtime's tool stubs — the same shape a mode's
+absence would have. Hiding it (`ToolExposure.Hidden`) was rejected: the registry would still answer a
+call the mode says cannot happen, and the model would see a "not offered" error instead of the loop's
+unknown-tool teaching result that names the tools it does have.
+
+`HarnessFactory.CreateTools` takes an optional withholding predicate and skips those names while
+registering the core set, the optional tools and the image/decision-backed ones;
+`CreateWorkspaceTools` passes the same predicate down, so a subagent's registry is narrowed the same
+way. `PrintMode` filters extension and MCP tools with the same predicate before composing them and
+does not add `AskUserTool`. The `--tools` selection runs after composition and cannot resurrect a
+withheld name: it fails as an unknown tool, which is the ADR's "a layer narrows, never widens".
+
+### D3 — The overlay text defines both "on your own" and "verified"
+
+The section states the run is unattended (no question, no reader for a todo list, no web access),
+that the model decides and states an assumption in one line, and the stop: the targeted test that
+reproduces the issue passes first, then the tests covering the files it changed; where the
+repository's full suite cannot run, the targeted test is the verification; then answer briefly and
+stop, with no re-reading, re-running or polishing. That is the card's definition, and it is what the
+SWE-bench arm measures: the off arm's resolves that landed at step 50 finished the fix early and kept
+working.
+
+### D4 — `doctor` reports the narrowed set, and the docs say why
+
+`DoctorTools` builds the print-path list from the core names minus the withheld ones and no longer
+adds `ask_user`; the factory/table parity test now builds the print composition so the two stay
+pinned together. `docs/print.md` gains a "What a headless run is offered" section naming the withheld
+tools and the stop; `docs/usage.md`'s prompt paragraph names the mode layer.
+
+## Composition
+
+```
+                   ┌──────────────────────────┐
+  LaunchOptions ──►│ PromptMode (print?)      │──► PrintOverlay.Text() ──┐
+                   └──────────────────────────┘                          │
+  Workspace ──────► base template + AGENTS.md + notes ──────────────────►├──► system message
+                   └──────────────────────────────────────────────────────┘
+                   ┌──────────────────────────┐
+  settings/tools ─►│ HarnessFactory.CreateTools│── withhold(print ? PrintOverlay : none)
+                   └──────────────────────────┘        │
+  extensions/MCP ──────────────────────────────────────┴──► registry ──► declarations ──► prompt tool names
+```
+
+## Risks / Trade-offs
+
+- **A print run loses web access entirely**, including `--yolo`'s web allowance. That is the card's
+  decision; the approver seam keeps allowing the call for a mode that offers the tools.
+- **A prompt-only run of the mode can still resolve nothing**: the overlay is text and the tool set,
+  not a cap change. The measurement that would show the effect is named in the pull request; it
+  cannot run in this lane.
+- **Two frontends now compose differently on purpose**, so the old three-frontend prompt parity test
+  becomes two: interactive and ACP match, print is base plus overlay.
+
+## Migration
+
+None for the interactive session or ACP. A script that reads `todo_updated` from `lunate -p --json`
+sees no such line, and a print-mode model that calls `ask_user` gets the unknown-tool result instead
+of the unanswered question result; `docs/print.md` states both.
