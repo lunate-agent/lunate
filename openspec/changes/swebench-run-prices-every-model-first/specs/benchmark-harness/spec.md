@@ -47,7 +47,9 @@ A published run SHALL have exactly one cost cap in US dollars. The orchestrator 
 The orchestrator SHALL resolve the price of every model its own cost model charges before the first
 instance of a run and SHALL refuse to start when one has no price. The check SHALL cover each Lunate
 arm's chat model, a decision arm's decision model, a semantic-search-on arm's embeddings model, and
-each baseline arm's model alias. A Lunate
+each baseline arm's model alias. It SHALL cover the whole definition whatever `--arm` selects: an arm
+the pass does not run is still a model the same definition names, so a selected-arm pass SHALL NOT
+narrow the check and start while another configured arm is unpriced. A Lunate
 model's price SHALL come from an explicit `pricing` entry in the run definition (the catalog's lane
 shape: `input`, `output`, `cacheRead`, `cacheWrite` as US dollars per million tokens) or, when the
 entry declares none, from the embedded catalog `src/Lunate.Ai/models.json`. A baseline alias's price
@@ -70,6 +72,12 @@ SHALL spend nothing and therefore SHALL NOT need the check.
 - **GIVEN** a run definition naming a model that has neither a `pricing` entry nor a catalog price
 - **WHEN** the orchestrator resolves the run's prices before its first instance
 - **THEN** it exits nonzero, names that model, says which entry would price it, and starts no instance and writes no instance row
+
+#### Scenario: A selected arm does not narrow the check
+
+- **GIVEN** a run definition whose selected arm is priced and whose other arm names a model with no price
+- **WHEN** the orchestrator resolves the run's prices before its first instance
+- **THEN** it exits nonzero naming the unpriced model and its arm, and starts no instance for either arm
 
 #### Scenario: An explicit price entry starts the run
 

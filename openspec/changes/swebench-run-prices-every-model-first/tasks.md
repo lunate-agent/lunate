@@ -47,3 +47,6 @@
 - [x] 4.4 Rework after review: an embeddings model resolves from its `pricing` entry or the catalog
       entry its aggregator overlay copies, and refuses by name when it resolves none, with a
       resolution test, an explicit-entry test, a refusal test and an orchestrator refusal test.
+- [x] 4.5 Rework after review: the price pre-flight resolves every model the definition names,
+      whatever `--arm` selects, with a selected-arm refusal test in each direction and the delta's
+      whole-definition clause and scenario.
