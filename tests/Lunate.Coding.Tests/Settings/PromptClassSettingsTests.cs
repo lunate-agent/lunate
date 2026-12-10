@@ -151,7 +151,10 @@ public sealed class PromptClassSettingsTests
         );
 
         Assert.Equal("cheap", selected.Profile.Name);
-        Assert.Equal(PromptClasses.Small, PromptClasses.ForProfile(settings, selected.Profile.Name));
+        Assert.Equal(
+            PromptClasses.Small,
+            PromptClasses.ForProfile(settings, selected.Profile.Name)
+        );
     }
 
     [Fact]

@@ -30,7 +30,7 @@ internal static class PromptClasses
 
     /// <summary>The logical name of a class overlay's embedded resource.</summary>
     internal static string ResourceName(string promptClass) =>
-        $"Lunate.Coding.overlays.{promptClass}.md";
+        $"Lunate.Coding.overlays.{promptClass}-overlay.md";
 
     /// <summary>
     /// The class the run composes with: the selected chat profile's own value, resolved from the
