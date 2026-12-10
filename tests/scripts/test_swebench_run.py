@@ -2591,11 +2591,98 @@ class SwebenchRunCapTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            swebench_run.merge(root, "run-1")
+            summary = swebench_run.merge(root, "run-1")
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
 
-            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
-            self.assertIsNone(summary["totalSpendUsd"])
-            self.assertIn("unknown", (root / "summary.md").read_text(encoding="utf-8"))
+        self.assertIsNone(summary["totalSpendUsd"])
+        # The file was written when an unpriced row set the cap flag; merge cannot pay for the cap
+        # with an unknown total, so the flag is re-derived from the priced spend (#1135).
+        self.assertIsNone(summary["pricedSpendUsd"])
+        self.assertFalse(summary["capReached"])
+        self.assertEqual("priced rows only", summary["capBasis"])
+        self.assertIn("unknown", markdown)
+        self.assertNotIn("reached its cost cap", markdown)
+
+    def test_merge_keeps_the_cap_reached_when_the_priced_total_reached_it(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1"],
+                        "total": 1,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": 7.5,
+                        "capReached": True,
+                        "startedAt": "2026-11-10T00:00:00Z",
+                        "finishedAt": "2026-11-10T00:01:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = swebench_run.merge(root, "run-1")
+
+        # An arm file written before pricedSpendUsd existed still reports a real cap stop through
+        # its priced total, so re-deriving the flag keeps that stop (#1135).
+        self.assertAlmostEqual(7.5, summary["pricedSpendUsd"])
+        self.assertTrue(summary["capReached"])
+
+    def test_merge_clears_a_legacy_baseline_cap_flag_on_an_unknown_total(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-1.lunate.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1", "beta__two-2"],
+                        "total": 2,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": 0.0841,
+                        "pricedSpendUsd": 0.0841,
+                        "capReached": False,
+                        "startedAt": "2026-12-10T00:00:00Z",
+                        "finishedAt": "2026-12-10T00:10:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            (root / "run-1.baseline.json").write_text(
+                json.dumps(
+                    {
+                        "runId": "run-1",
+                        "arm": "baseline",
+                        "dataset": "SWE-bench/SWE-bench_Verified",
+                        "split": "test",
+                        "subset": ["alpha__one-1", "beta__two-2"],
+                        "total": 2,
+                        "maxCostUsd": 7.5,
+                        "totalSpendUsd": None,
+                        "unpricedInstances": ["beta__two-2"],
+                        "capReached": True,
+                        "startedAt": "2026-12-10T00:00:00Z",
+                        "finishedAt": "2026-12-10T00:10:00Z",
+                        "arms": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            summary = swebench_run.merge(root, "run-1")
+
+        # The shape #1044 hit: the baseline arm flagged the cap when its one unknown row stopped it.
+        # A merge must not keep that flag without priced spend that reached the cap (#1135).
+        self.assertIsNone(summary["totalSpendUsd"])
+        self.assertFalse(summary["capReached"])
+        self.assertEqual(["beta__two-2"], summary["unpricedInstances"])
+        self.assertEqual("priced rows only", summary["capBasis"])
 
 
     def test_baseline_is_not_started_when_the_lunate_total_is_unknown(self) -> None:

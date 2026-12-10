@@ -732,6 +732,16 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         for instance_id in arm.get("unpricedInstances") or []:
             if instance_id not in unpriced:
                 unpriced.append(instance_id)
+    # A stored cap flag is a claim about spend, so the merged summary re-derives it from the priced
+    # spend the arm files carry: a file written before this change set the flag when a row could
+    # not be priced at all, and an unknown total cannot pay for the cap (#1132, #1135).
+    cap = lunate.get("maxCostUsd")
+    cap_reached = (
+        isinstance(cap, (int, float))
+        and not isinstance(cap, bool)
+        and priced_spend is not None
+        and priced_spend >= float(cap)
+    )
     summary = {
         "schemaVersion": 1,
         "runId": run_id,
@@ -743,8 +753,12 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "totalSpendUsd": total_spend,
         "pricedSpendUsd": priced_spend,
         "unpricedInstances": unpriced,
-        "capBasis": "priced rows only" if unpriced else "all rows priced",
-        "capReached": lunate["capReached"] or bool(baseline and baseline.get("capReached")),
+        # An unknown priced spend means a row could not be priced even when the arm file did not
+        # name it, so the basis says so rather than claiming every row was priced.
+        "capBasis": (
+            "priced rows only" if unpriced or priced_spend is None else "all rows priced"
+        ),
+        "capReached": cap_reached,
         "failed": bool(short_arms) or infra is not None,
         "shortArms": short_arms,
         "infraFailure": infra,
