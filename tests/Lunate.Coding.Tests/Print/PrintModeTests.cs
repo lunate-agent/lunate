@@ -100,6 +100,15 @@ public sealed class PrintModeTests
         string withoutTheRow = offClient.Requests[0][0].Text;
         Assert.DoesNotContain(PrintOverlay.Text(), withoutTheRow, StringComparison.Ordinal);
         Assert.DoesNotContain("running unattended", withoutTheRow, StringComparison.Ordinal);
+        // The withheld tool set is the mode's own: the row selects text, never tools.
+        string[] offeredWithoutTheRow =
+        [
+            .. offClient.RequestOptions[0]!.Tools!.Select(tool => tool.Name ?? string.Empty),
+        ];
+        Assert.DoesNotContain("ask_user", offeredWithoutTheRow, StringComparer.Ordinal);
+        Assert.DoesNotContain("todo", offeredWithoutTheRow, StringComparer.Ordinal);
+        Assert.DoesNotContain("web_search", offeredWithoutTheRow, StringComparer.Ordinal);
+        Assert.DoesNotContain("web_fetch", offeredWithoutTheRow, StringComparer.Ordinal);
 
         // The row on: the section is the composition's tail, after the base.
         File.WriteAllText(
