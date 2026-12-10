@@ -61,3 +61,16 @@
 - [x] 5.5 The `agent-config` delta for the row, the selection carried in the `agent-loop` and
       `print-mode` deltas, `openspec validate print-mode-overlay --strict`, and the re-archive as the
       last commit.
+
+## 6. The rework's layer record (review on #1136)
+
+- [x] 6.1 `PrintLayerRecordTests`: a print run with the row on records `base` then `print`, with the
+      row off records `base`, a resume whose row changed appends the new selection without a
+      duplicate, and a replacement `--system-prompt` records the `system` directive and no layer.
+- [x] 6.2 `SystemPrompt.Layers`/`RecordLayers` name the layers in composition order and write them as
+      one `layers` prompt-section entry; `PrintMode` records them once per harness build beside the
+      skills index, so the session format is unchanged.
+- [x] 6.3 `SkillsPrintModeTests` section order carries the layer record, and `docs/print.md` says the
+      session records the layers it ran with.
+- [x] 6.4 The `agent-sessions` delta for the record, `openspec validate --all --strict`, the
+      changelog line, and the re-archive as the last commit.

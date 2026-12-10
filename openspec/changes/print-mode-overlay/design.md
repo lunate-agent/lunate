@@ -28,9 +28,10 @@ HarnessFactory.CreateTools ──► core set ──► PrintMode adds ask_user,
 setting a run can turn on, and it says the run is on its own and where to stop; interactive and ACP
 runs compose exactly the bytes and the tool set they do today, with or without the setting.
 
-**Non-goals.** The class overlays and the family tweak (their own cards), the layer record and its
-printing (ADR-0048 decision 5), and the paired measurement that the ship gate needs (the card's
-`## Maintainer steps`, run after merge).
+**Non-goals.** The class overlays and the family tweak (their own cards), the layer record's
+**printing** (a command that reports a session's layers without a model call, ADR-0048 decision 5 —
+this change writes the record its acceptance asks for), and the paired measurement that the ship gate
+needs (the card's `## Maintainer steps`, run after merge).
 
 ## Decisions
 
@@ -96,6 +97,22 @@ other file-only switches, so the selection adds no public API. With the row unse
 the base it returns for an interactive run: the print composition is byte-for-byte what it was
 before this change. The row cannot weaken the mode: the tool withholding reads `PrintOverlay.Withholds`
 and never the row.
+
+### D6 — A print run records the layers it composed, by name and in order
+
+The card requires the session to record the layers it ran with, and ADR-0048 decision 5 puts that
+record on the existing prompt-section entry: a `layers` section whose text is the layer names in
+composition order, one per line — the base (`base`), then the mode layer (`print`) when the row
+selected it. Relying on the existing entry keeps the session format and schema unchanged, and the
+record is inert: composition reads only the `system` and `system-append` sections, so no layer text
+is ever replayed and a resume recomposes from the current binary. `SystemPrompt.RecordLayers` owns
+the list (`Layers`); `PrintMode` calls it once per harness build beside the skills-index record, so
+the cases covered are a fresh session (`base`, or `base` then `print`), a resume whose row changed
+(the new selection is appended), a resume with the same selection (nothing is appended, the skills
+index's rule) and a replacement `--system-prompt` (the directive owns the prompt, no layer
+composed, no entry). Interactive and ACP runs do not write the entry: their composition is the base
+they already had, and this card's layer exists only for print. Printing the record without a model
+call is the ADR's remaining `agent-sessions` work, outside this card's acceptance.
 
 ## Composition
 

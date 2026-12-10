@@ -100,6 +100,12 @@ The prompt's unattended section is the `print` overlay, and it is off by default
 composes the section after the base prompt. Without the row the `-p` composition is the base prompt
 byte for byte, and the interactive session and ACP never compose the section.
 
+The run's session records the layers it composed in order: a `layers` prompt-section entry reads
+`base`, followed by `print` when the row turned the section on. The record names the selection the
+run made — a resume recomposes from the binary and appends a new entry only when the row changed —
+and a `--system-prompt` replacement, which owns the whole prompt, records no layer at all. The
+entry is inspection, not instruction: no recorded layer text is replayed into a resumed prompt.
+
 The section says where the run stops: a fix is verified when the targeted test that reproduces the
 issue passes first and the tests covering the files it changed pass after it, and where the
 repository's full suite cannot run the targeted test is the verification. After that the model

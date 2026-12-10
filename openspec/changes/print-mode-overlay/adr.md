@@ -18,7 +18,10 @@ ADR review completed for this change.
   ADR-0048's "ships" means enabled by default in a release rather than merged, and the selection is
   what the eval and a user need before the post-merge measurement. The launch mode still decides
   that the section may apply, and the withheld tool set stays the mode's own. The `-p` mode overlay
-  is one of the three cards the ADR names (#1110).
+  is one of the three cards the ADR names (#1110). Decision 5's layer record is implemented here for
+  the layer this card introduces: a print run records its composed layers by name and in order on
+  the existing prompt-section entry, while the record's printing without a model call stays the
+  `agent-sessions` work the ADR names.
 - `adr/0003-loop-own-vs-maf-harness.md` — the loop runs tools, so a withheld tool is a registry
   shape, not a harness special case.
 - `adr/0002-tool-contracts.md` family (tool contract, `ToolExposure`) — withholding a tool is

@@ -859,6 +859,9 @@ internal static class PrintMode
     )
     {
         ModelInfo model = chat.Model;
+        // One resolution of the launch directives for this build: the layer record and the
+        // composition must agree on whether a replacement directive owns the whole prompt.
+        LaunchOptions directives = SystemPrompt.Directives(options.Launch, session);
         var refusalTracker = new WriteVerificationRefusalTracker();
         CredentialRedactor redaction = HarnessFactory.CollectRedaction(
             options.AuthPath,
@@ -929,6 +932,11 @@ internal static class PrintMode
         if (session is { } active)
         {
             HarnessFactory.AttachRedaction(active, redaction);
+
+            // The layer record (ADR-0048 decision 5): the session names the layers this run
+            // composed, in order — the base, then `print` when the printOverlay row selected it.
+            // It is instruction's record, not instruction: a resume recomposes from the binary.
+            SystemPrompt.RecordLayers(active, directives, PromptMode.Print, settings.PrintOverlay);
             if (skills.Index.Text.Length > 0)
             {
                 RecordSkillsSection(active, skills.Index.Text);
@@ -995,7 +1003,7 @@ internal static class PrintMode
                 workspace,
                 ToolNames(),
                 PromptMode.Print,
-                SystemPrompt.Directives(options.Launch, session),
+                directives,
                 printOverlay: settings.PrintOverlay
             ),
             PromptSections =

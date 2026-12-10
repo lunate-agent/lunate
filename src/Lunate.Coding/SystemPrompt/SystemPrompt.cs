@@ -135,6 +135,68 @@ public static class SystemPrompt
         }
     }
 
+    /// <summary>The prompt-section name the composition's layers are recorded under.</summary>
+    internal const string LayersSection = "layers";
+
+    /// <summary>The base's name in the layer record: the template every layer composes onto.</summary>
+    internal const string BaseLayerName = "base";
+
+    /// <summary>
+    /// The layers a composition ran with, in ADR-0048's fixed composition order: the base, then
+    /// the mode layer when <paramref name="mode"/> is print and the <c>printOverlay</c> row selects
+    /// it. A replacement <c>--system-prompt</c> owns the whole prompt, so no layer composes and the
+    /// list is empty; an append directive follows the layers and leaves them alone.
+    /// </summary>
+    internal static IReadOnlyList<string> Layers(
+        LaunchOptions directives,
+        PromptMode mode,
+        bool printOverlay
+    )
+    {
+        ArgumentNullException.ThrowIfNull(directives);
+        if (directives.SystemPrompt is not null)
+        {
+            return [];
+        }
+
+        return mode == PromptMode.Print && printOverlay
+            ? [BaseLayerName, PrintOverlay.Name]
+            : [BaseLayerName];
+    }
+
+    /// <summary>
+    /// Records the layers a build composed on the session as one <c>layers</c> prompt-section
+    /// entry: names in composition order, one per line (ADR-0048 decision 5). It rides the existing
+    /// prompt-section entry, so no session-format change is needed. The record says what composed,
+    /// not what to compose — a resume recomposes from the current binary — and, like the skills
+    /// index, it appends only when the selection changed, so a resumed run gains no duplicate.
+    /// </summary>
+    internal static void RecordLayers(
+        Session session,
+        LaunchOptions directives,
+        PromptMode mode,
+        bool printOverlay
+    )
+    {
+        ArgumentNullException.ThrowIfNull(session);
+        IReadOnlyList<string> layers = Layers(directives, mode, printOverlay);
+        if (layers.Count == 0)
+        {
+            return;
+        }
+
+        string text = string.Join("\n", layers);
+        SessionPromptSectionEntry? last = session
+            .Entries.OfType<SessionPromptSectionEntry>()
+            .LastOrDefault(entry =>
+                string.Equals(entry.Section, LayersSection, StringComparison.Ordinal)
+            );
+        if (last is null || !string.Equals(last.Text, text, StringComparison.Ordinal))
+        {
+            session.AppendPromptSection(LayersSection, text);
+        }
+    }
+
     /// <summary>
     /// The effective directives for a run: an explicit CLI directive wins over the latest recorded
     /// section, which wins over the composed prompt (design D5).
