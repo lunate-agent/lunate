@@ -43,6 +43,7 @@ from swebench_run_support import (  # noqa: E402
     trajectory_totals,
 )
 import swebench_baseline  # noqa: E402
+import swebench_budget  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
 from swebench_pricing import (  # noqa: E402
     declared_role_prices,
@@ -3284,11 +3285,15 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
     def allowance(self, url: str) -> dict:
         return {"opencode-go": {"url": f"{url}/usage", "kind": "quota"}}
 
-    def frontier_config(self, root: Path, url: str) -> Path:
-        """The committed frontier definition with its allowance field pointed at a local stub."""
+    def frontier_config(self, root: Path, url: str | None = None) -> Path:
+        """The committed frontier definition, with its allowance field pointed at a local stub or
+        removed while its opencode-go arms stay, so a test can read the checked and unchecked paths."""
         definition = load_definition(EVAL / "frontier.json")
         definition.pop("_config_dir", None)
-        definition["providerBalance"] = self.allowance(url)
+        if url is None:
+            definition.pop("providerBalance", None)
+        else:
+            definition["providerBalance"] = self.allowance(url)
         # The copy lives in the temporary root, so the definition's own relative paths are pinned
         # to the files they name in the repository.
         definition["instancesFile"] = str((EVAL / definition["instancesFile"]).resolve())
@@ -3638,6 +3643,91 @@ output = Path(value("--output-dir")) / value("--run-id")
         self.assertIn("against the $7.50 cap", errors)
         self.assertIn("5% of the rolling quota remaining", markdown)
         self.assertIn("resets at 2026-12-10T09:00:00Z", markdown)
+
+    def test_the_committed_frontier_definition_records_the_quota_it_reads(self) -> None:
+        # The next frontier run passes the committed definition as it stands, so this reads the
+        # endpoint the file names - not one a test wrote - and asserts what the pre-flight records.
+        calls: list[str] = []
+        requested: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        def fetch(url: str, headers: dict, timeout: float) -> object:
+            requested.append(url)
+            return self.QUOTA
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with mock.patch.object(swebench_budget, "fetch_json", side_effect=fetch):
+                code, errors = self.run_with(
+                    root,
+                    EVAL / "frontier.json",
+                    runner,
+                    arm="all",
+                    credential_variable="OPENCODE_GO_API_KEY",
+                )
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+            preflight = json.loads(
+                (
+                    root / "work" / "run-1" / "preflight" / "balance" / "balance.json"
+                ).read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(0, code, errors)
+        # The request went to the endpoint the committed definition names, once, before any arm.
+        self.assertEqual(["https://opencode.ai/inference/go/v1/usage"], requested)
+        self.assertEqual(27, len(set(calls)))
+        for record in (preflight[0], summary["balance"][0]):
+            self.assertTrue(record["checked"])
+            self.assertEqual("opencode-go", record["provider"])
+            self.assertEqual("quota", record["kind"])
+            self.assertEqual("rolling", record["window"])
+            self.assertAlmostEqual(5.0, record["remainingPercent"])
+            self.assertEqual("2026-12-10T09:00:00Z", record["resetsAt"])
+        self.assertIn("provider balance for 'opencode-go'", errors)
+        self.assertIn("5% of the rolling quota remaining", errors)
+        self.assertIn("resets at 2026-12-10T09:00:00Z", errors)
+        self.assertIn("against the $7.50 cap", errors)
+        self.assertIn("5% of the rolling quota remaining", markdown)
+        self.assertIn("resets at 2026-12-10T09:00:00Z", markdown)
+
+    def test_the_frontier_definition_without_its_endpoint_is_recorded_unchecked(self) -> None:
+        # The frontier definition keeps its opencode-go arms and loses only its allowance field:
+        # the pre-flight then records the provider unchecked with its reason instead of spending.
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.frontier_config(root)
+            definition = load_definition(config)
+            code, errors = self.run_with(
+                root, config, runner, arm="all", credential_variable="OPENCODE_GO_API_KEY"
+            )
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertEqual(0, code, errors)
+        # Only the endpoint is gone: both arms still name opencode-go, and both run the sample.
+        self.assertNotIn("providerBalance", definition)
+        self.assertEqual(
+            {"opencode-go"},
+            {provider_preset(arm_chat_model(arm)) for arm in definition["models"]},
+        )
+        self.assertEqual(27, len(set(calls)))
+        record = summary["balance"][0]
+        self.assertEqual("opencode-go", record["provider"])
+        self.assertFalse(record["checked"])
+        self.assertIn("no providerBalance endpoint for 'opencode-go'", record["reason"])
+        self.assertIn("provider balance not checked for 'opencode-go'", errors)
+        self.assertIn("no providerBalance endpoint for 'opencode-go'", errors)
+        self.assertIn("was not checked", markdown)
 
     def test_a_provider_without_an_endpoint_is_recorded_unchecked(self) -> None:
         calls: list[str] = []
