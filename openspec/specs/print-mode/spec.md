@@ -185,34 +185,6 @@ With `--json`, a `usage_updated` object SHALL carry a numeric `costUsd` when the
 - **WHEN** `--json` serializes the record
 - **THEN** the line has no `costUsd` field
 
-### Requirement: Questions do not block without a user
-
-Print mode and unattended runs SHALL return `unanswered: no user present` from `ask_user` immediately when no user-interaction mechanism is available. MCP form elicitation in those runs SHALL be cancelled immediately and its enclosing tool result SHALL carry the same unanswered outcome. The result SHALL direct the model to continue on an explicitly stated assumption and SHALL NOT wait for input. Print mode's normal stdout contract SHALL remain unchanged; ACP SHALL use its own advertised non-approval input mechanism when available and otherwise use the same immediate unanswered result.
-
-#### Scenario: Print mode continues immediately on an assumption
-
-- **GIVEN** a print-mode run whose model calls `ask_user`
-- **WHEN** no user is present
-- **THEN** the tool immediately returns `unanswered: no user present`, tells the model to state its assumption and continue, and the run does not block
-
-#### Scenario: Unattended execution never waits for a response
-
-- **GIVEN** an unattended run with an `ask_user` call
-- **WHEN** there is no configured user-input mechanism
-- **THEN** the tool immediately returns `unanswered: no user present` and continues without reading stdin
-
-#### Scenario: MCP elicitation is cancelled when unattended
-
-- **GIVEN** a print-mode MCP tool call whose server requests form elicitation
-- **WHEN** no user-input mechanism is available
-- **THEN** the MCP request is cancelled immediately, its tool result records `unanswered: no user present`, and the model can state an assumption and continue without reading stdin
-
-#### Scenario: Print output remains clean
-
-- **GIVEN** a print-mode run that calls `ask_user`
-- **WHEN** it completes without JSON event output
-- **THEN** stdout contains only the final assistant answer and the unanswered result is not printed as a diagnostic
-
 ### Requirement: End-of-options marker
 
 The launch arguments SHALL accept `--` as the end-of-options marker, in print mode and with
@@ -290,28 +262,6 @@ other print-mode selection failures.
 - **WHEN** the invocation is parsed
 - **THEN** it exits 2 naming both flags, starts no session, and writes nothing to stdout
 
-### Requirement: Todo updates in the JSON stream
-
-With `--json`, each successful `todo` call SHALL add one `todo_updated` line to the stream, carrying the complete list as an `items` array whose entries have `text` and a `status` of `pending`, `in_progress` or `done`. The line SHALL follow the existing stamped envelope (`type`, `runId`, and `sessionId` when the run has a session). A call refused by the tool SHALL emit no `todo_updated` line, and the default non-JSON print output SHALL remain exactly the final assistant answer.
-
-#### Scenario: One line per update carries the full list
-
-- **GIVEN** a print run whose model calls `todo` twice
-- **WHEN** it runs with `--json`
-- **THEN** the stream carries two `todo_updated` lines in call order, each with the complete list that call sent
-
-#### Scenario: A refused update is not in the stream
-
-- **GIVEN** a print run whose model sends two `in_progress` items
-- **WHEN** it runs with `--json`
-- **THEN** no `todo_updated` line appears for that call and the tool result is an error
-
-#### Scenario: Default output stays the answer
-
-- **GIVEN** a print run whose model calls `todo` and then answers
-- **WHEN** it runs without `--json`
-- **THEN** stdout carries only the final assistant answer
-
 ### Requirement: Startup warnings reach the stream and stderr
 
 With `--json`, every warning print mode emits before the run starts SHALL be written twice: once to
@@ -342,3 +292,75 @@ startup warning SHALL gain no `warning` line.
 - **GIVEN** a JSON print run that retries a provider request
 - **WHEN** the retry notice is emitted
 - **THEN** stderr carries the retry line and the stream carries the `retrying` event, with no `warning` line for it
+
+### Requirement: Print mode offers no tool that needs a person
+
+A `-p` run SHALL NOT offer a tool that only a person can answer, watch or grant: `ask_user`, `todo`,
+`web_search` and `web_fetch` SHALL NOT be registered in the run's tool registry, so none of them is
+declared to the model and none is callable from the run. A tool whose model-facing name begins with
+`web_` from any source SHALL be withheld the same way. A provider-native web search SHALL NOT be
+declared either, because the local `web_search` it replaces is absent.
+
+The composed prompt SHALL carry the `print` mode overlay section (the composition itself is
+`agent-loop`'s): it SHALL tell the model that the run is unattended — no person can answer a
+question, no one sees a todo list, and there is no web access — that it decides on its own and
+states any assumption it makes in one line, and where it stops: a fix is verified when the targeted
+test that reproduces the issue passes first and the tests covering the files the model changed pass
+after it, and where the repository's full suite cannot run the targeted test is the verification; it
+then answers briefly and stops, and does not keep reading, re-running tests or polishing after that.
+
+The tool selection SHALL still narrow the set — `--tools` names a subset of what the mode offers —
+and SHALL NOT widen it: a `--tools` entry naming a withheld tool SHALL be the usual usage error
+naming the unknown name and the available ones. A call the model invents for a withheld name SHALL
+be the loop's teaching unknown-tool result, and the run SHALL continue and finish normally.
+
+#### Scenario: The unattended tools are not offered
+
+- **GIVEN** a print run
+- **WHEN** the first model request is composed
+- **THEN** the declared tools contain none of `ask_user`, `todo`, `web_search` and `web_fetch`, and
+  the prompt carries the `print` overlay section saying the run is unattended and where to stop
+
+#### Scenario: An invented call is refused and the run continues
+
+- **GIVEN** a print run whose scripted model calls `ask_user`, then answers
+- **WHEN** the run finishes
+- **THEN** the call's result is the unknown-tool error naming the available tools, the run exits 0,
+  and stdout carries only the final assistant answer
+
+#### Scenario: The tool selection cannot add a withheld tool back
+
+- **GIVEN** `-p --tools read,web_search`
+- **WHEN** the invocation is composed
+- **THEN** it is a usage error naming `web_search` and the tools the mode offers, before any model
+  request
+
+#### Scenario: A withheld web tool is never declared natively
+
+- **GIVEN** `tools.nativeSearch` on and a chat model whose capabilities declare the `web_search`
+  feature
+- **WHEN** a print run composes its first request
+- **THEN** the request carries neither the provider's built-in search nor a local `web_search`
+  function
+
+### Requirement: Unattended runs never block on a question
+
+An unattended run that offers `ask_user` SHALL return `unanswered: no user present` immediately when no user-interaction mechanism is available, and the result SHALL direct the model to state an assumption and continue. MCP form elicitation in a print run SHALL be cancelled immediately and its enclosing tool result SHALL carry the same unanswered outcome. Nothing SHALL read stdin in either case, and ACP SHALL use its own advertised non-approval input mechanism when it has one.
+
+#### Scenario: An unattended run continues immediately on an assumption
+
+- **GIVEN** an unattended run whose tool set offers `ask_user` and which has no user-interaction mechanism
+- **WHEN** the model calls `ask_user`
+- **THEN** the tool immediately returns `unanswered: no user present`, tells the model to state its assumption and continue, and the run does not block
+
+#### Scenario: Unattended execution never waits for a response
+
+- **GIVEN** an unattended run with an `ask_user` call
+- **WHEN** there is no configured user-input mechanism
+- **THEN** the tool immediately returns `unanswered: no user present` and continues without reading stdin
+
+#### Scenario: MCP elicitation is cancelled when unattended
+
+- **GIVEN** a print-mode MCP tool call whose server requests form elicitation
+- **WHEN** no user-input mechanism is available
+- **THEN** the MCP request is cancelled immediately, its tool result records `unanswered: no user present`, and the model can state an assumption and continue without reading stdin
