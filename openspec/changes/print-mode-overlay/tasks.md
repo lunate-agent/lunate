@@ -74,3 +74,10 @@
       session records the layers it ran with.
 - [x] 6.4 The `agent-sessions` delta for the record, `openspec validate --all --strict`, the
       changelog line, and the re-archive as the last commit.
+
+## 7. The rework's #1137 coordination (review on #1136)
+
+- [x] 7.1 Move the mode-overlay contract and its scenarios into their own `agent-loop` requirement,
+      `Mode overlays`, so #1137's replacement of `System prompt and project instructions` cannot
+      drop it, and record the cross-PR coordination in `design.md`.
+- [x] 7.2 `openspec validate --all --strict`, then re-archive as the last commit.

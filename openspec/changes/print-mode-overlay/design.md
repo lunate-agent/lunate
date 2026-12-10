@@ -128,6 +128,16 @@ call is the ADR's remaining `agent-sessions` work, outside this card's acceptanc
   extensions/MCP ───────────────────────────────────────┴──► registry ──► declarations ──► prompt tool names
 ```
 
+## Coexistence with the class overlay (#1111 / PR #1137)
+
+The mode layer is specified as its own `agent-loop` requirement, `Mode overlays`, rather than as new
+text in `System prompt and project instructions`. The class-overlay change (#1111, PR #1137)
+modifies that requirement wholesale and its delta is based on the text before this change; a mode
+contract living there would be dropped when #1137 syncs. As a separate requirement it survives any
+later replacement of the base requirement, and #1137's delta applies without re-reading this one.
+The two contracts are independent: one selects a section by launch mode and setting, the other by
+profile class, and both append after the base prompt.
+
 ## Risks / Trade-offs
 
 - **A print run loses web access entirely**, including `--yolo`'s web allowance. That is the card's
