@@ -22,6 +22,9 @@ harness or the account, not a run of the instance. Here that is **n = 25**.
 - Flips go both ways, two each: Lunate resolves `astropy__astropy-12907` and `django__django-11790`, the
   baseline resolves `django__django-15128` and `django__django-15380`.
 
+At n = 25 one instance is four percentage points, so parity here is parity on a small sample: it does not
+settle which arm is better on the instances the two arms disagree about.
+
 | instance | lunate | baseline |
 | --- | --- | --- |
 | `astropy__astropy-12907` | R 20 steps | . 19 steps |
