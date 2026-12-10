@@ -201,6 +201,28 @@ public sealed class TurnMeterTests
     }
 
     [Fact]
+    public async Task The_meter_message_is_marked_as_transient_context()
+    {
+        var client = new ScriptedChatClient().Enqueue(LoopScripts.Text("Done"), LoopScripts.Stop());
+        var harness = new AgentHarness(
+            client,
+            Registry(),
+            new AgentHarnessOptions { Meter = new TurnMeterOptions() }
+        );
+
+        await Run(harness);
+
+        // The recording digest leaves a marked message out, so the meter's text and on/off never
+        // invalidate a committed replay fixture.
+        Assert.True(
+            client
+                .Requests[0]
+                .Messages[^1]
+                .AdditionalProperties?.ContainsKey(FixtureFormat.TransientContextMarker) == true
+        );
+    }
+
+    [Fact]
     public async Task Priced_usage_reaches_the_next_meter()
     {
         // $1 per million input tokens: 1000 tokens cost $0.001.

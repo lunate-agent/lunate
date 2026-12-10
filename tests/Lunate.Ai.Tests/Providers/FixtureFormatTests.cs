@@ -265,6 +265,28 @@ public sealed class FixtureFormatTests
     }
 
     [Fact]
+    public void A_transient_context_message_leaves_the_request_digest_unchanged()
+    {
+        ChatMessage[] conversation = [new ChatMessage(ChatRole.User, "hello")];
+        ChatMessage[] withMeter =
+        [
+            .. conversation,
+            new ChatMessage(ChatRole.User, "[meter] steps 0/50 · 50 left · $0.00 · 0s")
+            {
+                AdditionalProperties = new AdditionalPropertiesDictionary
+                {
+                    [FixtureFormat.TransientContextMarker] = true,
+                },
+            },
+        ];
+
+        Assert.Equal(
+            FixtureFormat.ComputeRequestDigest(conversation, Options()),
+            FixtureFormat.ComputeRequestDigest(withMeter, Options())
+        );
+    }
+
+    [Fact]
     public void Request_digest_changes_when_tool_names_or_their_order_change()
     {
         string baseline = FixtureFormat.ComputeRequestDigest(

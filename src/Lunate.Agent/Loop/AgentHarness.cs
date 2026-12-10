@@ -1549,7 +1549,9 @@ public sealed partial class AgentHarness
     /// Appends the turn meter to the request as one transient user-role context message. It is
     /// deliberately not appended to the history or the session and never rewrites the system
     /// message, so consecutive requests of a run keep a byte-identical prefix and the session
-    /// format does not change. The host's observer receives the exact text the model got.
+    /// format does not change. The message is marked as transient context, so the recording digest
+    /// stays over the conversation and the meter's text or on/off never invalidates a fixture. The
+    /// host's observer receives the exact text the model got.
     /// </summary>
     private void AppendMeter(List<ChatMessage> request, TurnMeter? meter)
     {
@@ -1559,7 +1561,15 @@ public sealed partial class AgentHarness
         }
 
         string text = state.Format(options.Text);
-        request.Add(new ChatMessage(ChatRole.User, text));
+        request.Add(
+            new ChatMessage(ChatRole.User, text)
+            {
+                AdditionalProperties = new AdditionalPropertiesDictionary
+                {
+                    [FixtureFormat.TransientContextMarker] = true,
+                },
+            }
+        );
         options.Observe?.Invoke(text);
     }
 
