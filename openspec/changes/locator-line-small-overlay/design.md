@@ -69,12 +69,14 @@ budget covers Lunate's text only is already what the test measures.
 
 `tool-off-small-class` needs a prepared home that only sets a profile's class, which the current arm
 table does not describe; a `promptClass` field on `tool-off-grep-hint` would confound the two
-measurements. The arm's home is `settings.json` with one profile named for the chat model
-(`profiles.<model>/<id>`), its provider entry from the repository preset with the arm's credential as
-an `env:` reference, and `usages.chat` pointing at that profile; no `tools.extra`, no
-`usages.embeddings`, no preflight. `--model` still names the same model id, which resolves to that
-profile by name (`ModelSelectionResolver.ResolveChatModel`), so the arm differs from `tool-off` in
-the class alone.
+measurements. The arm's home is `settings.json` with one chat profile (`bench-chat`) carrying the
+definition's chat model and `promptClass: small`, its provider entry from the repository preset with
+the arm's credential as an `env:` reference, and `usages.chat` pointing at that profile; no
+`tools.extra`, no `usages.embeddings`, no preflight. The arm is launched **without** `--model`,
+because the product's parser refuses a profile name containing `/`, so a profile cannot be named the
+model id and selected by the flag; the configured chat usage is what selects the profile, and it is
+the only way a class reaches the composed prompt. The arm therefore differs from `tool-off` in the
+class alone, and still runs the definition's own chat model.
 
 ```mermaid
 flowchart LR
