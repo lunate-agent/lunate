@@ -42,6 +42,10 @@
   },
   "instanceTimeoutSeconds": 1800,
   "evaluationWorkers": 2,
+  "providerBalance": {
+    "openrouter": {"url": "https://openrouter.ai/api/v1/credits", "kind": "credits"},
+    "opencode-go": {"url": "https://opencode.ai/inference/go/v1/usage", "kind": "quota"}
+  },
   "baseline": {
     "tool": "mini-swe-agent",
     "version": "2.4.6",

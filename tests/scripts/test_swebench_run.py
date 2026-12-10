@@ -1,7 +1,12 @@
+import contextlib
+import http.server
+import io
 import json
 import os
+import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -74,6 +79,41 @@ def table_rows(markdown: str) -> tuple[list[str], list[dict[str, str]]]:
         if line.startswith("| ") and "---" not in line and not line.startswith("| Arm |")
     ]
     return columns, rows
+
+
+class StubProvider:
+    """A local HTTP endpoint that answers one canned body, so no test reaches a provider."""
+
+    def __init__(self, status: int, body: object):
+        self.status = status
+        self.body = body
+        self.requests: list[str] = []
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                stub.requests.append(self.path)
+                payload = json.dumps(stub.body).encode("utf-8")
+                self.send_response(stub.status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *arguments: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self) -> str:
+        self.thread.start()
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __exit__(self, *exception: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(5)
 
 
 class SwebenchRunDefinitionTests(unittest.TestCase):
@@ -2589,6 +2629,377 @@ class SwebenchRunEvidenceTests(unittest.TestCase):
                     report["patch_exists"],
                     f"{row['instanceId']}: the committed submission record disagrees with the row",
                 )
+
+
+class SwebenchRunProviderFailureTests(unittest.TestCase):
+    """A provider's balance and its billing/auth wall decide whether the run spends."""
+
+    MODEL = "openrouter/deepseek/deepseek-v4.1-flash"
+    CREDITS = {
+        "data": {"total_credits": 60.0, "total_usage": 57.54},
+    }
+    RUN_ERROR_402 = (
+        "Run failed: HTTP 402 Payment Required: This request would exceed your available "
+        "credits given your current in-flight requests."
+    )
+
+    def write_run(self, root: Path, instances: list[str], **options: object) -> Path:
+        (root / "instances.txt").write_text(
+            "".join(f"{instance}\n" for instance in instances), encoding="utf-8"
+        )
+        definition = {
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "instancesFile": "instances.txt",
+            "limits": {
+                "maxCostUsd": options.get("cap", 3.0),
+                "maxTimeSeconds": 60,
+            },
+            "instanceTimeoutSeconds": 60,
+            "models": [
+                {
+                    "tier": "budget",
+                    "id": options.get("model", self.MODEL),
+                    "credential": "OPENROUTER_API_KEY",
+                }
+            ],
+        }
+        if "balance" in options:
+            definition["providerBalance"] = options["balance"]
+        config = root / "run.json"
+        config.write_text(json.dumps(definition), encoding="utf-8")
+        return config
+
+    def balance(self, url: str) -> dict:
+        return {"openrouter": {"url": f"{url}/credits", "kind": "credits"}}
+
+    def row(self, instance_id: str) -> dict:
+        return {"instanceId": instance_id, "resolved": False, "spendUsd": 0.1, "failure": None}
+
+    def run_with(self, root: Path, config: Path, runner=None, **options: object):
+        arguments = [
+            "--config",
+            str(config),
+            "--work-dir",
+            str(root / "work"),
+            "--summary-dir",
+            str(root),
+            "--run-id",
+            "run-1",
+            "--arm",
+            str(options.get("arm", "lunate")),
+            "--lunate-bin",
+            str(options.get("lunate_bin", root / "lunate")),
+            "--keep-images",
+        ]
+        if "adapter" in options:
+            arguments += ["--adapter", str(options["adapter"])]
+        output = io.StringIO()
+        with contextlib.ExitStack() as stack:
+            if runner is not None:
+                stack.enter_context(
+                    mock.patch.object(swebench_run, "run_lunate_instance", side_effect=runner)
+                )
+                stack.enter_context(
+                    mock.patch.object(swebench_run, "run_baseline_instance", side_effect=runner)
+                )
+            stack.enter_context(mock.patch.object(swebench_run, "preflight_collector"))
+            stack.enter_context(mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}))
+            stack.enter_context(contextlib.redirect_stderr(output))
+            code = swebench_run.main(arguments)
+        return code, output.getvalue()
+
+    def test_a_balance_below_the_cap_refuses_before_any_instance(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with StubProvider(200, self.CREDITS) as url:
+                config = self.write_run(
+                    root, ["alpha__one-1", "beta__two-2"], balance=self.balance(url)
+                )
+                code, errors = self.run_with(root, config, runner)
+
+            files = [path.name for path in root.iterdir() if path.is_file()]
+
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        self.assertIn("openrouter", errors)
+        self.assertIn("$2.46", errors)
+        self.assertIn("$3.00", errors)
+        self.assertNotIn("run-1.lunate.json", files)
+        self.assertNotIn("summary.json", files)
+
+    def test_a_balance_at_the_cap_starts_the_sample(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with StubProvider(200, {"data": {"remaining": 3.0}}) as url:
+                config = self.write_run(root, ["alpha__one-1"], balance=self.balance(url))
+                code, errors = self.run_with(root, config, runner)
+
+            arm = json.loads((root / "run-1.lunate.json").read_text(encoding="utf-8"))
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual(["alpha__one-1"], calls)
+        self.assertEqual("credits", arm["balance"][0]["kind"])
+        self.assertTrue(arm["balance"][0]["checked"])
+        self.assertAlmostEqual(3.0, arm["balance"][0]["remainingUsd"])
+
+    def test_a_402_on_the_first_instance_stops_the_run(self) -> None:
+        fake_adapter = """\
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+def value(flag):
+    return args[args.index(flag) + 1]
+
+instance = value("--instance")
+output = Path(value("--output-dir")) / value("--run-id")
+(output / instance).mkdir(parents=True, exist_ok=True)
+(output / instance / "trajectory.jsonl").write_text(
+    json.dumps({
+        "type": "run_error",
+        "runId": "run_1",
+        "message": "Run failed: HTTP 402 Payment Required: This request would exceed your "
+        "available credits given your current in-flight requests.",
+    }) + "\\n",
+    encoding="utf-8",
+)
+(output / "run.json").write_text(
+    json.dumps({"instances": [{"instanceId": instance, "exitCode": 1, "hasPatch": False}]}),
+    encoding="utf-8",
+)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            adapter = root / "fake_adapter.py"
+            adapter.write_text(fake_adapter, encoding="utf-8")
+            binary = root / "lunate"
+            binary.write_bytes(b"\x7fELF" + b"\x00" * 64)
+            binary.chmod(0o755)
+            with StubProvider(200, self.CREDITS) as url:
+                config = self.write_run(
+                    root,
+                    ["alpha__one-1", "beta__two-2", "gamma__three-3"],
+                    cap=1.0,
+                    balance=self.balance(url),
+                )
+                code, errors = self.run_with(
+                    root,
+                    config,
+                    arm="all",
+                    adapter=adapter,
+                    lunate_bin=binary,
+                )
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+            work = root / "work" / "run-1" / "lunate"
+            started = sorted(path.name for path in work.iterdir() if path.is_dir())
+
+        self.assertEqual(1, code, errors)
+        self.assertEqual("billing", summary["infraFailure"]["kind"])
+        self.assertEqual(402, summary["infraFailure"]["status"])
+        self.assertAlmostEqual(2.46, summary["infraFailure"]["remaining"])
+        self.assertEqual("alpha__one-1", summary["infraFailure"]["instanceId"])
+        arm = summary["arms"][0]
+        self.assertEqual(1, arm["attempted"])
+        self.assertEqual(3, arm["sampleSize"])
+        self.assertTrue(arm["failed"])
+        self.assertEqual("billing", arm["infraFailure"]["kind"])
+        self.assertEqual(["budget-alpha__one-1"], started)
+        self.assertIn("infrastructure failure", markdown)
+        self.assertIn("HTTP 402", markdown)
+        self.assertIn("$2.46", markdown)
+
+    def test_a_401_is_recorded_as_authentication(self) -> None:
+        run_dir = self.write_instance(
+            "gamma__three-3",
+            json.dumps(
+                {
+                    "type": "run_error",
+                    "runId": "run_1",
+                    "message": "Run failed: HTTP 401 Unauthorized: invalid api key provided",
+                }
+            ),
+        )
+
+        row = swebench_run.read_lunate_row(
+            {}, "gamma__three-3", self.model(), run_dir.parents[1], run_dir, 1
+        )
+
+        self.assertEqual("auth", row["infraFailure"]["kind"])
+        self.assertEqual(401, row["infraFailure"]["status"])
+        self.assertIn("provider auth error", row["failure"])
+
+    def test_a_rate_limit_keeps_its_exit_classification(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1",
+            (REPOSITORY / "tests" / "fixtures" / "swebench" / "infra" / "rate-limit-429.jsonl")
+            .read_text(encoding="utf-8"),
+        )
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 1
+        )
+
+        self.assertIsNone(row["infraFailure"])
+        self.assertEqual("exit 1", row["failure"])
+
+    def test_an_infrastructure_row_stops_the_arm_after_the_instance_in_flight(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return {
+                "instanceId": instance_id,
+                "resolved": False,
+                "spendUsd": 0.0,
+                "failure": "provider billing error: HTTP 402 Payment Required",
+                "infraFailure": {
+                    "kind": "billing",
+                    "status": 402,
+                    "message": "HTTP 402 Payment Required",
+                    "source": "trajectory",
+                },
+            }
+
+        definition = {
+            "_run_id": "run-1",
+            "_started_at": "2026-12-10T00:00:00Z",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
+            "models": [{"tier": "budget", "id": self.MODEL, "credential": "KEY"}],
+            "_keep_images": True,
+            "_resume": False,
+            "_balance": [
+                {
+                    "provider": "openrouter",
+                    "checked": True,
+                    "remainingUsd": 0.4,
+                    "remainingPercent": None,
+                    "resetsAt": None,
+                }
+            ],
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(swebench_run, "run_lunate_instance", side_effect=runner):
+                arm = swebench_run.run_arm(
+                    definition,
+                    ["alpha__one-1", "beta__two-2", "gamma__three-3"],
+                    "lunate",
+                    Path(directory),
+                )
+
+        self.assertEqual(["alpha__one-1"], calls)
+        self.assertEqual(1, arm["arms"][0]["attempted"])
+        self.assertEqual(3, arm["arms"][0]["sampleSize"])
+        self.assertTrue(arm["failed"])
+        self.assertEqual("billing", arm["infraFailure"]["kind"])
+        self.assertEqual("alpha__one-1", arm["infraFailure"]["instanceId"])
+        self.assertAlmostEqual(0.4, arm["infraFailure"]["remaining"])
+
+    def test_the_report_prints_the_infrastructure_failure(self) -> None:
+        summary = {
+            "runId": "run-1",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "total": 3,
+            "maxCostUsd": 3.0,
+            "totalSpendUsd": 0.1,
+            "capReached": False,
+            "failed": True,
+            "shortArms": ["framed"],
+            "infraFailure": {
+                "kind": "billing",
+                "status": 402,
+                "message": "HTTP 402 Payment Required: credits exhausted",
+                "remaining": 2.46,
+                "provider": "openrouter",
+                "arm": "framed",
+                "instanceId": "alpha__one-1",
+            },
+            "arms": [
+                {
+                    "arm": "lunate",
+                    "armId": "framed",
+                    "tier": "budget",
+                    "model": self.MODEL,
+                    "resolved": 0,
+                    "total": 1,
+                    "spendUsd": 0.1,
+                    "failures": [],
+                    "failed": True,
+                    "shortfall": "1 of 3 instances",
+                }
+            ],
+        }
+
+        markdown = render_markdown(summary)
+
+        self.assertIn("infrastructure failure", markdown)
+        self.assertIn("billing", markdown)
+        self.assertIn("HTTP 402", markdown)
+        self.assertIn("$2.46", markdown)
+        self.assertIn("framed", markdown)
+
+    def test_the_pinned_definition_names_the_card_endpoints(self) -> None:
+        definition = load_definition(EVAL / "run.json")
+        balance = definition["providerBalance"]
+
+        self.assertEqual("https://openrouter.ai/api/v1/credits", balance["openrouter"]["url"])
+        self.assertEqual("credits", balance["openrouter"]["kind"])
+        self.assertEqual(
+            "https://opencode.ai/inference/go/v1/usage", balance["opencode-go"]["url"]
+        )
+        self.assertEqual("quota", balance["opencode-go"]["kind"])
+
+    def test_a_balance_entry_without_a_kind_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                ["alpha__one-1"],
+                balance={"openrouter": {"url": "https://example.invalid/credits"}},
+            )
+
+            with self.assertRaises(ValueError):
+                load_definition(config)
+
+    def model(self) -> dict:
+        return {"tier": "budget", "id": self.MODEL, "credential": "OPENROUTER_API_KEY"}
+
+    def write_instance(self, instance_id: str, trajectory: str) -> Path:
+        """A run directory the adapter would have left, under a temporary run tree."""
+        root = Path(tempfile.mkdtemp(prefix="lunate-swebench-row-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        run_dir = root / "lunate" / f"budget-{instance_id}"
+        (run_dir / instance_id).mkdir(parents=True, exist_ok=True)
+        (run_dir / instance_id / "trajectory.jsonl").write_text(trajectory, encoding="utf-8")
+        (run_dir / "run.json").write_text(
+            json.dumps(
+                {
+                    "instances": [
+                        {"instanceId": instance_id, "exitCode": 1, "hasPatch": False}
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        return run_dir
 
 
 if __name__ == "__main__":

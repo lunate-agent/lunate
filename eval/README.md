@@ -107,7 +107,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code and relative artifact paths, a collector failure and its traceback when the patch collector failed, official evaluation command and exit code, redaction count. |
+| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code, relative artifact paths, a collector failure and its traceback when the patch collector failed, a provider `infraFailure` when the instance hit a billing/auth wall, official evaluation command and exit code, redaction count, and the selection's own `infraFailure`. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -122,6 +122,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `lunate-home/` | `settings.json` and `providers.json`, plus an optional `models.json`, copied from `--lunate-home` when that flag is passed. |
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
+| `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -373,6 +374,43 @@ the one pinned sample under the definition's one cap; reaching it stops the run 
 reports the spend and the limit stop. For the pinned definition the same run is `--arm lunate`
 followed by `--arm merge`:
 
+### The provider's balance and a billing wall
+
+The run's cap bounds what the harness spends; it says nothing about whether the provider can serve
+that spend. Run `1044-frontier-baseline` started with `$2.46` left of a `$60` balance, spent its cap
+on `HTTP 402` refusals and wrote a completed summary: 14 instances with 0 steps and `exit 1`, all of
+them the same wall. Two checks close that gap, and neither is a product change.
+
+**Before the first instance**, `swebench_run.py` asks each provider the run's arms spend with for its
+remaining balance or quota, with the arm's own credential by name. The endpoint is data in
+`run.json` (`providerBalance`): OpenRouter's `GET https://openrouter.ai/api/v1/credits`, a dollar
+balance (`total_credits - total_usage`), and opencode-go's
+`GET https://opencode.ai/inference/go/v1/usage`, a percentage per rolling/weekly/monthly window with
+`resetsAt`. When the remaining balance is below the run's cap the run exits 1 before any image is
+pulled or instance started, naming the provider, the remaining amount and the cap (and the reset
+time when the provider states one). A percentage quota cannot be compared with a dollar cap, so an
+exhausted window refuses and its record says the comparison was not possible; a window that states
+money is compared like a balance. A provider the definition names no endpoint for, or whose
+credential variable is unset, is recorded as `checked: false` with the reason — never claimed as
+verified. A configured endpoint that cannot answer stops the run with the endpoint and the request's
+own error: a run that cannot certify its balance is the run this check exists to stop. The record is
+`preflight/balance/balance.json`; the summary carries the same records and prints them.
+
+**During the run**, each instance's own evidence decides whether a failure is the agent's or the
+provider's: a `run_error` in `trajectory.jsonl` or the `lunate: Run failed:` line in `lunate.log`
+that names `HTTP 401` (kind `auth`), `HTTP 402` (kind `billing`) or a provider quota/billing message
+(kind `billing`) is an infrastructure failure, not an instance that produced no patch. Tool output
+and the rest of the log are not evidence: a test suite that prints a 402 cannot stop a run. The
+instance's row carries the provider's message instead of `exit 1` or `empty patch`, the arm stops
+after the instance in flight — no further instance starts, so the rest of the sample leaves no
+0-step rows — and the run exits 1. `summary.json` carries the failure at the top level as
+`infraFailure: {kind, status, message, remaining, provider, arm, instanceId}`, where `remaining` is
+the balance the pre-flight read before spending, and `summary.md` prints it beside the short-arm
+line. The arm is still short of the sample, so the attempted/sample counts stay as they were. The
+adapter records the same classification on its instance record, prints it and stops its own
+`--instance` selection after one. Rate limits and model errors keep their current classification;
+a 429 stays the product's transient retry.
+
 ## Published SWE-bench run
 
 The current run definition is pinned in `eval/swebench/`:
@@ -380,7 +418,7 @@ The current run definition is pinned in `eval/swebench/`:
 | File | Contents |
 | --- | --- |
 | `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
-| `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, and the committed baseline's version, alias and price registry. |
+| `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, the providers' balance endpoints (`providerBalance`), and the committed baseline's version, alias and price registry. |
 | `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 

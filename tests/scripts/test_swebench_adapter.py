@@ -614,6 +614,77 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertEqual("swebench/sweb.eval.x86_64.alpha_1776_one-1", written[0]["image"])
 
 
+    def test_a_402_marks_the_instance_as_infrastructure(self) -> None:
+        trajectory = json.dumps(
+            {
+                "type": "run_error",
+                "runId": "run_1",
+                "message": "Run failed: HTTP 402 Payment Required: credits exhausted",
+            }
+        ) + "\n"
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-402",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(FAKE_EXIT="1", FAKE_TRAJECTORY=trajectory),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("provider billing error", result.stderr)
+        run = json.loads((self.run_root("run-402") / "run.json").read_text())
+        self.assertEqual("billing", run["instances"][0]["infraFailure"]["kind"])
+        self.assertEqual(402, run["instances"][0]["infraFailure"]["status"])
+        self.assertEqual("billing", run["infraFailure"]["kind"])
+        self.assertEqual("alpha__one-1", run["infraFailure"]["instanceId"])
+
+    def test_a_402_starts_no_further_instance(self) -> None:
+        trajectory = json.dumps(
+            {
+                "type": "run_error",
+                "runId": "run_1",
+                "message": "Run failed: HTTP 402 Payment Required: credits exhausted",
+            }
+        ) + "\n"
+        calls = self.tmp / "docker-calls.jsonl"
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--instance",
+                "alpha__one-1",
+                "--instance",
+                "beta__two-2",
+                "--run-id",
+                "run-402-two",
+                "--env",
+                "FAKE_API_KEY",
+                "--evaluate",
+                "never",
+            ),
+            environment=self.adapter_environment(
+                FAKE_EXIT="1",
+                FAKE_TRAJECTORY=trajectory,
+                FAKE_DOCKER_CALLS=str(calls),
+            ),
+        )
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        run = json.loads((self.run_root("run-402-two") / "run.json").read_text())
+        self.assertEqual(["alpha__one-1"], [item["instanceId"] for item in run["instances"]])
+        runs = [
+            json.loads(line)
+            for line in calls.read_text(encoding="utf-8").splitlines()
+            if line
+        ]
+        self.assertEqual(1, len([call for call in runs if call["kind"] == "run"]))
+
+
 
 if __name__ == "__main__":
     unittest.main()

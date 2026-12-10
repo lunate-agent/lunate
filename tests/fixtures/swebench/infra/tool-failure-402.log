@@ -1,0 +1,2 @@
+lunate: Run failed: HTTP 500 Internal Server Error: the provider answered badly
+lunate: tool 'bash' failed: curl answered HTTP 402 from the local test suite

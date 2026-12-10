@@ -12,6 +12,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from swebench_infra import instance_infra_failure
 from swebench_support import fail, instance_image, run_command, utc_now
 
 FRAMING_PLACEHOLDER = "{{problem_statement}}"
@@ -202,6 +203,12 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     patch = run_dir / "patch.diff"
     trajectory = run_dir / "trajectory.jsonl"
     collector_exit = _read_int(run_dir / "collector-exit-code")
+    # A provider billing/auth wall is not the agent's result: it is the run's infrastructure. The
+    # orchestrator stops the whole run on this classification, so the adapter records it with the
+    # rest of the instance's evidence (#1131).
+    infra_failure = instance_infra_failure(
+        run_dir / "trajectory.jsonl", run_dir / "lunate.log"
+    )
     collector_log = _read_text(run_dir / "collector.log")
     collector_failure = None
     collector_traceback = None
@@ -228,6 +235,7 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         "collectorExitCode": collector_exit,
         "collectorTraceback": collector_traceback,
         "failure": collector_failure,
+        "infraFailure": infra_failure,
         "container": name,
         "containerClientExit": client_code,
     }
