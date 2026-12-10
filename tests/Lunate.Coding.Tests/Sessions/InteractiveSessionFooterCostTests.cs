@@ -6,7 +6,9 @@ namespace Lunate.Coding.Tests;
 /// <summary>
 /// The footer's turn-cost and favourite wiring: a priced turn shows its exact cost, a second turn
 /// starts fresh, an unpriced model leaves the cost segment out, the position comes from the
-/// settings list, and <c>/favorite</c> updates the footer immediately.
+/// settings list, and <c>/favorite</c> updates the footer immediately. The meter is off here: it
+/// owns its own footer segment (and would drop the cost first at 80 columns), so the cost is the
+/// only money segment these tests read.
 /// </summary>
 public sealed class InteractiveSessionFooterCostTests
 {
@@ -215,7 +217,15 @@ public sealed class InteractiveSessionFooterCostTests
 
     private static InteractiveSessionHost Host(string model)
     {
-        var host = new InteractiveSessionHost(launch: new LaunchOptions { Model = model });
+        var host = new InteractiveSessionHost(
+            launch: new LaunchOptions { Model = model },
+            settingsJson: """
+            {
+              "schemaVersion": 2,
+              "meter": { "enabled": false }
+            }
+            """
+        );
         File.WriteAllText(host.Temp.File("models.json"), Models);
         return host;
     }
