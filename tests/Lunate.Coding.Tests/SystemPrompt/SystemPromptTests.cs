@@ -90,7 +90,8 @@ public sealed class SystemPromptTests
             DefaultTools,
             PromptMode.Print,
             new ShellResolver("/bin/sh"),
-            now
+            now,
+            printOverlay: true
         );
 
         Assert.Equal(interactive + "\n\n" + PrintOverlay.Text(), print);
@@ -131,6 +132,62 @@ public sealed class SystemPromptTests
     }
 
     [Fact]
+    public void A_print_composition_with_the_overlay_off_is_the_public_composition_byte_for_byte()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+        var now = new DateTimeOffset(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
+
+        string publicComposed = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/sh"),
+            now
+        );
+        // No settings row as well as an explicit false: nothing else turns the layer on.
+        string printWithoutTheRow = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Print,
+            new ShellResolver("/bin/sh"),
+            now
+        );
+
+        Assert.Equal(publicComposed, printWithoutTheRow);
+        Assert.DoesNotContain(PrintOverlay.Text(), printWithoutTheRow, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_interactive_composition_ignores_the_print_overlay_setting()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+        var now = new DateTimeOffset(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
+
+        string publicComposed = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/sh"),
+            now
+        );
+        string interactiveWithTheRowOn = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Interactive,
+            new ShellResolver("/bin/sh"),
+            now,
+            printOverlay: true
+        );
+
+        Assert.Equal(publicComposed, interactiveWithTheRowOn);
+        Assert.DoesNotContain(
+            PrintOverlay.Text(),
+            interactiveWithTheRowOn,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public void Print_composition_stays_under_the_token_budget()
     {
         using var temp = new TempDirectory();
@@ -140,7 +197,8 @@ public sealed class SystemPromptTests
             workspace,
             DefaultTools,
             PromptMode.Print,
-            new ShellResolver("/bin/bash")
+            new ShellResolver("/bin/bash"),
+            printOverlay: true
         );
 
         int estimatedTokens = prompt.Length / 4;
@@ -158,7 +216,13 @@ public sealed class SystemPromptTests
         var workspace = new Workspace(temp.Root);
         var directives = new LaunchOptions { SystemPrompt = "only this" };
 
-        string prompt = SystemPrompt.Compose(workspace, DefaultTools, PromptMode.Print, directives);
+        string prompt = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Print,
+            directives,
+            printOverlay: true
+        );
 
         Assert.Equal("only this", prompt);
     }

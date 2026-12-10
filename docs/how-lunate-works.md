@@ -50,7 +50,8 @@ refuses what it may not approve. [Run Lunate safely](security.md) owns the trust
 The model sees the composed system prompt, your `AGENTS.md` chain, the project notes from
 `LUNATE.md` when it exists, the session's messages and the tool declarations — trimmed to fit the
 selected model's context window. The prompt is a base plus the layer for the mode the run is in: a
-`-p` run appends an unattended section and withholds the tools that need a person, while the
+`-p` run can append an unattended section — the `print` overlay, off by default and selected by the
+`printOverlay` settings row — and always withholds the tools that need a person, while the
 interactive session composes the base alone ([print mode](print.md#what-a-headless-run-is-offered)). Lunate keeps a long session
 inside it without losing the transcript:
 

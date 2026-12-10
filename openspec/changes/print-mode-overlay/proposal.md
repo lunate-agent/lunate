@@ -10,17 +10,19 @@ change is its `-p` mode overlay (#1110).
 
 ## What Changes
 
-- **A mode overlay composes after the base prompt.** The `print` overlay appends one section to the
-  composed prompt — the run is unattended, so make the decision, state the assumption and continue;
-  there is no todo list to keep and no web to search — and interactive and ACP runs compose the base
-  bytes they compose today. The overlay is an embedded resource, so a release changes it and nothing
-  is fetched at runtime (ADR-0048 decisions 1, 3 and 4).
-- **The `print` overlay narrows the model-facing tool set.** `ask_user`, `todo`, `web_search` and
-  `web_fetch` are not registered in a print run — a tool nobody can answer, see or grant is not
-  offered to the model, and a provider-native `web_search` is not declared either because the local
-  tool it replaces is gone. An invented call to a withheld name gets the loop's teaching unknown-tool
-  result. `--tools` selects from what the mode offers and cannot add a withheld tool back
-  (ADR-0048 decision 2: a layer narrows, never widens).
+- **A mode overlay composes after the base prompt when its setting selects it.** The `print` overlay
+  appends one section to the composed prompt — the run is unattended, so make the decision, state
+  the assumption and continue; there is no todo list to keep and no web to search — and interactive
+  and ACP runs compose the base bytes they compose today. The layer merges **off by default**: the
+  `printOverlay` user settings row turns it on by name, and with the row unset a print composition is
+  the current base prompt byte for byte (#1110 decisions 1 and 3). The overlay is an embedded
+  resource, so a release changes it and nothing is fetched at runtime (ADR-0048 decisions 1 and 4).
+- **The `print` mode narrows the model-facing tool set, setting or not.** `ask_user`, `todo`,
+  `web_search` and `web_fetch` are not registered in a print run — a tool nobody can answer, see or
+  grant is not offered to the model, and a provider-native `web_search` is not declared either
+  because the local tool it replaces is gone. An invented call to a withheld name gets the loop's
+  teaching unknown-tool result. `--tools` selects from what the mode offers and cannot add a withheld
+  tool back (ADR-0048 decision 2: a layer narrows, never widens).
 - **The stop is explicit and "verified" is defined.** The overlay tells the model to run the
   targeted test that reproduces the issue first and then the tests covering the files it changed,
   that where the repository's full suite cannot run the targeted test is the verification, and that
@@ -42,8 +44,11 @@ None.
 - `print-mode`: a print run offers no tool that needs a person (`ask_user`, `todo`, `web_*`), its
   prompt says it is unattended and where to stop, and its JSON stream therefore carries no
   `todo_updated` line.
-- `agent-loop`: the composed prompt is the base plus a mode overlay chosen by the launch mode, the
-  1,000-token budget covers base plus layers, and interactive composition is byte-for-byte unchanged.
+- `agent-loop`: the composed prompt is the base plus a mode overlay, off by default and selected by
+  the `printOverlay` row, the 1,000-token budget covers base plus layers, and interactive composition
+  is byte-for-byte unchanged.
+- `agent-config`: the `printOverlay` boolean setting: off by default, user scope, refused in a
+  project settings file, and documented in the generated settings reference.
 - `agent-tools`: the `todo` tool and the ask tool are registered in the frontends that have a
   person, not in a `-p` run.
 - `web-tools`: a mode that withholds the local web tools (print mode) declares neither the local
@@ -56,17 +61,22 @@ None.
 
 - `src/Lunate.Coding/SystemPrompt/SystemPrompt.cs` and a new embedded overlay resource — the
   composition seam and the `print` section.
+- `src/Lunate.Coding/Settings/SettingsStore.cs`, `SettingsStore.PrintOverlay.cs` and
+  `settings-schema.json` — the `printOverlay` row, off by default and user scope.
 - `src/Lunate.Coding/Tools/HarnessFactory.cs` — the factory withholds the mode's excluded tools for
   the main registry and the workspace (subagent) factory alike.
 - `src/Lunate.Coding/Print/PrintMode.cs` — no `ask_user` registration, the overlays' tool set, and
-  the mode's composition.
+  the mode's composition selected by the row.
 - `src/Lunate.Coding/Commands/DoctorTools.cs` — the print-run tool list.
-- `docs/print.md`, `docs/usage.md` — what a `-p` run offers and where it stops.
-- Tests: `SystemPromptTests`, `SystemPromptParityTests`, `PrintModeTests`,
+- `docs/print.md`, `docs/ci.md`, `docs/how-lunate-works.md`, `docs/settings.md` — what a `-p` run
+  offers, where it stops, and the row that turns the section on.
+- Tests: `SystemPromptTests`, `SystemPromptParityTests`, `PrintOverlayTests`, `PrintModeTests`,
   `PrintQuestionFallbackTests`, `PrintEventJsonTests`, `NativeWebSearchPrintModeTests`,
-  `WebToolApprovalTests`, `DoctorCommandTests`, `OptionalToolRegistrationTests`.
-- No public API change (the mode-aware composer overload is internal), no new NuGet package, no
-  session-format change: the composed prompt is already what the session records.
-- The card's measured outcome — the paired SWE-bench sample that ADR-0048 decision 6's ship gate
-  asks for — needs a container host, the official instance images and a provider credential. It is
-  not runnable in this lane; the run that produces it is named in the pull request.
+  `WebToolApprovalTests`, `DoctorCommandTests`, `OptionalToolRegistrationTests`,
+  `PrintOverlaySettingTests` and `SettingsSchemaTests`.
+- No public API change (the mode-aware composer overload and the settings property are internal), no
+  new NuGet package, no session-format change: the composed prompt is already what the session
+  records.
+- The card's measured outcome is its `## Maintainer steps`: the paired SWE-bench comparison runs
+  after merge, on Wall-E, with the layer enabled in its own mode. It is not a merge gate (#1110
+  decisions 1–3).

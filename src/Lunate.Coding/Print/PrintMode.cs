@@ -995,7 +995,8 @@ internal static class PrintMode
                 workspace,
                 ToolNames(),
                 PromptMode.Print,
-                SystemPrompt.Directives(options.Launch, session)
+                SystemPrompt.Directives(options.Launch, session),
+                printOverlay: settings.PrintOverlay
             ),
             PromptSections =
                 skills.Index.Text.Length > 0

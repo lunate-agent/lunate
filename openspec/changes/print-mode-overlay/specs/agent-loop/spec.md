@@ -4,7 +4,7 @@
 
 The agent SHALL compose its system prompt from an embedded `system-prompt.md` base template: identity, the available tools by name, and the working rules (read before edit, verify after change). The composer SHALL append the runtime facts (OS, resolved shell, canonical working directory, UTC date) and the contents of every `AGENTS.md` found from the repository root (worktree root when there is no repository) down to the working directory, in root-to-leaf order, each block introduced by its path. It SHALL then append the project notes file, `LUNATE.md`, from the repository root (the worktree root when the repository root is not an ancestor of the worktree), under its own heading: when both files exist, the `AGENTS.md` content comes first and its rules win if a note disagrees, because notes carry facts and `AGENTS.md` carries rules. A missing notes file SHALL add no block. The notes block SHALL be bounded to the first 8,000 characters; above that it SHALL carry a marker naming the omitted character count and pointing at `LUNATE.md` for the rest. When `LUNATE_DATE` is set to an ISO `yyyy-MM-dd` date, the composer SHALL use it as the prompt's UTC date; an invalid value SHALL fail with an error naming the variable and the expected format. The composed prompt SHALL stay under 1,000 tokens (asserted with a documented heuristic), excluding user `AGENTS.md` and `LUNATE.md` content. The composed prompt SHALL be delivered through the harness system prompt so that it leads the model request as its system message.
 
-On top of that base the composer SHALL append exactly one **mode overlay**, chosen by the mode the run was launched in and never by a setting (ADR-0048 decision 3): a print (`-p`) run SHALL append the embedded `print` overlay section, and an interactive run and an ACP run — the modes with a person in them — SHALL compose the base and nothing else, so their bytes are exactly what they compose today. The overlay SHALL be an embedded resource of the binary, so a release changes it and nothing is fetched at runtime, and it SHALL compose after the base with the `AGENTS.md` chain and the notes already substituted, as ADR-0048's fixed order puts the mode layer last. The 1,000-token budget SHALL cover Lunate's own text — the base plus every layer composed onto it — and not the `AGENTS.md` chain or the project notes. The launch directives SHALL keep their rule over the composed prompt: a replacement `--system-prompt` is the whole prompt and replaces the overlay with it, and an `--append-system-prompt` still appends last. A layer SHALL change only text, the mode's model-facing tool set and limits — the tool set may be narrowed and never widened (which tools a print run withholds is `print-mode`'s) — and SHALL NOT change the approval tier, the tool contract, the provider, the session format or the usage accounting (ADR-0048 decision 2).
+On top of that base the composer SHALL append at most one **mode overlay**, and only for a print (`-p`) run whose `printOverlay` settings row is on (the row is `agent-config`'s): the embedded `print` overlay section then composes after the base with the `AGENTS.md` chain and the notes already substituted, as ADR-0048's fixed order puts the mode layer last. The layer SHALL merge disabled: with the row unset a print run SHALL compose the base and nothing else — the bytes it composed before the layer existed, byte for byte — and an interactive run and an ACP run SHALL compose the base and nothing else whether or not the row is on, because the section exists only for the mode with nobody in it. The overlay SHALL be an embedded resource of the binary, so a release changes it and nothing is fetched at runtime. The 1,000-token budget SHALL cover Lunate's own text — the base plus every layer composed onto it — and not the `AGENTS.md` chain or the project notes. The launch directives SHALL keep their rule over the composed prompt: a replacement `--system-prompt` is the whole prompt and replaces the overlay with it, and an `--append-system-prompt` still appends last. A layer SHALL change only text, the mode's model-facing tool set and limits — the tool set may be narrowed and never widened (which tools a print run withholds is `print-mode`'s) — and SHALL NOT change the approval tier, the tool contract, the provider, the session format or the usage accounting (ADR-0048 decision 2).
 
 #### Scenario: Composed prompt leads the request
 
@@ -54,26 +54,32 @@ On top of that base the composer SHALL append exactly one **mode overlay**, chos
 - **WHEN** the prompt is composed
 - **THEN** composition fails with an error naming `LUNATE_DATE` and the expected format
 
+#### Scenario: The print overlay is off by default
+
+- **GIVEN** a print run with no `printOverlay` settings row
+- **WHEN** the prompt is composed
+- **THEN** it is the base composition with no overlay section, byte for byte
+
 #### Scenario: The print overlay composes last
 
-- **GIVEN** a print run in a repository whose `AGENTS.md` carries a rule
+- **GIVEN** a print run with `printOverlay` on in a repository whose `AGENTS.md` carries a rule
 - **WHEN** the prompt is composed
 - **THEN** the prompt is the base with the `AGENTS.md` block substituted, followed by the `print` overlay section, which states that the run is unattended and where the model stops
 
 #### Scenario: Interactive and ACP compose the base unchanged
 
-- **GIVEN** an interactive run and an ACP run with the same workspace, tool names, shell and date
+- **GIVEN** an interactive run and an ACP run with the same workspace, tool names, shell and date, with the `printOverlay` row on or off
 - **WHEN** each composes its prompt
 - **THEN** both equal the base composition with no overlay section, byte for byte, and that text is unchanged from before this rule
 
 #### Scenario: The budget covers every layer
 
-- **GIVEN** an empty `AGENTS.md` chain and a print run
+- **GIVEN** an empty `AGENTS.md` chain and a print run with `printOverlay` on
 - **WHEN** the prompt is composed
 - **THEN** the base plus the `print` overlay measures under 1,000 tokens by the documented estimator
 
 #### Scenario: A replacement directive replaces the overlay too
 
-- **GIVEN** a print run with `--system-prompt <text>`
+- **GIVEN** a print run with `printOverlay` on and `--system-prompt <text>`
 - **WHEN** the prompt is composed
 - **THEN** the composed prompt is exactly `<text>` and carries no mode overlay section

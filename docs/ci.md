@@ -77,9 +77,10 @@ lunate -p --max-cost 2 --json "summarise this diff" > events.jsonl
 - [The JSON event stream](json-events.md) owns the line shapes.
 - `--offline` skips the daily update check; print mode, ACP and CI never run it anyway
   ([configuration](configuration.md)).
-- A `-p` run is told it is unattended and is offered no tool that needs a person: `ask_user`, `todo`
-  and the web tools are withheld, and the model continues on a stated assumption
-  ([print mode](print.md#what-a-headless-run-is-offered)).
+- A `-p` run is offered no tool that needs a person: `ask_user`, `todo` and the web tools are
+  withheld, and the model continues on a stated assumption. The unattended prompt section is the
+  `print` overlay, off by default and selected by `"printOverlay": true` in
+  `~/.lunate/settings.json` ([print mode](print.md#what-a-headless-run-is-offered)).
 
 ## Related
 

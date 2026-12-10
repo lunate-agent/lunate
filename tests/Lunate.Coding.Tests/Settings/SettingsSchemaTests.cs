@@ -39,6 +39,7 @@ public sealed partial class SettingsSchemaTests
         ["startupHeader"] = false,
         ["notify"] = true,
         ["notifyMinSeconds"] = 0,
+        ["printOverlay"] = true,
         ["bashGuard"] = false,
         ["environment"] = "docker:probe",
         ["updateCheck"] = false,
@@ -146,6 +147,7 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(1024, settings.Profiles[WildcardId].MaxOutput);
         Assert.Equal(0.5, settings.Decisions.ApprovalsThreshold);
         Assert.Equal(55, settings.MaxSteps);
+        Assert.True(settings.PrintOverlay);
         Assert.True(settings.Tools.NativeSearch);
         Assert.Equal(500, settings.Tools.SemanticSearch.MaxChunks);
         Assert.Equal(WebSearchBackendKind.SearXng, settings.Tools.WebSearch.Backend);

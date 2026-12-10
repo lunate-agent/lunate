@@ -89,18 +89,22 @@ only the per-run flag exists, and a settings file that carries it fails validati
 ## What a headless run is offered
 
 Print mode is its own prompt layer, not an interactive session with the lights off: a `-p` run is
-told it is unattended and where its work ends, and it is offered only the tools it can use alone.
-`ask_user`, `todo`, `web_search` and `web_fetch` are not offered — there is nobody to answer a
-question, nobody watching a plan, and no one to grant an open-world call — and a source's own
-`web_…` tool is withheld the same way. A model that calls one anyway gets an ordinary unknown-tool
-result that names the tools it does have, and the run carries on. `--tools` can narrow the set
-further but cannot add a withheld tool back.
+offered only the tools it can use alone. `ask_user`, `todo`, `web_search` and `web_fetch` are not
+offered — there is nobody to answer a question, nobody watching a plan, and no one to grant an
+open-world call — and a source's own `web_…` tool is withheld the same way. A model that calls one
+anyway gets an ordinary unknown-tool result that names the tools it does have, and the run carries
+on. `--tools` can narrow the set further but cannot add a withheld tool back.
 
-The prompt's unattended section says where the run stops: a fix is verified when the targeted test
-that reproduces the issue passes first and the tests covering the files it changed pass after it,
-and where the repository's full suite cannot run the targeted test is the verification. After that
-the model answers briefly and stops instead of re-reading, re-running tests or polishing what already
-passes. The interactive session composes its prompt without that section and offers the full set.
+The prompt's unattended section is the `print` overlay, and it is off by default: set
+`"printOverlay": true` in `~/.lunate/settings.json` ([settings](settings.md)) and a `-p` run
+composes the section after the base prompt. Without the row the `-p` composition is the base prompt
+byte for byte, and the interactive session and ACP never compose the section.
+
+The section says where the run stops: a fix is verified when the targeted test that reproduces the
+issue passes first and the tests covering the files it changed pass after it, and where the
+repository's full suite cannot run the targeted test is the verification. After that the model
+answers briefly and stops instead of re-reading, re-running tests or polishing what already passes.
+The interactive session composes its prompt without that section and offers the full set.
 
 MCP form elicitation in a print run is cancelled immediately with the `unanswered: no user present`
 outcome in the tool result; an unattended run that does offer `ask_user` returns the same result

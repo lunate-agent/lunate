@@ -30,13 +30,16 @@ public static class SystemPrompt
     /// Composes the base for a mode: interactive and ACP runs get the base alone — the bytes they
     /// compose today — and a print run appends the <c>print</c> overlay section after the base with
     /// the <c>AGENTS.md</c> chain and the notes already substituted, which is ADR-0048's fixed order.
+    /// The section is the <c>printOverlay</c> setting's, off by default, so a print run without the
+    /// row composes the base byte for byte (#1110 decision 1).
     /// </summary>
     internal static string Compose(
         Workspace workspace,
         IReadOnlyList<string> toolNames,
         PromptMode mode,
         ShellResolver? shellResolver = null,
-        DateTimeOffset? now = null
+        DateTimeOffset? now = null,
+        bool printOverlay = false
     )
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -65,7 +68,9 @@ public static class SystemPrompt
             .Replace("{date}", date, StringComparison.Ordinal)
             .Replace("{agents}", project, StringComparison.Ordinal)
             .TrimEnd();
-        return mode == PromptMode.Print ? composed + "\n\n" + PrintOverlay.Text() : composed;
+        return mode == PromptMode.Print && printOverlay
+            ? composed + "\n\n" + PrintOverlay.Text()
+            : composed;
     }
 
     /// <summary>
@@ -84,7 +89,8 @@ public static class SystemPrompt
     /// <summary>
     /// Composes the prompt for a mode with the launch directives (design D5): a replacement
     /// <c>system</c> directive is the whole prompt — the mode overlay included — an <c>append</c>
-    /// directive is one section after that, and neither leaves the bytes unchanged.
+    /// directive is one section after that, and neither leaves the bytes unchanged. The
+    /// <c>printOverlay</c> row gates the overlay section, as on the plain overload.
     /// </summary>
     internal static string Compose(
         Workspace workspace,
@@ -92,7 +98,8 @@ public static class SystemPrompt
         PromptMode mode,
         LaunchOptions directives,
         ShellResolver? shellResolver = null,
-        DateTimeOffset? now = null
+        DateTimeOffset? now = null,
+        bool printOverlay = false
     )
     {
         ArgumentNullException.ThrowIfNull(directives);
@@ -101,7 +108,7 @@ public static class SystemPrompt
         // mode layer. An append still follows it, so both explicit flags are honoured.
         string composed = directives.SystemPrompt is { } replacement
             ? replacement
-            : Compose(workspace, toolNames, mode, shellResolver, now);
+            : Compose(workspace, toolNames, mode, shellResolver, now, printOverlay);
         return directives.AppendSystemPrompt is { } appended
             ? composed + "\n\n" + appended
             : composed;

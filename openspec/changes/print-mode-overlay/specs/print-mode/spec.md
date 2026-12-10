@@ -8,13 +8,16 @@ declared to the model and none is callable from the run. A tool whose model-faci
 `web_` from any source SHALL be withheld the same way. A provider-native web search SHALL NOT be
 declared either, because the local `web_search` it replaces is absent.
 
-The composed prompt SHALL carry the `print` mode overlay section (the composition itself is
+The tool withholding SHALL NOT depend on a setting. The composed prompt SHALL carry the `print` mode
+overlay section when the `printOverlay` settings row enables the layer (the composition itself is
 `agent-loop`'s): it SHALL tell the model that the run is unattended — no person can answer a
 question, no one sees a todo list, and there is no web access — that it decides on its own and
 states any assumption it makes in one line, and where it stops: a fix is verified when the targeted
 test that reproduces the issue passes first and the tests covering the files the model changed pass
 after it, and where the repository's full suite cannot run the targeted test is the verification; it
 then answers briefly and stops, and does not keep reading, re-running tests or polishing after that.
+The layer SHALL merge off by default, so a print run without the row composes the base prompt alone
+while still withholding the tools below.
 
 The tool selection SHALL still narrow the set — `--tools` names a subset of what the mode offers —
 and SHALL NOT widen it: a `--tools` entry naming a withheld tool SHALL be the usual usage error
@@ -23,10 +26,17 @@ be the loop's teaching unknown-tool result, and the run SHALL continue and finis
 
 #### Scenario: The unattended tools are not offered
 
-- **GIVEN** a print run
+- **GIVEN** a print run with `printOverlay` on
 - **WHEN** the first model request is composed
 - **THEN** the declared tools contain none of `ask_user`, `todo`, `web_search` and `web_fetch`, and
   the prompt carries the `print` overlay section saying the run is unattended and where to stop
+
+#### Scenario: The withheld set needs no setting
+
+- **GIVEN** a print run with no `printOverlay` row
+- **WHEN** the first model request is composed
+- **THEN** the declared tools still contain none of `ask_user`, `todo`, `web_search` and `web_fetch`,
+  and the prompt is the base composition with no overlay section
 
 #### Scenario: An invented call is refused and the run continues
 

@@ -144,6 +144,14 @@ public sealed record AgentSettings
     internal bool BashGuard { get; init; } = true;
 
     /// <summary>
+    /// Whether a print (<c>-p</c>) run composes the <c>print</c> mode overlay; off by default, so
+    /// the composition is the base bytes unless a settings row turns the layer on (#1110 decision
+    /// 1). Internal like the other file-only switches, so the layer is selected by name and adds
+    /// no public type.
+    /// </summary>
+    internal bool PrintOverlay { get; init; }
+
+    /// <summary>
     /// The user-scope container environment selection (the <c>environment</c> key); null keeps host
     /// execution. Internal so no public type or member is added.
     /// </summary>
@@ -640,6 +648,12 @@ public static partial class SettingsStore
                         settings = settings with
                         {
                             BashGuard = ReadBashGuard(property.Value, problems),
+                        };
+                        break;
+                    case "printOverlay":
+                        settings = settings with
+                        {
+                            PrintOverlay = ReadPrintOverlay(property.Value, problems),
                         };
                         break;
                     case "environment":

@@ -46,3 +46,18 @@
 - [x] 4.3 Run the touched test classes, `openspec validate print-mode-overlay --strict`,
       `dotnet csharpier check .` and the prose gate.
 - [x] 4.4 Add `changes/1136.md`, then archive the change as the last commit.
+
+## 5. The rework's selection (review on #1136)
+
+- [x] 5.1 `PrintOverlaySettingTests`: the row is off by default, `true` resolves, a non-boolean value
+      is refused by its key, a project settings file cannot carry it, and the setting adds no public
+      member.
+- [x] 5.2 `SystemPromptTests`: an overlay-off print composition is the public base byte for byte, an
+      interactive composition ignores the row, and the overlay-on composition appends the section.
+- [x] 5.3 `SystemPromptParityTests` and `PrintModeTests`: a print run composes the overlay only when
+      the row selects it, and the withheld tool set needs no row.
+- [x] 5.4 `printOverlay` in `settings-schema.json` and the store, `docs/settings.md` regenerated, and
+      `docs/print.md`, `docs/ci.md` and `docs/how-lunate-works.md` name the row.
+- [x] 5.5 The `agent-config` delta for the row, the selection carried in the `agent-loop` and
+      `print-mode` deltas, `openspec validate print-mode-overlay --strict`, and the re-archive as the
+      last commit.

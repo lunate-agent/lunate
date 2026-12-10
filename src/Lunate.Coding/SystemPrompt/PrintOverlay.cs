@@ -1,8 +1,8 @@
 namespace Lunate.Coding;
 
-/// <summary>The mode a run was launched in. The prompt's mode layer is chosen by it, never by a
-/// setting: a setting that switched the layer would make the prompt describe a mode the run is not
-/// in (ADR-0048 decision 3).</summary>
+/// <summary>The mode a run was launched in. The mode gates the overlay's tool narrowing and the
+/// <c>print</c> section: the section itself composes only when the <c>printOverlay</c> setting turns
+/// it on (#1110 decision 1), while the withheld tool set is the mode's own.</summary>
 internal enum PromptMode
 {
     /// <summary>A run with a person in it: the interactive session and ACP.</summary>
@@ -13,11 +13,11 @@ internal enum PromptMode
 }
 
 /// <summary>
-/// The <c>-p</c> mode overlay (ADR-0048): the prompt section a headless run appends to the base, and
-/// the model-facing tools the mode withholds. The section travels in the binary as an embedded
-/// resource, so it changes with a release and is never fetched at runtime; the tool list is the one
-/// table every composition seam reads, so the prompt, the registry and <c>doctor</c> agree on what a
-/// print run offers.
+/// The <c>-p</c> mode overlay (ADR-0048): the prompt section a print run appends to the base when
+/// the <c>printOverlay</c> setting enables it, and the model-facing tools the mode always withholds.
+/// The section travels in the binary as an embedded resource, so it changes with a release and is
+/// never fetched at runtime; the tool list is the one table every composition seam reads, so the
+/// prompt, the registry and <c>doctor</c> agree on what a print run offers.
 /// </summary>
 internal static class PrintOverlay
 {

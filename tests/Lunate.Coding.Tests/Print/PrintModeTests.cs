@@ -40,6 +40,12 @@ public sealed class PrintModeTests
     public async Task A_print_run_offers_no_tool_that_needs_a_person()
     {
         using var temp = new TempDirectory();
+        // The unattended section is the print overlay, selected by name; the withheld tool set is
+        // the mode's own and needs no setting.
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion":2,"printOverlay":true}"""
+        );
         var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
@@ -70,6 +76,52 @@ public sealed class PrintModeTests
         Assert.Contains("Stop when the fix is verified", system, StringComparison.Ordinal);
         Assert.DoesNotContain("ask_user", system, StringComparison.Ordinal);
         Assert.DoesNotContain("web_search", system, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_overlay_composes_only_when_the_printOverlay_setting_selects_it()
+    {
+        using var temp = new TempDirectory();
+
+        // Nothing configured: the print composition is the base, with no overlay section.
+        var offClient = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        PrintModeOptions offOptions = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(offClient)
+        ) with
+        {
+            Prompt = "Hi",
+            SessionDirectory = temp.File("off-sessions"),
+            SessionsRoot = temp.File("off-sessions"),
+        };
+        (int offExit, _, _) = await PrintModeTestSupport.RunAsync(offOptions);
+
+        Assert.Equal(0, offExit);
+        string withoutTheRow = offClient.Requests[0][0].Text;
+        Assert.DoesNotContain(PrintOverlay.Text(), withoutTheRow, StringComparison.Ordinal);
+        Assert.DoesNotContain("running unattended", withoutTheRow, StringComparison.Ordinal);
+
+        // The row on: the section is the composition's tail, after the base.
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion":2,"printOverlay":true}"""
+        );
+        var onClient = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        PrintModeOptions onOptions = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(onClient)
+        ) with
+        {
+            Prompt = "Hi",
+            SessionDirectory = temp.File("on-sessions"),
+            SessionsRoot = temp.File("on-sessions"),
+        };
+        (int onExit, _, _) = await PrintModeTestSupport.RunAsync(onOptions);
+
+        Assert.Equal(0, onExit);
+        string withTheRow = onClient.Requests[0][0].Text;
+        Assert.EndsWith(PrintOverlay.Text(), withTheRow, StringComparison.Ordinal);
+        Assert.Contains("running unattended", withTheRow, StringComparison.Ordinal);
     }
 
     [Fact]

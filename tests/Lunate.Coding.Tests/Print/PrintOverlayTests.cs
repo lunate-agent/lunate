@@ -4,9 +4,10 @@ using Lunate.Contracts;
 namespace Lunate.Coding.Tests;
 
 /// <summary>
-/// The print mode overlay (ADR-0048): the section a headless run appends, and the table that says
-/// which model-facing tools it withholds. Both are the mode's own — a setting cannot switch them —
-/// and the interactive session composes neither.
+/// The print mode overlay (ADR-0048): the section a headless run appends when the
+/// <c>printOverlay</c> setting enables it, and the table that says which model-facing tools the mode
+/// always withholds. A setting selects the section and never the tool set, and the interactive
+/// session composes neither.
 /// </summary>
 public sealed class PrintOverlayTests
 {

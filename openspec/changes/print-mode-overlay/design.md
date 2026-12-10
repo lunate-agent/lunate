@@ -1,9 +1,15 @@
 ## Context
 
 ADR-0048 makes the prompt a minimal base plus layers chosen per model class and mode. The base and
-every layer live in the binary; the mode layer is chosen by the mode a run is launched in, never by a
-setting. This change implements that layer for `-p` (#1110): the section text and the tool narrowing
-a headless run needs, plus the explicit stop that makes "verified" mean something with nobody to ask.
+every layer live in the binary. This change implements the `-p` mode layer (#1110): the section text
+and the tool narrowing a headless run needs, plus the explicit stop that makes "verified" mean
+something with nobody to ask.
+
+The card overrides ADR-0048 decision 3 for this layer: the mode section is selected by the
+`printOverlay` settings row, not by the launch mode alone, because ADR-0048's "ships" means enabled by
+default in a release rather than merged, and a layer may merge disabled by default for the eval and a
+user to run it (#1110 decisions 1 and 3). The launch mode still decides that the layer *may* apply —
+an interactive run or ACP never composes it — and the withheld tool set stays the mode's own.
 
 Today every frontend composes one prompt and one tool set:
 
@@ -18,12 +24,13 @@ HarnessFactory.CreateTools ──► core set ──► PrintMode adds ask_user,
 
 ## Goals / Non-Goals
 
-**Goals.** A `-p` run offers no tool that needs a person; its prompt says it is on its own and where
-to stop; interactive and ACP runs compose exactly the bytes and the tool set they do today.
+**Goals.** A `-p` run offers no tool that needs a person; the `print` overlay is the one by-name
+setting a run can turn on, and it says the run is on its own and where to stop; interactive and ACP
+runs compose exactly the bytes and the tool set they do today, with or without the setting.
 
 **Non-goals.** The class overlays and the family tweak (their own cards), the layer record and its
-printing (ADR-0048 decision 5), and the paired measurement that the ship gate needs (a container
-host and a provider credential, not runnable in this lane).
+printing (ADR-0048 decision 5), and the paired measurement that the ship gate needs (the card's
+`## Maintainer steps`, run after merge).
 
 ## Decisions
 
@@ -33,7 +40,8 @@ host and a provider credential, not runnable in this lane).
 `Lunate.Coding.SystemPrompt.print.md`, composed after the substituted base (so after the `AGENTS.md` chain
 and the notes), which is the fixed order ADR-0048 decision 1 states. It is a section as a whole — no
 token rewriting — and it is embedded, so a release changes it and nothing is fetched at runtime.
-`SystemPrompt` gains an internal `PromptMode` parameter on its internal directive overload; the
+`SystemPrompt` gains an internal `PromptMode` parameter, a `printOverlay` flag and an internal
+directive overload; the
 public `Compose(workspace, toolNames, shellResolver, now)` stays as it is and keeps composing the
 interactive prompt, so no public API entry is added. The public overload and the mode-aware one share
 one composition function, so "interactive is unchanged" is one code path, not two copies.
@@ -72,20 +80,35 @@ working.
 `DoctorTools` builds the print-path list from the core names minus the withheld ones and no longer
 adds `ask_user`; the factory/table parity test now builds the print composition so the two stay
 pinned together. `docs/print.md` gains a "What a headless run is offered" section naming the withheld
-tools and the stop; `docs/usage.md`'s prompt paragraph names the mode layer.
+tools and the stop.
+
+### D5 — The layer merges off and the `printOverlay` row selects it by name
+
+The section is composed only when `mode == Print` **and** the `printOverlay` settings row is on. The
+row is a boolean, defaults to `false`, and is user scope. User scope is the repository's shape, not
+a shortcut: a `-p` run resolves user settings only (`PrintMode` never merges `.lunate/settings.json`),
+so a project row would be dead configuration, and the project scope's documented rule is profiles,
+usage assignments and lower limits. The card asks for "a settings row (user or project)"; the user
+row is the one a `-p` run can read.
+
+The row is read in `SettingsStore` and carried on `AgentSettings` as an internal property, like the
+other file-only switches, so the selection adds no public API. With the row unset, `Compose` returns
+the base it returns for an interactive run: the print composition is byte-for-byte what it was
+before this change. The row cannot weaken the mode: the tool withholding reads `PrintOverlay.Withholds`
+and never the row.
 
 ## Composition
 
 ```
-                   ┌──────────────────────────┐
-  LaunchOptions ──►│ PromptMode (print?)      │──► PrintOverlay.Text() ──┐
-                   └──────────────────────────┘                          │
-  Workspace ──────► base template + AGENTS.md + notes ──────────────────►├──► system message
-                   └──────────────────────────────────────────────────────┘
-                   ┌──────────────────────────┐
-  settings/tools ─►│ HarnessFactory.CreateTools│── withhold(print ? PrintOverlay : none)
-                   └──────────────────────────┘        │
-  extensions/MCP ──────────────────────────────────────┴──► registry ──► declarations ──► prompt tool names
+                    ┌──────────────────────────────────────┐
+  LaunchOptions ───►│ PromptMode (print?) AND printOverlay │──► PrintOverlay.Text() ──┐
+                    └──────────────────────────────────────┘                          │
+  Workspace ───────► base template + AGENTS.md + notes ───────────────────────────────►├──► system message
+                    └─────────────────────────────────────────────────────────────────┘
+                    ┌───────────────────────────┐
+  settings/tools ──►│ HarnessFactory.CreateTools │── withhold(print ? PrintOverlay : none)
+                    └───────────────────────────┘        │
+  extensions/MCP ───────────────────────────────────────┴──► registry ──► declarations ──► prompt tool names
 ```
 
 ## Risks / Trade-offs
@@ -93,10 +116,11 @@ tools and the stop; `docs/usage.md`'s prompt paragraph names the mode layer.
 - **A print run loses web access entirely**, including `--yolo`'s web allowance. That is the card's
   decision; the approver seam keeps allowing the call for a mode that offers the tools.
 - **A prompt-only run of the mode can still resolve nothing**: the overlay is text and the tool set,
-  not a cap change. The measurement that would show the effect is named in the pull request; it
-  cannot run in this lane.
+  not a cap change. The paired measurement that would show the effect is the card's
+  `## Maintainer steps`: post-merge, on Wall-E, with the layer enabled in its own mode.
 - **Two frontends now compose differently on purpose**, so the old three-frontend prompt parity test
-  becomes two: interactive and ACP match, print is base plus overlay.
+  becomes two: interactive and ACP match, print is base plus overlay when the row is on and base
+  alone when it is not.
 
 ## Migration
 

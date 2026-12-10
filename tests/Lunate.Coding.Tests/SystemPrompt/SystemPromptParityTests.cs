@@ -6,7 +6,8 @@ namespace Lunate.Coding.Tests;
 /// <summary>
 /// The same launch directive must reach the model identically from the frontends that have a person
 /// — the interactive session and ACP compose the base and nothing else — while a print run composes
-/// that base plus the <c>print</c> mode overlay (ADR-0048's mode layer).
+/// that base plus the <c>print</c> mode overlay when its <c>printOverlay</c> setting enables the
+/// layer (ADR-0048's mode layer, selected by name per #1110 decision 1).
 /// </summary>
 [Collection(SystemPromptDateCollection.Name)]
 public sealed class SystemPromptParityTests
@@ -46,7 +47,8 @@ public sealed class SystemPromptParityTests
             new Workspace(root),
             [.. personTools.Where(name => !PrintOverlay.Withholds(name))],
             PromptMode.Print,
-            launch
+            launch,
+            printOverlay: true
         );
 
         string print = await PrintSystemMessageAsync(temp, root, launch);
@@ -66,6 +68,11 @@ public sealed class SystemPromptParityTests
         LaunchOptions launch
     )
     {
+        // The overlay is off by default; this run selects it by name.
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion":2,"printOverlay":true}"""
+        );
         var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
