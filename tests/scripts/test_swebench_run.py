@@ -34,6 +34,7 @@ from swebench_run_support import (  # noqa: E402
     load_subset,
     official_counts,
     priced_spend,
+    provider_preset,
     record_spend,
     render_markdown,
     semantic_search_enabled,
@@ -43,7 +44,12 @@ from swebench_run_support import (  # noqa: E402
 )
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
-from swebench_pricing import declared_role_prices, lunate_price  # noqa: E402
+from swebench_pricing import (  # noqa: E402
+    declared_role_prices,
+    lunate_price,
+    missing_price_error,
+    price_records,
+)
 from swebench_support import forwarded_environment, home_credentials  # noqa: E402
 from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
@@ -417,6 +423,54 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         self.assertTrue(any("model.model_kwargs.api_base=" in part for part in command))
         self.assertIn("agent.step_limit=50", command)
         self.assertIn("agent.cost_limit=3.0000", command)
+
+
+class SwebenchFrontierDefinitionTests(unittest.TestCase):
+    """The frontier comparison's definition is committed with the allowance it spends against."""
+
+    def definition(self) -> dict:
+        return load_definition(EVAL / "frontier.json")
+
+    def test_every_provider_its_arms_spend_with_names_its_allowance_endpoint(self) -> None:
+        definition = self.definition()
+        providers = {provider_preset(arm_chat_model(arm)) for arm in definition["models"]}
+        balance = definition["providerBalance"]
+
+        self.assertEqual({"opencode-go"}, providers)
+        self.assertLessEqual(providers, set(balance))
+        self.assertEqual(
+            "https://opencode.ai/inference/go/v1/usage", balance["opencode-go"]["url"]
+        )
+        self.assertEqual("quota", balance["opencode-go"]["kind"])
+
+    def test_the_definition_is_the_1044_comparison_over_its_committed_sample(self) -> None:
+        definition = self.definition()
+        arms = {arm_id(arm): arm for arm in definition["models"]}
+
+        self.assertEqual({"semantic-search-off", "baseline"}, set(arms))
+        self.assertEqual({"lunate", "mini-swe-agent"}, {arm_tool(arm) for arm in arms.values()})
+        self.assertEqual(
+            {"opencode-go/gpt-6-luna"}, {arm_chat_model(arm) for arm in arms.values()}
+        )
+        # The definition repeats the #1044 sample instead of inventing a new one.
+        summary = json.loads(
+            (
+                EVAL
+                / "runs"
+                / "1044-frontier-luna"
+                / "semantic-search-off.summary.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertEqual(summary["subset"], load_subset(EVAL / definition["instancesFile"]))
+
+    def test_every_model_the_definition_names_resolves_a_price(self) -> None:
+        # The price pre-flight runs before the balance check, so an unpriced baseline model would
+        # stop the run before the allowance is ever read.
+        definition = self.definition()
+
+        records = price_records(definition, definition["models"])
+
+        self.assertIsNone(missing_price_error(records))
 
 
 class SwebenchRunAdapterCommandTests(unittest.TestCase):
@@ -3227,6 +3281,24 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
     def balance(self, url: str) -> dict:
         return {"openrouter": {"url": f"{url}/credits", "kind": "credits"}}
 
+    def allowance(self, url: str) -> dict:
+        return {"opencode-go": {"url": f"{url}/usage", "kind": "quota"}}
+
+    def frontier_config(self, root: Path, url: str) -> Path:
+        """The committed frontier definition with its allowance field pointed at a local stub."""
+        definition = load_definition(EVAL / "frontier.json")
+        definition.pop("_config_dir", None)
+        definition["providerBalance"] = self.allowance(url)
+        # The copy lives in the temporary root, so the definition's own relative paths are pinned
+        # to the files they name in the repository.
+        definition["instancesFile"] = str((EVAL / definition["instancesFile"]).resolve())
+        definition["baseline"]["priceRegistry"] = str(
+            (EVAL / definition["baseline"]["priceRegistry"]).resolve()
+        )
+        config = root / "run.json"
+        config.write_text(json.dumps(definition), encoding="utf-8")
+        return config
+
     def row(self, instance_id: str) -> dict:
         return {"instanceId": instance_id, "resolved": False, "spendUsd": 0.1, "failure": None}
 
@@ -3267,13 +3339,14 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
                     mock.patch.object(swebench_run, "run_baseline_instance", side_effect=runner)
                 )
             stack.enter_context(mock.patch.object(swebench_run, "preflight_collector"))
+            variable = str(options.get("credential_variable", "OPENROUTER_API_KEY"))
             if options.get("credential", "test-key") is None:
-                stack.enter_context(self.without_credential())
+                stack.enter_context(self.without_credential(variable))
             else:
                 stack.enter_context(
                     mock.patch.dict(
                         os.environ,
-                        {"OPENROUTER_API_KEY": str(options.get("credential", "test-key"))},
+                        {variable: str(options.get("credential", "test-key"))},
                     )
                 )
             stack.enter_context(contextlib.redirect_stderr(output))
@@ -3281,14 +3354,14 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
         return code, output.getvalue()
 
     @contextlib.contextmanager
-    def without_credential(self):
+    def without_credential(self, variable: str = "OPENROUTER_API_KEY"):
         """The environment an unattended box has: the arm's provider credential is not set."""
-        saved = os.environ.pop("OPENROUTER_API_KEY", None)
+        saved = os.environ.pop(variable, None)
         try:
             yield
         finally:
             if saved is not None:
-                os.environ["OPENROUTER_API_KEY"] = saved
+                os.environ[variable] = saved
 
     def test_a_balance_below_the_cap_refuses_before_any_instance(self) -> None:
         calls: list[str] = []
@@ -3509,6 +3582,62 @@ output = Path(value("--output-dir")) / value("--run-id")
         self.assertEqual("billing", summary["infraFailure"]["kind"])
         self.assertTrue(summary["failed"])
         self.assertIn("not started", errors)
+
+    QUOTA = {
+        "usage": {
+            "rolling": {"percent": 95.0, "resetsAt": "2026-12-10T09:00:00Z"},
+            "weekly": {"percent": 40.0, "resetsAt": "2026-12-15T00:00:00Z"},
+            "monthly": {"percent": 10.0, "resetsAt": "2027-01-01T00:00:00Z"},
+        }
+    }
+
+    def test_the_frontier_definition_reads_a_quota_response_end_to_end(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        stub = StubProvider(200, self.QUOTA)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with stub as url:
+                config = self.frontier_config(root, url)
+                code, errors = self.run_with(
+                    root,
+                    config,
+                    runner,
+                    arm="all",
+                    credential_variable="OPENCODE_GO_API_KEY",
+                )
+                requests = list(stub.requests)
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+            preflight = json.loads(
+                (
+                    root / "work" / "run-1" / "preflight" / "balance" / "balance.json"
+                ).read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(0, code, errors)
+        # One GET for the provider, before any instance of either arm started.
+        self.assertEqual(["/usage"], requests)
+        # Both arms run the definition's 27-instance sample.
+        self.assertEqual(27, len(set(calls)))
+        for record in (preflight[0], summary["balance"][0]):
+            self.assertTrue(record["checked"])
+            self.assertEqual("opencode-go", record["provider"])
+            self.assertEqual("quota", record["kind"])
+            self.assertEqual("rolling", record["window"])
+            self.assertAlmostEqual(5.0, record["remainingPercent"])
+            self.assertEqual("2026-12-10T09:00:00Z", record["resetsAt"])
+        # The log line names the window it read and when it resets, not only a percentage.
+        self.assertIn("5% of the rolling quota remaining", errors)
+        self.assertIn("resets at 2026-12-10T09:00:00Z", errors)
+        self.assertIn("against the $7.50 cap", errors)
+        self.assertIn("5% of the rolling quota remaining", markdown)
+        self.assertIn("resets at 2026-12-10T09:00:00Z", markdown)
 
     def test_a_provider_without_an_endpoint_is_recorded_unchecked(self) -> None:
         calls: list[str] = []

@@ -11,6 +11,20 @@ carry).
 - the 10 instances the Lunate arm lost to failed image pulls are **substituted** with their rows from
   `1044-frontier-luna-rerun` (same model, same route); they are listed with the rows that were folded in below
 
+## The run's definition, and its allowance check
+
+The run was launched from a config on the run host (`/home/daniel/swebench-860/config/run-1044-luna.json`),
+outside this repository. That config named no `providerBalance`, so the pre-flight printed
+
+    swebench-run: provider balance not checked for 'opencode-go': run.json names no providerBalance endpoint for 'opencode-go'
+
+and the run started without an allowance check. The definition is now committed as
+`eval/swebench/frontier.json`, in the shape of `run.json`: the two arms over the same 27 instances
+(`instances.txt` here), `providerBalance` naming the opencode-go quota endpoint, and the baseline alias's
+price pinned in the definition because the committed registry carries no `opencode_go/gpt-6-luna` entry. A
+repeat run passes `--config eval/swebench/frontier.json`; its pre-flight then records `checked: true` with the
+binding window and its `resetsAt` instead of the unchecked line above.
+
 ## Headline - view B, the instances both arms ran
 
 View B pairs only the instances where **both** arms have `steps > 0` — a zero-step row is a failure of the
@@ -69,6 +83,7 @@ substituted rows carry the spend of the rerun. The baseline's priced rows sum to
 | Path | Contents |
 | --- | --- |
 | `semantic-search-off.summary.json` | The Lunate arm's 27 rows as committed: resolved, steps, spend, seconds, tokens, `hasPatch`, `failure` and `workDir`, with the ten rerun rows folded in. |
+| `instances.txt` | The run's 27-instance sample, the list its summaries carry as `subset`; `eval/swebench/frontier.json` names it as its `instancesFile`. |
 | `semantic-search-off.as-run.json` | The same arm as it ran, before the fold-in: 13/27, 539 steps, ten rows at `steps: 0` (the failed image pulls below). Kept so the two views can be told apart; those ten rows record the failed pull, so an as-run row's `hasPatch`/`resolved` disagree with the rerun evidence its `workDir` names — the summary is the file to read a result from. |
 | `baseline.summary.json` | The baseline arm's 26 rows. |
 | `baseline.as-run.json` | The same 26 rows as run, before the arm-level `spendUsd` and `costPerResolvedUsd` were filled in from the priced rows (`null` there, `0.084148` and `0.0053` in the summary). |

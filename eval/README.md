@@ -427,8 +427,8 @@ on `HTTP 402` refusals and wrote a completed summary: 14 instances with 0 steps 
 them the same wall. Two checks close that gap, and neither is a product change.
 
 **Before the first instance**, `swebench_run.py` asks each provider the run's arms spend with for its
-remaining balance or quota, with the arm's own credential by name. The endpoint is data in
-`run.json` (`providerBalance`): OpenRouter's `GET https://openrouter.ai/api/v1/credits`, a dollar
+remaining balance or quota, with the arm's own credential by name. The endpoint is data in the run
+definition (`providerBalance`): OpenRouter's `GET https://openrouter.ai/api/v1/credits`, a dollar
 balance (`total_credits - total_usage`), and opencode-go's
 `GET https://opencode.ai/inference/go/v1/usage`, a percentage per rolling/weekly/monthly window with
 `resetsAt`. When the remaining balance is below the run's cap the run exits 1 before any image is
@@ -466,6 +466,7 @@ The current run definition is pinned in `eval/swebench/`:
 | --- | --- |
 | `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
 | `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, the providers' balance endpoints (`providerBalance`), and the committed baseline's version, alias and price registry. |
+| `frontier.json` | The frontier comparison's definition, in the shape of `run.json`: the #1044 Lunate arm `semantic-search-off` and the mini-swe-agent baseline on `opencode-go/gpt-6-luna`, over the 27-instance sample the run's evidence records (`runs/1044-frontier-luna/instances.txt`), with `providerBalance` for opencode-go (its quota endpoint) and the baseline alias's price pinned in the definition. |
 | `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 
@@ -474,6 +475,14 @@ The committed `summary.json` and `summary.md` are the record of the five-instanc
 under `runs/rerun-624-bosgame-2/definition/`, so the numbers can still be read against the
 definition that produced them. A run of the pinned 50-instance definition writes its own summary
 and its evidence under `runs/<run-id>/`.
+
+The #1044 frontier comparison ran from a config on the run host, outside this repository, which
+named no `providerBalance`: its pre-flight recorded the allowance as unchecked and the run started
+without one. `frontier.json` is that comparison's definition committed here, so a repeat run passes
+`--config eval/swebench/frontier.json` and the pre-flight reads the opencode-go quota before the
+first instance, recording `checked: true` with the binding window and its `resetsAt`. Its baseline
+arm pins `opencode-go/gpt-6-luna`'s rate because the committed registry carries no
+`opencode_go/` entry for it, so the price pre-flight passes and the balance pre-flight is reached.
 
 Run the framed comparison and write the summary (the three arms need only the chat credential,
 because none of them uses a prepared home):
