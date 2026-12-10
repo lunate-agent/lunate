@@ -45,3 +45,9 @@
 - [x] 7.4 Record the contributing meter layers on the session as a `meter-layers` prompt-section entry (name, order, defaulted or chosen, model on/off), record nothing for an unconfigured run, and print the latest record from `/session`.
 - [x] 7.5 Tests: the two independent layers, a footer-only observer, the default-off request unchanged, a real print-mode run receiving its profile's class row, the profile class default, the session layer record and its `/session` print.
 - [x] 7.6 Re-run CSharpier, the touched Release builds, the named test classes and `openspec validate turn-meter --strict`, then sync and re-archive as the last commit.
+
+## 8. Rework: both layer states and the selected profile's class
+
+- [x] 8.1 Record both resolved layer states on the session — the model-context layer and the TUI layer — and record an explicitly selected `meter.footer` as a contributing layer, so a footer-only configuration writes the record too.
+- [x] 8.2 Resolve the meter class from the chat profile each frontend actually selected (`chat.Profile` in print and ACP, `chatModel.ProfileName` in the interactive session), not from `usages.chat`; align the `agent-config` delta with the selected-profile rule.
+- [x] 8.3 Tests: the selected profile's class wins over the chat usage, a `/model` switch carries the class into the next request, and a footer-only configuration records both layers (unit, print-mode and interactive).

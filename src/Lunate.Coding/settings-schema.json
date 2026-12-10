@@ -135,7 +135,7 @@
         "standard",
         "small"
       ],
-      "description": "The prompt class one `meter.overlays` row applies to; any other value is refused at load so a typo cannot silently never apply. A row names a class, a mode or both and applies only to a run matching every axis it names; the run's class is the chat profile's `promptClass`, defaulting to `standard`."
+      "description": "The prompt class one `meter.overlays` row applies to; any other value is refused at load so a typo cannot silently never apply. A row names a class, a mode or both and applies only to a run matching every axis it names; the run's class is `promptClass` of the chat profile the run selected, defaulting to `standard`."
     },
     {
       "name": "meter.overlays.*.enabled",

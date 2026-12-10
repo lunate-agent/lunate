@@ -34,13 +34,16 @@ the run's monotonic clock) but never shows them.
   meter by class or mode without a release. Project settings may carry the same meter keys — whether
   the meter runs is a layer effect ADR-0048 decision 2 names — with the project's fields replacing
   the user's and its rows composing after the user's.
-- The **run's class** is the chat profile's `profiles.<id>.promptClass` (`frontier`, `standard` or
-  `small`), defaulting to `standard` as ADR-0048 decision 3 says, so a class overlay row applies to
-  a real run rather than only to an injected table.
+- The **run's class** is the `profiles.<id>.promptClass` (`frontier`, `standard` or `small`) of the
+  chat profile the run actually selected — including a profile selected by `--model` or by the
+  routing consumer — defaulting to `standard` as ADR-0048 decision 3 says, so a class overlay row
+  applies to a real run rather than only to an injected table.
 - The session **records the meter layers it ran with**: each contributing layer by name, in
-  composition order, defaulted or chosen, riding the existing prompt-section entry under
-  `meter-layers`. `/session` prints the record without a model call. An unconfigured run records
-  nothing, so an unmetered session's entries stay as they were.
+  composition order, defaulted or chosen, both layers' final on/off (the model-context layer and
+  the TUI layer), riding the existing prompt-section entry under `meter-layers`. An explicitly set
+  `meter.footer` is itself a recorded layer, so a footer-only run records it. `/session` prints the
+  record without a model call. An unconfigured run records nothing, so an unmetered session's
+  entries stay as they were.
 - An unpriced turn reads `unpriced`, never `$0`; a spend that is below `$0.0001` reads `<$0.0001`,
   the cost footer's existing formats.
 - `adr/0048-prompt-overlays.md`'s Context sentence is corrected: decision 7 scopes the 1,000-token
@@ -67,7 +70,8 @@ None.
   `false`, and `meter.footer`, default `true`), `meter.text`, the `meter.overlays` rows with their
   defaults, validation (unknown placeholder, empty text, an unknown class or mode, a row that names
   neither axis), the overlay resolution order, and their place at both the user and the project
-  scope; a profile gains `promptClass` with `standard` as the default.
+  scope; a profile gains `promptClass` with `standard` as the default, and the run's class comes from
+  the chat profile the run actually selected.
 - `agent-sessions`: the meter layer record and its printing.
 
 ## Impact

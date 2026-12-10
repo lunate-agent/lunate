@@ -120,7 +120,8 @@ container: Lunate CLI
   plain keys already say what every run gets. The row composes after the plain keys so a narrower
   correction wins, mirroring the ADR's rule that a user layer composes after the shipped ones. A
   mode row is live in every build; a class row applies as soon as the layer composer resolves
-  `promptClass`, which this card resolves from the chat profile with `standard` as the default.
+  `promptClass`, which this card resolves from the chat profile the run selected, with `standard`
+  as the default.
 - **Overlay order is ADR-0048's: base, class, mode, user, project.** `MeterSettings.Resolve` starts
   from the shipped default and applies each matching shipped row, then the user's settings, then the
   project's — the ADR's decision 4 rule that a user or project layer composes after the shipped
@@ -138,19 +139,23 @@ container: Lunate CLI
   about the field rules changes: a project can still not define a provider or credential, and the
   meter stays display and context only.
 
-- **The run's class comes from the chat profile.** `profiles.<id>.promptClass` joins the profile
-  schema (ADR-0048 decision 3), and `MeterSettings.ResolvePromptClass` reads the profile
-  `usages.chat` names, defaulting to `standard` for the profile that names none. Every frontend
-  passes it to `MeterSettings.Resolve`, so a class row matches a real run. The alternative was to
+- **The run's class comes from the chat profile the run selected.** `profiles.<id>.promptClass`
+  joins the profile schema (ADR-0048 decision 3), and `MeterSettings.ResolvePromptClass` reads the
+  profile the frontend actually selected for the run — the one resolved from `usages.chat`,
+  `--model` or the routing consumer — defaulting to `standard` for the profile that names none.
+  Every frontend passes that selected profile's name, never a usage read beside it, so a run that
+  selected another profile does not take the configured chat usage's class. The alternative was to
   leave the class axis test-only until the layer composer lands, which the first review correctly
   refused: production configuration could not switch the meter by class.
-- **The layer record rides the prompt-section entry.** When the model meter runs (or a meter key was
-  set), the session appends a `meter-layers` prompt-section entry whose text names each contributing
-  layer in order, marks it defaulted or chosen, and states the model layer's final on/off. No new
-  entry type, no version bump, and the per-turn meter text and numbers never enter the session. An
-  unconfigured run records nothing, so golden sessions and unmetered session bytes are untouched.
-  `/session` prints the latest record without a model call; ADR-0048 decision 5 leaves the layer
-  text out of the record and has a resume recompose and record again.
+- **The layer record rides the prompt-section entry.** When the model meter runs (or either meter
+  layer was explicitly selected), the session appends a `meter-layers` prompt-section entry whose
+  text names each contributing layer in order, marks it defaulted or chosen, and states both layers'
+  final on/off — the model-context layer and the TUI layer. An explicitly set `meter.footer` is a
+  layer of its own, so a footer-only run records it and its resolved state. No new entry type, no
+  version bump, and the per-turn meter text and numbers never enter the session. An unconfigured run
+  records nothing, so golden sessions and unmetered session bytes are untouched. `/session` prints
+  the latest record without a model call; ADR-0048 decision 5 leaves the layer text out of the
+  record and has a resume recompose and record again.
 
 ## Measurement
 
