@@ -23,11 +23,14 @@ text (`prompt_for`), and its arm table is closed at four ids; an on arm's prepar
 - The composition and the budget are asserted, not described.
 - The doc-search set can measure the line carried by the prompt against the base prompt and beside
   the grep-hint arm, in one paired run.
+- The session records the class layer it composed with, chosen or defaulted (the card's acceptance
+  and ADR-0048 decision 5), on all three composition paths.
 
 **Non-Goals:**
 
-- The per-model-family class defaults, the model-family tweak layer, the mode overlay, the layer
-  report and the session record of layers — ADR-0048's remaining items, owed by their own cards.
+- The per-model-family class defaults, the model-family tweak layer, the mode overlay and the
+  layer *report* — ADR-0048's remaining items, owed by their own cards. This change records the
+  class layer on the session; it adds no command that prints the record.
 - Shrinking the base prompt. This change adds a layer; it does not move text out of the base.
 - Any change to the tool set, the step ceiling, the approval tier, the session format or the usage
   accounting. A class overlay is prompt text only (ADR-0048 decision 2).
@@ -64,6 +67,26 @@ The existing assertion becomes a loop over every shipped class: each composed pr
 1,000 tokens by the same `chars / 4` estimator, with the headroom assertion it already makes. The
 `AGENTS.md` chain and `LUNATE.md` stay outside the ceiling, as today; the ADR's broader rule that the
 budget covers Lunate's text only is already what the test measures.
+
+### The session records the class layer it composed with
+
+ADR-0048 decision 5 asks for the layers a session ran with to be recorded, and the card's
+acceptance names that record, so this change writes it for the one layer that exists. The record
+rides the existing prompt-section entry (`SessionPromptSectionEntry`), which ADR-0048 names as its
+vehicle, so the session format and schema do not move and an older binary still loads the file: a
+`prompt-class` section whose text is `<class> (<chosen|defaulted>)`. The words are the ADR's own
+(`defaulted or chosen`), so a reader sees the fallback rather than a second inference.
+
+It is written where the prompt is composed — `SystemPrompt.RecordLayer`, called beside each of the
+three `Compose` call sites with the session that composition belongs to — not at session creation:
+the class comes from the chat profile the run resolved, and a `/model` switch composes again. The
+same rule as the `skills` section keeps the file quiet: append only when the record differs from
+the last one. A `--system-prompt` replacement composes no layer, so it records none; a class the
+profile names is `chosen` even when it ships no overlay, and an absent value is `defaulted`, because
+the record says what the run selected, never what it guessed.
+
+Alternative: a new session entry type — rejected, because ADR-0048 names the prompt-section entry
+and a new type would be a schema change the record does not need.
 
 ### The class arm is a fifth arm, not a variant of the grep-hint arm
 
@@ -111,4 +134,6 @@ flowchart LR
 ## Migration
 
 None. An unset `promptClass` resolves to `standard`, which ships no overlay, so an existing session's
-composed prompt is unchanged and no session format moves.
+composed prompt is unchanged. The layer record uses the existing prompt-section entry, so the session
+format and its schema do not move; an older session simply has no `prompt-class` entry and gains one
+the next time it composes.

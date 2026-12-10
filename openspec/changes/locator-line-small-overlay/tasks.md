@@ -38,10 +38,23 @@
 - [x] 4.5 Tests: the five-arm definition validates, the class arm's home carries the class and no
   tool, the arm runs with no hint, and a missing or unknown class is refused.
 
-## 5. Documentation and archive
+## 5. The session's layer record
 
-- [x] 5.1 Update `docs/dev/guide.md`'s system-prompt section, `docs/dev/eval/doc-search.md` (five
+- [ ] 5.1 `PromptClasses` resolves the class together with whether the profile chose it or it
+  defaulted.
+- [ ] 5.2 `SystemPrompt.RecordLayer` appends a `prompt-class` prompt-section entry
+  (`<class> (<chosen|defaulted>)`) when it differs from the last one, and records none under a
+  `--system-prompt` replacement.
+- [ ] 5.3 The print, interactive and ACP composition sites call it on their session.
+- [ ] 5.4 Tests: a chosen and a defaulted class are recorded, a replacement records none, a repeat
+  records once, a class change appends, the record does not replay, and each composition path
+  records it.
+
+## 6. Documentation and archive
+
+- [x] 6.1 Update `docs/dev/guide.md`'s system-prompt section, `docs/dev/eval/doc-search.md` (five
   arms) and `eval/README.md`'s doc-search bullet.
-- [x] 5.2 Write `changes/<pull-request-number>.md` and run `dotnet csharpier format .`.
-- [x] 5.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
+- [ ] 6.2 Document the layer record where the session's prompt sections are documented, and write
+  `changes/<pull-request-number>.md`; run `dotnet csharpier format .`.
+- [ ] 6.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
   archive the change as the last commit.
