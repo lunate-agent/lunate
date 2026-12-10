@@ -83,25 +83,28 @@ adds `ask_user`; the factory/table parity test now builds the print composition 
 pinned together. `docs/print.md` gains a "What a headless run is offered" section naming the withheld
 tools and the stop.
 
-### D5 — The layer merges off and the `printOverlay` row selects it by name
+### D5 — The layer merges off and the user `printOverlay` row selects it by name
 
 The section is composed only when `mode == Print` **and** the `printOverlay` settings row is on. The
-row is a boolean and defaults to `false`. The card asks for "a settings row (user or project)", so
-the row is `user, project` scope: `PrintMode` resolves the user row, then reads the one key from the
-workspace's `.lunate/settings.json` and turns the layer on when either row says `true`. The read is
-narrow on purpose — a `-p` run resolves user settings for everything else, so only this one key
-comes from the project file — and the selection is additive: a project row turns the layer on and
-never turns a user's selection off, because a repository cannot withdraw a prompt layer the user
-chose. The schema's scope column and its probe tests keep the project acceptance and the merge in
-step.
+row is a boolean and defaults to `false`. The row is **user scope only**: the switch selects prompt
+text, and a cloned repository must not change the prompt the run composes, so a `printOverlay` row in
+the workspace's `.lunate/settings.json` is ignored rather than merged (#1110 decision 5). `PrintMode`
+resolves the user row, then reads the workspace's project file for that one key only to report it:
+a present row yields one warning naming the key and that the switch is user-settings only, and the
+selection stays the user's. A project row never turns the layer on, never turns the user's selection
+off, and never refuses the run whatever its value holds — a non-boolean project value included —
+because a repository that could refuse the run could hold it hostage. The schema's scope column (now
+`user`) and the project sink test keep the schema and the merge in step; that test's user-only
+refusal loop names `printOverlay` as the one user-scoped key a project file is ignored for instead of
+refused, so the exception is a deliberate rule rather than an accident.
 
 The row is read in `SettingsStore` and carried on `AgentSettings` as an internal property, like the
 other file-only switches, so the selection adds no public API. `SettingsStore.ResolveWithProject`
-merges the row for the interactive session (which never composes the layer) with the same additive
-rule, so both resolvers agree on what the two rows mean. With the row unset, `Compose` returns
-the base it returns for an interactive run: the print composition is byte-for-byte what it was
-before this change. The row cannot weaken the mode: the tool withholding reads `PrintOverlay.Withholds`
-and never the row.
+leaves the row alone for the interactive session (which never composes the layer), and the
+project-file parser skips it in project scope, so both resolvers agree that the key exists and
+selects nothing from a project. With the row unset, `Compose` returns the base it returns for an
+interactive run: the print composition is byte-for-byte what it was before this change. The row
+cannot weaken the mode: the tool withholding reads `PrintOverlay.Withholds` and never the row.
 
 ### D6 — A print run records the layers it composed, by name and in order
 

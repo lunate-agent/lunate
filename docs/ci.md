@@ -79,8 +79,9 @@ lunate -p --max-cost 2 --json "summarise this diff" > events.jsonl
   ([configuration](configuration.md)).
 - A `-p` run is offered no tool that needs a person: `ask_user`, `todo` and the web tools are
   withheld, and the model continues on a stated assumption. The unattended prompt section is the
-  `print` overlay, off by default and selected by `"printOverlay": true` in the user or project
-  settings file ([print mode](print.md#what-a-headless-run-is-offered)).
+  `print` overlay, off by default and selected by `"printOverlay": true` in the user settings file
+  — a project row is ignored with a warning, because a cloned repository must not change the prompt
+  the run composes ([print mode](print.md#what-a-headless-run-is-offered)).
 
 ## Related
 

@@ -134,11 +134,11 @@ public sealed class PrintModeTests
     }
 
     [Fact]
-    public async Task A_project_settings_row_selects_the_overlay_for_a_print_run()
+    public async Task A_project_settings_row_is_ignored_with_a_warning()
     {
         using var temp = new TempDirectory();
-        // The card lets a user *or a project* select the layer by name, so a `-p` run reads the
-        // row from the workspace's project settings as well as from the user's.
+        // The switch is user-settings only (#1110 decision 5): a cloned repository must not change
+        // the prompt the run composes, so this row is ignored and the run says so.
         Directory.CreateDirectory(temp.File(".lunate"));
         File.WriteAllText(
             temp.File(".lunate/settings.json"),
@@ -153,11 +153,17 @@ public sealed class PrintModeTests
             Prompt = "Hi",
         };
 
-        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
+        (int exitCode, _, string errors) = await PrintModeTestSupport.RunAsync(options);
 
         Assert.Equal(0, exitCode);
-        Assert.EndsWith(PrintOverlay.Text(), client.Requests[0][0].Text, StringComparison.Ordinal);
-        // The session records the selection it ran with, whichever file made it.
+        // Composition unchanged: the base alone, with no overlay section.
+        string system = client.Requests[0][0].Text;
+        Assert.DoesNotContain(PrintOverlay.Text(), system, StringComparison.Ordinal);
+        Assert.DoesNotContain("running unattended", system, StringComparison.Ordinal);
+        // And the ignored row is visible on stderr, naming the key and its scope.
+        Assert.Contains("ignoring 'printOverlay'", errors, StringComparison.Ordinal);
+        Assert.Contains("user-settings only", errors, StringComparison.Ordinal);
+        // The session records what it ran with: the base alone.
         Session session = Session.Load(
             Path.Combine(
                 temp.File("sessions"),
@@ -165,7 +171,7 @@ public sealed class PrintModeTests
             )
         );
         Assert.Equal(
-            "base\nprint",
+            "base",
             Assert
                 .Single(session.Entries.OfType<SessionPromptSectionEntry>(), entry =>
                     string.Equals(entry.Section, "layers", StringComparison.Ordinal)
@@ -175,9 +181,15 @@ public sealed class PrintModeTests
     }
 
     [Fact]
-    public async Task A_non_boolean_project_row_stops_a_print_run()
+    public async Task A_non_boolean_project_row_beside_a_user_row_is_ignored_with_a_warning()
     {
         using var temp = new TempDirectory();
+        // The user chose the layer; the project row is ignored whatever it holds (a non-boolean
+        // one included), so the run keeps the user's selection and warns instead of refusing.
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion":2,"printOverlay":true}"""
+        );
         Directory.CreateDirectory(temp.File(".lunate"));
         File.WriteAllText(
             temp.File(".lunate/settings.json"),
@@ -192,10 +204,12 @@ public sealed class PrintModeTests
             Prompt = "Hi",
         };
 
-        (int exitCode, _, string errors) = await PrintModeTestSupport.RunAsync(options);
+        (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(options);
 
-        Assert.Equal(1, exitCode);
-        Assert.Contains("'printOverlay' must be true or false", errors, StringComparison.Ordinal);
+        Assert.Equal(0, exitCode);
+        Assert.Equal("ok", output);
+        Assert.EndsWith(PrintOverlay.Text(), client.Requests[0][0].Text, StringComparison.Ordinal);
+        Assert.Contains("ignoring 'printOverlay'", errors, StringComparison.Ordinal);
     }
 
     [Fact]

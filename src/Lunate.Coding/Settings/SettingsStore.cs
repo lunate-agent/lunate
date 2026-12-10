@@ -503,17 +503,25 @@ public static partial class SettingsStore
         }
     }
 
-    private static AgentSettings ParseFile(string path, List<string> problems)
+    private static AgentSettings ParseFile(
+        string path,
+        List<string> problems,
+        bool projectScope = false
+    )
     {
         if (!File.Exists(path))
         {
             return new AgentSettings();
         }
 
-        return ParseJson(StoreFile.ReadAllText(path), problems);
+        return ParseJson(StoreFile.ReadAllText(path), problems, projectScope);
     }
 
-    private static AgentSettings ParseJson(string json, List<string> problems)
+    private static AgentSettings ParseJson(
+        string json,
+        List<string> problems,
+        bool projectScope = false
+    )
     {
         var settings = new AgentSettings();
         JsonDocument document;
@@ -649,6 +657,12 @@ public static partial class SettingsStore
                         {
                             BashGuard = ReadBashGuard(property.Value, problems),
                         };
+                        break;
+                    case "printOverlay" when projectScope:
+                        // The switch is user-settings only (#1110 decision 5): a project row is
+                        // ignored, whatever its value, so a cloned repository cannot change the
+                        // prompt the run composes and cannot refuse the run either. A print run
+                        // reports the ignored row as a warning (ResolvePrintOverlay).
                         break;
                     case "printOverlay":
                         settings = settings with

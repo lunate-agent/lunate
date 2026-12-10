@@ -8,12 +8,15 @@ composition SHALL be the base prompt byte for byte; `true` SHALL compose the emb
 after the base prompt. The key SHALL change prompt text only and SHALL NOT change the tool set a print
 run withholds, which is the mode's own. A non-boolean value SHALL be refused at load, naming
 `printOverlay` and that it must be `true` or `false`, and applying no settings. The key SHALL have no
-environment-variable override. It SHALL be accepted in both scopes — the user settings file and a
-project settings file (`user, project`) — because the card lets a user *or a project* select the
-layer by name: a `-p` run SHALL resolve the row from user settings and from the workspace's project
-settings, and either row SHALL turn the layer on. The selection SHALL be additive and SHALL never be
-narrowed by a project: a project row turns the layer on and SHALL NOT turn a user's selection off.
-The key SHALL appear in the generated settings reference like every other accepted key.
+environment-variable override. It SHALL be accepted in the **user settings file only** (`user` scope):
+the switch selects a prompt layer, and a cloned repository must not change the prompt the run composes
+(#1110 decision 5). A `printOverlay` row in the workspace's project settings file SHALL NOT select the
+layer: a print run SHALL ignore it, compose what the user settings file chose, and report exactly one
+warning naming `printOverlay` and that the switch is user-settings only. The project row SHALL NOT
+refuse the run or the project file whatever its JSON value holds — a cloned repository cannot stop a
+run either — so a non-boolean project value is a warning like any other and never a load refusal, and
+a project row SHALL neither turn the layer on nor turn a user's own selection off. The key SHALL
+appear in the generated settings reference like every other accepted key.
 
 #### Scenario: The overlay is off by default
 
@@ -34,23 +37,26 @@ The key SHALL appear in the generated settings reference like every other accept
 - **THEN** loading is refused naming `printOverlay` and that it must be `true` or `false`, and no
   settings are applied
 
-#### Scenario: A project settings file selects the layer
+#### Scenario: A project settings row does not select the layer
 
 - **GIVEN** a user settings file without `printOverlay` and a project settings file setting it to
   `true`
-- **WHEN** settings resolve and a print run composes its prompt
-- **THEN** the project row turns the layer on and the `print` section follows the base prompt
+- **WHEN** a print run composes its prompt
+- **THEN** the composition is the base prompt byte for byte, and the run reports one warning naming
+  `printOverlay` and that the switch is user-settings only
 
-#### Scenario: A non-boolean project setting is refused by its key
-
-- **GIVEN** a project settings file setting `printOverlay` to the string `"yes"`
-- **WHEN** a print run resolves its settings
-- **THEN** the run is refused naming `printOverlay` and that it must be `true` or `false`, and no
-  settings are applied
-
-#### Scenario: A project row never turns the user's selection off
+#### Scenario: A project row does not change the user's selection
 
 - **GIVEN** a user settings file with `printOverlay` set to `true` and a project settings file
   setting it to `false`
 - **WHEN** settings resolve and a print run composes its prompt
-- **THEN** the overlay is on and the `print` section follows the base prompt
+- **THEN** the overlay is on and the `print` section follows the base prompt, and the run reports
+  that it ignored the project row
+
+#### Scenario: A non-boolean project row is ignored, not refused
+
+- **GIVEN** a user settings file with `printOverlay` set to `true` and a project settings file
+  setting it to the string `"yes"`
+- **WHEN** a print run composes its prompt
+- **THEN** the run is not refused, the overlay is on because the user row says so, and one warning
+  names the ignored `printOverlay` row

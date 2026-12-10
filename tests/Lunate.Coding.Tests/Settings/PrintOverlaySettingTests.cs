@@ -4,9 +4,9 @@ namespace Lunate.Coding.Tests;
 
 /// <summary>
 /// The <c>printOverlay</c> settings row selects the <c>print</c> mode layer by name (#1110 decision
-/// 1): it is off when nothing is configured, on only when a row says so, and accepted in both scopes
-/// — a user or a project settings file turns the layer on, and a project never turns a user's
-/// selection off. The row adds no public API.
+/// 1): it is off when nothing is configured, on only when the user row says so, and user scope only —
+/// a project settings row is ignored rather than refused, so a cloned repository neither selects the
+/// layer nor stops the run (#1110 decision 5). The row adds no public API.
 /// </summary>
 public sealed class PrintOverlaySettingTests
 {
@@ -55,7 +55,7 @@ public sealed class PrintOverlaySettingTests
     }
 
     [Fact]
-    public void A_project_settings_file_turns_the_overlay_on()
+    public void A_project_settings_row_does_not_select_the_overlay()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(temp.File("user-settings.json"), """{ "schemaVersion": 2 }""");
@@ -71,11 +71,11 @@ public sealed class PrintOverlaySettingTests
             _ => null
         );
 
-        Assert.True(settings.PrintOverlay);
+        Assert.False(settings.PrintOverlay);
     }
 
     [Fact]
-    public void A_project_row_never_turns_the_user_selection_off()
+    public void A_project_settings_row_does_not_change_the_user_selection()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(
@@ -98,7 +98,7 @@ public sealed class PrintOverlaySettingTests
     }
 
     [Fact]
-    public void A_non_boolean_project_row_is_refused_by_its_key()
+    public void A_non_boolean_project_row_is_ignored_rather_than_refused()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(temp.File("user-settings.json"), """{ "schemaVersion": 2 }""");
@@ -107,20 +107,14 @@ public sealed class PrintOverlaySettingTests
             """{ "schemaVersion": 2, "printOverlay": "yes" }"""
         );
 
-        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
-            SettingsStore.ResolveWithProject(
-                temp.File("user-settings.json"),
-                temp.File("project-settings.json"),
-                [],
-                _ => null
-            )
+        AgentSettings settings = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [],
+            _ => null
         );
 
-        Assert.Contains(
-            "'printOverlay' must be true or false",
-            exception.Message,
-            StringComparison.Ordinal
-        );
+        Assert.False(settings.PrintOverlay);
     }
 
     [Fact]

@@ -51,8 +51,9 @@ The model sees the composed system prompt, your `AGENTS.md` chain, the project n
 `LUNATE.md` when it exists, the session's messages and the tool declarations — trimmed to fit the
 selected model's context window. The prompt is a base plus the layer for the mode the run is in: a
 `-p` run can append an unattended section — the `print` overlay, off by default and selected by the
-`printOverlay` settings row — and always withholds the tools that need a person, while the
-interactive session composes the base alone ([print mode](print.md#what-a-headless-run-is-offered)).
+`printOverlay` row in the user settings file — and always withholds the tools that need a person,
+while the interactive session composes the base alone
+([print mode](print.md#what-a-headless-run-is-offered)).
 A `-p` run's session records the layers it composed, in order, as a `layers` prompt-section entry.
 Lunate keeps a long session inside it without losing the transcript:
 

@@ -88,9 +88,10 @@ public static partial class SettingsStore
         // project can never overlay it (ADR-0035). ValidateProjectScope refuses the section by
         // name before this merge is reached.
         //
-        // The print overlay is the other direction: the card lets a user *or a project* select the
-        // layer by name (#1110), so either row turns it on. The merge is additive because a
-        // repository may select a prompt layer and never withdraw the user's own selection.
+        // printOverlay is absent for the same reason (#1110 decision 5): the switch selects a
+        // prompt layer and is user-settings only, so a cloned repository cannot change the prompt
+        // the run composes. The project row is ignored, not refused, and a print run warns about
+        // it; the user's own selection stands whatever the project file says.
         return user with
         {
             Profiles = profiles,
@@ -98,7 +99,6 @@ public static partial class SettingsStore
             ToolOutputLimit = outputLimit,
             SpillThresholdTokens = spillThreshold,
             Subagents = subagents,
-            PrintOverlay = user.PrintOverlay || project.PrintOverlay,
         };
     }
 

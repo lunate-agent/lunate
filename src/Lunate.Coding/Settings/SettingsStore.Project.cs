@@ -25,7 +25,7 @@ public static partial class SettingsStore
         ValidateProjectScope(projectSettingsPath);
         AgentSettings user = Resolve(userSettingsPath, environment);
         var problems = new List<string>();
-        AgentSettings project = ParseFile(projectSettingsPath, problems);
+        AgentSettings project = ParseFile(projectSettingsPath, problems, projectScope: true);
         if (problems.Count > 0)
         {
             throw new InvalidDataException(
@@ -96,6 +96,9 @@ public static partial class SettingsStore
                         or "usages"
                         or "output"
                         or "subagents"
+                        // Known but inert in a project file: the print overlay is user-settings
+                        // only, so the row is ignored rather than refused (#1110 decision 5). A
+                        // refusal would let a cloned repository stop the run.
                         or "printOverlay"
                     )
                 )
@@ -110,13 +113,13 @@ public static partial class SettingsStore
             if (problems.Count > 0)
             {
                 throw new InvalidDataException(
-                    $"Invalid project settings in '{path}': {string.Join("; ", problems)}. Project settings may reference user providers and profiles, lower limits or select the print overlay only. No settings were applied."
+                    $"Invalid project settings in '{path}': {string.Join("; ", problems)}. Project settings may reference user providers and profiles or lower limits only. No settings were applied."
                 );
             }
         }
 
         var parseProblems = new List<string>();
-        _ = ParseFile(path, parseProblems);
+        _ = ParseFile(path, parseProblems, projectScope: true);
         if (parseProblems.Count > 0)
         {
             throw new InvalidDataException(

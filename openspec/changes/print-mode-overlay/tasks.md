@@ -93,3 +93,20 @@
       `user, project`.
 - [x] 8.4 `docs/print.md`, `docs/ci.md` and `docs/settings.md` name both scopes, `changes/1136.md`
       records the selection, and the re-archive lands as the last commit.
+
+## 9. The rework's user-only switch (review on #1136)
+
+- [x] 9.1 `PrintOverlaySettingTests`: a project settings row does not select the layer, does not
+      change the user's selection, and a non-boolean project row is ignored rather than refused.
+- [x] 9.2 `PrintModeTests`: a project row alone leaves the composition the base byte for byte, with
+      one warning naming the key and the session recording `base`; a user row on beside a
+      non-boolean project row keeps the overlay and warns instead of stopping the run.
+- [x] 9.3 `SettingsStore.ResolvePrintOverlay` returns the user selection plus the ignored row's
+      warning; the project merge no longer carries the row, the project parser skips it in project
+      scope, and `settings-schema.json` (with the generated `docs/settings.md`) marks it `user` only.
+- [x] 9.4 `SettingsSchemaTests`: the project sink no longer resolves the row, and the user-only
+      refusal probe names `printOverlay` as the one ignored-not-refused exception.
+- [x] 9.5 `agent-config` and `agent-loop` deltas state the user-only switch and the warning;
+      `docs/print.md`, `docs/ci.md` and `docs/how-lunate-works.md` match.
+- [x] 9.6 `changes/1136.md` records the user-only switch, `openspec validate --all --strict`, and
+      the re-archive lands as the last commit.
