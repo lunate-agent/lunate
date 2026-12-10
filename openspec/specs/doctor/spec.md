@@ -19,7 +19,9 @@ The bash guard SHALL be resolved the way a session resolves it: from the `bashGu
 guard's own targets, the resolved shell and the working directory, through the guard's one mechanism
 probe. When the setting is off it SHALL read `none`/`not run`/`disabled` and no probe SHALL run. The
 tool list SHALL be the built-in print-path set the settings select and this environment can
-register — the core registry names, `ask_user`, the enabled `tools.extra` names, `generate_image`
+register — the core registry names a print run registers (which exclude `ask_user`, `todo`,
+`web_search` and `web_fetch`, because the print mode overlay withholds them), the enabled
+`tools.extra` names, `generate_image`
 when `usages.image` resolves and its credential is available, and `decide` when `decisions.tool` is
 on and `decisions.profile` resolves. A configured name whose usage does not resolve here —
 `semantic_search` without a resolved embeddings binding or without its usage credential, a bound
@@ -63,8 +65,9 @@ only when a run starts and SHALL NOT be listed.
 - **GIVEN** a settings file with `tools.extra` naming `grep` and `semantic_search` and
   `usages.embeddings` bound to an embeddings profile that resolves
 - **WHEN** `lunate doctor` runs
-- **THEN** the tool list carries `read`, `write`, `edit`, `bash`, `bash_output`, `bash_kill`, `todo`,
-  `remember`, `web_search`, `web_fetch`, `ask_user`, `grep` and `semantic_search`
+- **THEN** the tool list carries `read`, `write`, `edit`, `bash`, `bash_output`, `bash_kill`,
+  `remember`, `grep` and `semantic_search`
+- **AND** it carries none of `ask_user`, `todo`, `web_search` and `web_fetch`
 - **AND** the report lists no tool as not offered
 - **AND** the list carries no description, argument schema or tool result
 
