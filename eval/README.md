@@ -403,7 +403,9 @@ that names `HTTP 401` (kind `auth`), `HTTP 402` (kind `billing`) or a provider q
 and the rest of the log are not evidence: a test suite that prints a 402 cannot stop a run. The
 instance's row carries the provider's message instead of `exit 1` or `empty patch`, the arm stops
 after the instance in flight — no further instance starts, so the rest of the sample leaves no
-0-step rows — and the run exits 1. `summary.json` carries the failure at the top level as
+0-step rows — and the run exits 1. A `--arm all` run starts no baseline arm after that wall: the
+wall is the run's, not one arm's, so nothing behind it spends on it. `summary.json` carries the
+failure at the top level as
 `infraFailure: {kind, status, message, remaining, provider, arm, instanceId}`, where `remaining` is
 the balance the pre-flight read before spending, and `summary.md` prints it beside the short-arm
 line. The arm is still short of the sample, so the attempted/sample counts stay as they were. The

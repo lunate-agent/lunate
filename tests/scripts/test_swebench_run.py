@@ -2700,14 +2700,41 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
                 stack.enter_context(
                     mock.patch.object(swebench_run, "run_lunate_instance", side_effect=runner)
                 )
+            if "baseline_runner" in options:
+                stack.enter_context(
+                    mock.patch.object(
+                        swebench_run,
+                        "run_baseline_instance",
+                        side_effect=options["baseline_runner"],
+                    )
+                )
+            elif runner is not None:
                 stack.enter_context(
                     mock.patch.object(swebench_run, "run_baseline_instance", side_effect=runner)
                 )
             stack.enter_context(mock.patch.object(swebench_run, "preflight_collector"))
-            stack.enter_context(mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "test-key"}))
+            if options.get("credential", "test-key") is None:
+                stack.enter_context(self.without_credential())
+            else:
+                stack.enter_context(
+                    mock.patch.dict(
+                        os.environ,
+                        {"OPENROUTER_API_KEY": str(options.get("credential", "test-key"))},
+                    )
+                )
             stack.enter_context(contextlib.redirect_stderr(output))
             code = swebench_run.main(arguments)
         return code, output.getvalue()
+
+    @contextlib.contextmanager
+    def without_credential(self):
+        """The environment an unattended box has: the arm's provider credential is not set."""
+        saved = os.environ.pop("OPENROUTER_API_KEY", None)
+        try:
+            yield
+        finally:
+            if saved is not None:
+                os.environ["OPENROUTER_API_KEY"] = saved
 
     def test_a_balance_below_the_cap_refuses_before_any_instance(self) -> None:
         calls: list[str] = []
@@ -2842,6 +2869,117 @@ output = Path(value("--output-dir")) / value("--run-id")
         self.assertIn("infrastructure failure", markdown)
         self.assertIn("HTTP 402", markdown)
         self.assertIn("$2.46", markdown)
+
+    def test_a_missing_credential_is_recorded_unchecked_and_the_sample_starts(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            stub = StubProvider(200, self.CREDITS)
+            with stub as url:
+                config = self.write_run(root, ["alpha__one-1"], balance=self.balance(url))
+                code, errors = self.run_with(root, config, runner, credential=None)
+                requests = list(stub.requests)
+
+            arm = json.loads((root / "run-1.lunate.json").read_text(encoding="utf-8"))
+            preflight = json.loads(
+                (
+                    root
+                    / "work"
+                    / "run-1"
+                    / "preflight"
+                    / "balance"
+                    / "balance.json"
+                ).read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual(["alpha__one-1"], calls)
+        self.assertEqual([], requests)
+        record = preflight[0]
+        self.assertFalse(record["checked"])
+        self.assertIn("OPENROUTER_API_KEY", record["reason"])
+        self.assertEqual("openrouter", record["provider"])
+        self.assertFalse(arm["balance"][0]["checked"])
+        self.assertIn("not checked", errors)
+
+    def test_a_billing_wall_in_the_lunate_arm_starts_no_baseline_instance(self) -> None:
+        lunate_calls: list[str] = []
+        baseline_calls: list[str] = []
+
+        def lunate(definition, instance_id, model, work_root, remaining):
+            lunate_calls.append(instance_id)
+            return {
+                "instanceId": instance_id,
+                "resolved": False,
+                "spendUsd": 0.1,
+                "failure": "provider billing error: HTTP 402 Payment Required",
+                "infraFailure": {
+                    "kind": "billing",
+                    "status": 402,
+                    "message": "HTTP 402 Payment Required",
+                    "source": "trajectory",
+                },
+            }
+
+        def baseline(definition, instance_id, model, work_root, remaining=0.0):
+            baseline_calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with StubProvider(200, self.CREDITS) as url:
+                config = self.write_run(
+                    root,
+                    ["alpha__one-1", "beta__two-2", "gamma__three-3"],
+                    cap=1.0,
+                    balance=self.balance(url),
+                )
+                code, errors = self.run_with(
+                    root, config, lunate, arm="all", baseline_runner=baseline
+                )
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            baseline_written = (root / "run-1.baseline.json").exists()
+            baseline_tree = (root / "work" / "run-1" / "baseline").exists()
+
+        self.assertEqual(1, code, errors)
+        self.assertEqual(["alpha__one-1"], lunate_calls)
+        self.assertEqual([], baseline_calls)
+        self.assertFalse(baseline_written)
+        self.assertFalse(baseline_tree)
+        self.assertEqual("billing", summary["infraFailure"]["kind"])
+        self.assertTrue(summary["failed"])
+        self.assertIn("not started", errors)
+
+    def test_a_provider_without_an_endpoint_is_recorded_unchecked(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining=0.0):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, ["alpha__one-1"])
+            code, errors = self.run_with(
+                root, config, runner, arm="all", baseline_runner=runner
+            )
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual(["alpha__one-1"], calls)
+        record = summary["balance"][0]
+        self.assertEqual("openrouter", record["provider"])
+        self.assertFalse(record["checked"])
+        self.assertIn("no providerBalance endpoint", record["reason"])
+        self.assertIn("was not checked", markdown)
 
     def test_a_401_is_recorded_as_authentication(self) -> None:
         run_dir = self.write_instance(

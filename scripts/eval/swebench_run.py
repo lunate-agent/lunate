@@ -83,9 +83,10 @@ def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> 
     The cap bounds what the harness spends, not whether the provider can serve it: the 2026-12-09
     run started with $2.46 left of a $60 balance and spent its cap on HTTP 402 refusals. One GET
     per distinct provider, with the arm's own credential by name, is cheaper than any instance. A
-    provider the definition names no endpoint for is recorded as unchecked rather than assumed
-    sufficient; a configured endpoint that cannot answer refuses, because a run that cannot
-    certify its balance is the run this guards (#1131).
+    provider the definition names no endpoint for, or whose credential variable is not in the
+    environment, is recorded as unchecked rather than assumed sufficient; a configured endpoint that
+    cannot answer refuses, because a run that cannot certify its balance is the run this
+    guards (#1131).
     """
     cap = float(definition["limits"]["maxCostUsd"])
     endpoints = definition.get("providerBalance") or {}
@@ -106,6 +107,20 @@ def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> 
             records.append({"provider": provider, "checked": False, "reason": reason})
             continue
         credential = arm_credential_for(model, "main")
+        if not os.environ.get(credential):
+            # A provider this run holds no credential for is not asked: the arm's own instances
+            # fail on the same missing credential, so the record says unchecked rather than the
+            # run stopping on a request it could not have made (#1131).
+            reason = (
+                f"the credential variable '{credential}' is not set, so '{provider}' cannot be "
+                "asked for its remaining balance"
+            )
+            print(
+                f"swebench-run: provider balance not checked for '{provider}': {reason}",
+                file=sys.stderr,
+            )
+            records.append({"provider": provider, "checked": False, "reason": reason})
+            continue
         try:
             record = read_balance(provider, endpoint, credential, os.environ)
         except BalanceError as error:
@@ -757,7 +772,15 @@ def main(argv: list[str] | None = None) -> int:
         else:
             previous_spent = 0.0
     if args.arm in ("baseline", "all"):
-        if previous_spent is None:
+        if infra_failure is not None:
+            # A billing/auth wall stops the run, not just its arm: the baseline behind it would
+            # spend on the same wall and start instances after the stop (#1131).
+            print(
+                "swebench-run: the run stopped on a provider "
+                f"{infra_failure.get('kind')} wall, so the baseline arm is not started",
+                file=sys.stderr,
+            )
+        elif previous_spent is None:
             print(
                 "swebench-run: the Lunate arm has an unpriced instance, so the cap cannot be "
                 "certified; not starting the baseline",
