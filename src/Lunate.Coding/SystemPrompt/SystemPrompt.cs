@@ -11,7 +11,8 @@ namespace Lunate.Coding;
 /// notes. Plain <see cref="string.Replace(string, string, StringComparison)"/> is used deliberately
 /// - braces in prose or in user instruction files must never throw, so no formatting engine is
 /// involved. Both the <c>AGENTS.md</c> blocks and the notes enter as one substituted value, so
-/// neither user text is rescanned for tokens.
+/// neither user text is rescanned for tokens. The prompt class's shipped overlay, when there is
+/// one, follows the base as its own section (ADR-0048).
 /// </summary>
 public static class SystemPrompt
 {
@@ -23,7 +24,8 @@ public static class SystemPrompt
         Workspace workspace,
         IReadOnlyList<string> toolNames,
         ShellResolver? shellResolver = null,
-        DateTimeOffset? now = null
+        DateTimeOffset? now = null,
+        string? promptClass = null
     )
     {
         ArgumentNullException.ThrowIfNull(workspace);
@@ -44,7 +46,7 @@ public static class SystemPrompt
         );
 
         // The AGENTS.md content is substituted last so user text is never rescanned for tokens.
-        return ReadTemplate()
+        string basePrompt = ReadTemplate()
             .Replace("{cwd}", workspace.WorktreeRoot, StringComparison.Ordinal)
             .Replace("{os}", RuntimeInformation.OSDescription, StringComparison.Ordinal)
             .Replace("{shell}", shell, StringComparison.Ordinal)
@@ -52,6 +54,8 @@ public static class SystemPrompt
             .Replace("{date}", date, StringComparison.Ordinal)
             .Replace("{agents}", project, StringComparison.Ordinal)
             .TrimEnd();
+        string overlay = ReadClassOverlay(promptClass).Trim();
+        return overlay.Length == 0 ? basePrompt : basePrompt + "\n\n" + overlay;
     }
 
     /// <summary>
@@ -64,16 +68,18 @@ public static class SystemPrompt
         IReadOnlyList<string> toolNames,
         LaunchOptions directives,
         ShellResolver? shellResolver = null,
-        DateTimeOffset? now = null
+        DateTimeOffset? now = null,
+        string? promptClass = null
     )
     {
         ArgumentNullException.ThrowIfNull(directives);
 
-        // The replacement is the caller's whole contract: no template and no tool conventions.
+        // The replacement is the caller's whole contract: no template, no class overlay and no
+        // tool conventions.
         // An append still follows it, so both explicit flags are honoured.
         string composed = directives.SystemPrompt is { } replacement
             ? replacement
-            : Compose(workspace, toolNames, shellResolver, now);
+            : Compose(workspace, toolNames, shellResolver, now, promptClass);
         return directives.AppendSystemPrompt is { } appended
             ? composed + "\n\n" + appended
             : composed;
@@ -131,6 +137,31 @@ public static class SystemPrompt
             throw new InvalidOperationException(
                 $"The embedded resource '{EmbeddedResourceName}' was not found."
             );
+        }
+
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// The class overlay a prompt class ships, or empty when that class ships none. Only a shipped
+    /// overlay adds text, so an unset, <c>standard</c> or unknown class composes the base alone; a
+    /// shipped overlay that is missing from the assembly fails loudly rather than silently
+    /// shipping a class without its text.
+    /// </summary>
+    private static string ReadClassOverlay(string? promptClass)
+    {
+        string resolved = PromptClasses.Resolve(promptClass);
+        if (!PromptClasses.Shipped.Contains(resolved, StringComparer.Ordinal))
+        {
+            return "";
+        }
+
+        string name = PromptClasses.ResourceName(resolved);
+        using Stream? stream = typeof(SystemPrompt).Assembly.GetManifestResourceStream(name);
+        if (stream is null)
+        {
+            throw new InvalidOperationException($"The embedded resource '{name}' was not found.");
         }
 
         using var reader = new StreamReader(stream);

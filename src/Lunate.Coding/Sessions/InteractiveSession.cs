@@ -1112,7 +1112,8 @@ internal sealed partial class InteractiveSession : IDisposable
             SystemPrompt = SystemPrompt.Compose(
                 _workspace,
                 toolNames,
-                SystemPrompt.Directives(_options.Launch, _session)
+                SystemPrompt.Directives(_options.Launch, _session),
+                promptClass: PromptClasses.ForProfile(_settings, chatModel?.ProfileName)
             ),
             PromptSections = _skillSection is { } skills
                 ? [new AgentPromptSection("skills", skills)]

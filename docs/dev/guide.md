@@ -450,6 +450,7 @@ One folder per case: `input` file, `request.json`, and `expected` file or `expec
 
 - One embedded `system-prompt.md`, under 1,000 tokens: who the agent is, the ten tools, "read before you edit", "run the build or tests after changes".
 - Appended at runtime: OS, shell, working directory, date, the content of `AGENTS.md` files found from the repo root down to the working directory, and the project notes from `LUNATE.md` (after `AGENTS.md`, under an 8,000-character read budget).
+- On top of the base, the shipped **class overlay** for the profile's `promptClass` (`frontier`, `standard`, `small`), as its own section after the base; an unset class is `standard` and composes the base alone. The 1,000-token ceiling covers Lunate's own text, overlay included. The composition is ADR-0048's first layer; the family tweak, the mode overlay and the session's layer record are still owed.
 
 First draft of `system-prompt.md` (T-16 refines it and asserts the token budget):
 

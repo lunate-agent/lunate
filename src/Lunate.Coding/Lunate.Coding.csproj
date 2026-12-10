@@ -55,6 +55,13 @@
 
     <ItemGroup>
         <EmbeddedResource Include="system-prompt.md" LogicalName="Lunate.Coding.system-prompt.md" />
+        <!-- The prompt classes' overlays travel in the binary (ADR-0048): a release changes them,
+             never a file on disk, a setting or a remote source. A class without a file composes
+             the base alone, so the list stays exactly the overlays that ship. -->
+        <EmbeddedResource
+            Include="overlays/*.md"
+            LogicalName="Lunate.Coding.overlays.%(Filename)%(Extension)"
+        />
         <!-- The settings schema backs the docs-reference region scripts/docs-sync renders and
              tests the parser against; the same on-disk file both sides read. -->
         <EmbeddedResource

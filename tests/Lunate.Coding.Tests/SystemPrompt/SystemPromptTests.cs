@@ -54,20 +54,95 @@ public sealed class SystemPromptTests
         using var temp = new TempDirectory();
         var workspace = new Workspace(temp.Root);
 
-        string prompt = SystemPrompt.Compose(
+        // Budget heuristic (design): English prose averages about four characters per
+        // token; no tokenizer dependency. The ceiling covers Lunate's own text, so every shipped
+        // class overlay is measured with the base it is composed onto (ADR-0048 decision 7).
+        foreach (
+            string? promptClass in PromptClasses
+                .All.Prepend<string?>(null)
+                .Concat(PromptClasses.Shipped)
+        )
+        {
+            string prompt = SystemPrompt.Compose(
+                workspace,
+                DefaultTools,
+                new ShellResolver("/bin/bash"),
+                promptClass: promptClass
+            );
+
+            int estimatedTokens = prompt.Length / 4;
+            Assert.True(
+                estimatedTokens < 1000,
+                $"class '{promptClass ?? "unset"}' estimated {estimatedTokens} tokens"
+            );
+            Assert.True(
+                estimatedTokens < 750,
+                $"class '{promptClass ?? "unset"}' estimated {estimatedTokens} tokens: headroom too small"
+            );
+        }
+    }
+
+    [Fact]
+    public void The_class_overlay_follows_the_base_prompt()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+
+        string basePrompt = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/bash")
+        );
+        string small = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/bash"),
+            promptClass: PromptClasses.Small
+        );
+
+        Assert.StartsWith(basePrompt, small, StringComparison.Ordinal);
+        Assert.Contains(
+            "find the file that owns it first",
+            small,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.DoesNotContain(
+            "find the file that owns it first",
+            basePrompt,
+            StringComparison.OrdinalIgnoreCase
+        );
+        // The overlay is a section after the base, never merged into the rules above it.
+        Assert.True(
+            small.Length > basePrompt.Length,
+            "the class overlay added no text to the composed prompt"
+        );
+        Assert.StartsWith(basePrompt + "\n\n", small, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_class_without_an_overlay_composes_the_base_alone()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+
+        string unset = SystemPrompt.Compose(
             workspace,
             DefaultTools,
             new ShellResolver("/bin/bash")
         );
 
-        // Budget heuristic (design): English prose averages about four characters per
-        // token; no tokenizer dependency. The template keeps headroom below the cap.
-        int estimatedTokens = prompt.Length / 4;
-        Assert.True(estimatedTokens < 1000, $"estimated {estimatedTokens} tokens");
-        Assert.True(
-            estimatedTokens < 750,
-            $"estimated {estimatedTokens} tokens: headroom too small"
-        );
+        foreach (string promptClass in PromptClasses.All.Except(PromptClasses.Shipped))
+        {
+            Assert.Equal(
+                unset,
+                SystemPrompt.Compose(
+                    workspace,
+                    DefaultTools,
+                    new ShellResolver("/bin/bash"),
+                    promptClass: promptClass
+                )
+            );
+        }
     }
 
     [Fact]

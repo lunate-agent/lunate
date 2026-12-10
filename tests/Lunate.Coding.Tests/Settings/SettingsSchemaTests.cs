@@ -88,6 +88,7 @@ public sealed partial class SettingsSchemaTests
         ["providers.*.catalogName"] = "Probe",
         ["providers.*.region"] = "eu",
         ["profiles.*.apiFamily"] = "openai-chat",
+        ["profiles.*.promptClass"] = "small",
         ["profiles.*.description"] = "A profile's purpose.",
         ["profiles.*.provider"] = ProbeProvider,
         ["profiles.*.model"] = ProbeModel,

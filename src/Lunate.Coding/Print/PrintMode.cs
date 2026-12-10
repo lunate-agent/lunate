@@ -986,7 +986,8 @@ internal static class PrintMode
             SystemPrompt = SystemPrompt.Compose(
                 workspace,
                 ToolNames(),
-                SystemPrompt.Directives(options.Launch, session)
+                SystemPrompt.Directives(options.Launch, session),
+                promptClass: PromptClasses.ForProfile(settings, chat.Profile?.Profile.Name)
             ),
             PromptSections =
                 skills.Index.Text.Length > 0

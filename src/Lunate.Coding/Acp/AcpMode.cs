@@ -477,7 +477,8 @@ internal static class AcpMode
             SystemPrompt = SystemPrompt.Compose(
                 workspace,
                 ToolNames(),
-                SystemPrompt.Directives(directives, session)
+                SystemPrompt.Directives(directives, session),
+                promptClass: PromptClasses.ForProfile(effective, chat.Profile?.Profile.Name)
             ),
             WorkingDirectory = workspace.WorktreeRoot,
             ToolOutputLimit = effective.ToolOutputLimit,
