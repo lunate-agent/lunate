@@ -188,6 +188,7 @@ def fetch_json(url: str, headers: dict, timeout: float) -> object:
             status = response.status
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
+        error.close()
         raise BalanceError(
             f"HTTP {error.code} from {url}: {_clip(body) or error.reason}"
         ) from error

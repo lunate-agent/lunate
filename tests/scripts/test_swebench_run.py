@@ -2734,6 +2734,25 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
         self.assertNotIn("run-1.lunate.json", files)
         self.assertNotIn("summary.json", files)
 
+    def test_an_unreadable_balance_stops_the_run_before_spend(self) -> None:
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return self.row(instance_id)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with StubProvider(500, {"error": "provider unavailable"}) as url:
+                config = self.write_run(root, ["alpha__one-1"], balance=self.balance(url))
+                code, errors = self.run_with(root, config, runner)
+
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        self.assertIn("openrouter", errors)
+        self.assertIn(f"{url}/credits", errors)
+        self.assertIn("HTTP 500", errors)
+
     def test_a_balance_at_the_cap_starts_the_sample(self) -> None:
         calls: list[str] = []
 

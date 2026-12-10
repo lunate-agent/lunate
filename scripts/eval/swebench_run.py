@@ -109,7 +109,9 @@ def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> 
         try:
             record = read_balance(provider, endpoint, credential, os.environ)
         except BalanceError as error:
-            raise PreflightError(f"provider balance pre-flight failed: {error}") from error
+            raise PreflightError(
+                f"provider balance pre-flight failed for '{provider}': {error}"
+            ) from error
         record["checked"] = True
         records.append(record)
         refusal = balance_refusal(record, cap)
