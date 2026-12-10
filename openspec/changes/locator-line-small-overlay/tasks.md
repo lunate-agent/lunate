@@ -60,10 +60,5 @@
 - [x] 6.4 Reconcile the class layer with the `-p` mode overlay (#1136): the class overlay composes
   on every path and before any mode layer, and its `prompt-class` record is a separate entry from
   the mode layer's `layers` record. The design and both delta specs state the coordination.
-- [x] 6.5 Merge `origin/main` (#1136's `-p` mode overlay) and reconcile the two layers: the
-  composition is base, class overlay, mode overlay; a print run records both the class's
-  `prompt-class` entry and the mode's `layers` entry; and the delta amends `Mode overlays` and
-  `Prompt-layer record` so "no mode overlay" never reads as "no class overlay" on the interactive
-  and ACP paths.
-- [x] 6.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
+- [ ] 6.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
   archive the change as the last commit.
