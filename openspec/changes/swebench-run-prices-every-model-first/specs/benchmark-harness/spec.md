@@ -95,11 +95,11 @@ state the entry's rate. A merge pass SHALL spend nothing and therefore SHALL NOT
 - **WHEN** the orchestrator resolves the run's prices
 - **THEN** the model resolves from that entry, the record names the source as the definition, and the sample starts
 
-#### Scenario: An explicit price entry is the rate the run charges
+#### Scenario: A definition price is the rate the run charges
 
-- **GIVEN** a run definition whose decision arm states a `pricing` entry for its decision model and whose prepared home carries an embeddings overlay
-- **WHEN** the orchestrator records an instance's spend and prepares the home
-- **THEN** the decision model's records are charged at the entry's rate and the overlay states that same rate, so the price the pre-flight accepted is the price the run accounts at
+- **GIVEN** a run definition whose decision arm prices its decision model and whose semantic-search-on arm prices its embeddings model, each with a `pricing` entry
+- **WHEN** the orchestrator records an instance's spend and prepares that arm's home
+- **THEN** the decision model's records are charged at its entry's rate rather than at the price the product stamped, and the overlay the home carries states the embeddings entry's rate, so the price the pre-flight accepted is the price the run accounts at
 
 #### Scenario: A catalog price is enough
 
