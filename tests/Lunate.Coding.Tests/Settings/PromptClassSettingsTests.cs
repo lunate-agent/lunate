@@ -114,6 +114,47 @@ public sealed class PromptClassSettingsTests
     }
 
     [Fact]
+    public void The_selected_profiles_class_is_the_composed_one()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "everyday": { "provider": "gateway", "model": "vendor/model-x", "promptClass": "frontier" },
+                "cheap": { "provider": "gateway", "model": "vendor/model-x", "promptClass": "small" }
+              },
+              "usages": { "chat": "everyday" }
+            }
+            """
+        );
+        File.WriteAllText(
+            temp.File("models.json"),
+            """
+            { "schemaVersion": 2, "models": [
+              { "id": "vendor/model-x", "provider": "openrouter", "contextWindow": 64000, "supportsTools": true }
+            ] }
+            """
+        );
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), _ => null);
+        ModelCatalog catalog = ModelCatalog.Load(temp.File("models.json"));
+
+        // --model selects a profile by name, exactly as the launch path does; the class then comes
+        // from that profile, not from the usage the file happened to configure.
+        ResolvedModelProfile selected = ModelSelectionResolver.ResolveChatModel(
+            "cheap",
+            settings,
+            [Provider("gateway")],
+            catalog
+        );
+
+        Assert.Equal("cheap", selected.Profile.Name);
+        Assert.Equal(PromptClasses.Small, PromptClasses.ForProfile(settings, selected.Profile.Name));
+    }
+
+    [Fact]
     public void Only_the_three_shipped_classes_are_known()
     {
         Assert.Equal(["frontier", "standard", "small"], PromptClasses.All);
