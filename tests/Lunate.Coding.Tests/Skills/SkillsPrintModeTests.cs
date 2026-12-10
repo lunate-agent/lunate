@@ -74,12 +74,14 @@ public sealed class SkillsPrintModeTests
             .Single(client.Requests[0], message => message.Role == ChatRole.System)
             .Text;
         Assert.Contains("- greek: Does a thing", system, StringComparison.Ordinal);
-        // And the session records the section for replay.
+        // And the session records the section for replay, after the layer record.
         string path = Assert.Single(Directory.GetFiles(temp.File("sessions"), "*.jsonl"));
-        SessionPromptSectionEntry section = Assert.Single(
-            Session.Load(path).Entries.OfType<SessionPromptSectionEntry>()
-        );
-        Assert.Equal("skills", section.Section);
+        SessionPromptSectionEntry[] sections =
+        [
+            .. Session.Load(path).Entries.OfType<SessionPromptSectionEntry>(),
+        ];
+        Assert.Equal(["layers", "skills"], sections.Select(entry => entry.Section));
+        SessionPromptSectionEntry section = sections[1];
         Assert.Contains("- greek:", section.Text, StringComparison.Ordinal);
     }
 
@@ -140,7 +142,10 @@ public sealed class SkillsPrintModeTests
         [
             .. Session.Load(path).Entries.OfType<SessionPromptSectionEntry>(),
         ];
-        Assert.Equal(["system-append", "skills"], sections.Select(entry => entry.Section));
+        Assert.Equal(
+            ["system-append", "layers", "skills"],
+            sections.Select(entry => entry.Section)
+        );
     }
 
     [Fact]

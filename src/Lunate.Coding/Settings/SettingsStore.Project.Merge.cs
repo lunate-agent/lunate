@@ -90,6 +90,11 @@ public static partial class SettingsStore
         // Whether the meter runs is a layer effect (ADR-0048 decision 2), so a project may set it
         // like a user layer does. The project's fields replace the user's for the same field, and
         // its rows compose after the user's rows, so a project correction wins for what it names.
+        //
+        // printOverlay is absent for the same reason (#1110 decision 5): the switch selects a
+        // prompt layer and is user-settings only, so a cloned repository cannot change the prompt
+        // the run composes. The project row is ignored, not refused, and a print run warns about
+        // it; the user's own selection stands whatever the project file says.
         return user with
         {
             Profiles = profiles,
