@@ -1107,13 +1107,23 @@ internal sealed partial class InteractiveSession : IDisposable
             toolNames.Add("decide");
         }
 
+        // The class layer the selected chat profile carries is composed and recorded on the
+        // session before the harness is built: the record is what a later reader of the session
+        // file sees, and a /model switch that changes the class appends the new one (ADR-0048).
+        LaunchOptions directives = SystemPrompt.Directives(_options.Launch, _session);
+        PromptClasses.Selection promptClass = PromptClasses.Select(
+            _settings,
+            chatModel?.ProfileName
+        );
+        SystemPrompt.RecordLayer(_session, directives, promptClass);
+
         var harnessOptions = new AgentHarnessOptions
         {
             SystemPrompt = SystemPrompt.Compose(
                 _workspace,
                 toolNames,
-                SystemPrompt.Directives(_options.Launch, _session),
-                promptClass: PromptClasses.ForProfile(_settings, chatModel?.ProfileName)
+                directives,
+                promptClass: promptClass.Class
             ),
             PromptSections = _skillSection is { } skills
                 ? [new AgentPromptSection("skills", skills)]

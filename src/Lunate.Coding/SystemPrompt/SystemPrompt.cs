@@ -19,6 +19,9 @@ public static class SystemPrompt
     /// <summary>The logical name of the embedded template resource.</summary>
     public const string EmbeddedResourceName = "Lunate.Coding.system-prompt.md";
 
+    /// <summary>The prompt-section name that carries the composed class layer.</summary>
+    private const string LayerSection = "prompt-class";
+
     /// <summary>Composes the prompt for a workspace; <paramref name="toolNames"/> is in registration order.</summary>
     public static string Compose(
         Workspace workspace,
@@ -107,6 +110,45 @@ public static class SystemPrompt
     }
 
     /// <summary>
+    /// Records the prompt layers a composition ran with (ADR-0048 decision 5) as a
+    /// <c>prompt-class</c> prompt section: the class layer's resolved name and whether the profile
+    /// chose it or a default named it. Only a layer that contributed text is recorded — a class
+    /// that ships no overlay adds no section to the prompt, so it adds none to the session either,
+    /// and the composition of an unset class stays byte for byte what it was, session included. The
+    /// entry rides the existing prompt-section record, so the session format does not move, and it
+    /// is never replayed as instruction — a resume recomposes from the current binary and records
+    /// the layers it now runs with. A replacement directive composes no layer, so it records none.
+    /// The section is appended only when it differs from the last one, so a recomposition with the
+    /// same layer adds no duplicate and one that resolves a different record appends the new one.
+    /// </summary>
+    internal static void RecordLayer(
+        Session? session,
+        LaunchOptions directives,
+        PromptClasses.Selection selection
+    )
+    {
+        ArgumentNullException.ThrowIfNull(directives);
+        if (
+            session is null
+            || directives.SystemPrompt is not null
+            || !PromptClasses.ShipsOverlay(selection.Class)
+        )
+        {
+            return;
+        }
+
+        SessionPromptSectionEntry? last = session
+            .Entries.OfType<SessionPromptSectionEntry>()
+            .LastOrDefault(entry =>
+                string.Equals(entry.Section, LayerSection, StringComparison.Ordinal)
+            );
+        if (last is null || !string.Equals(last.Text, selection.Record, StringComparison.Ordinal))
+        {
+            session.AppendPromptSection(LayerSection, selection.Record);
+        }
+    }
+
+    /// <summary>
     /// The effective directives for a run: an explicit CLI directive wins over the latest recorded
     /// section, which wins over the composed prompt (design D5).
     /// </summary>
@@ -152,7 +194,7 @@ public static class SystemPrompt
     private static string ReadClassOverlay(string? promptClass)
     {
         string resolved = PromptClasses.Resolve(promptClass);
-        if (!PromptClasses.Shipped.Contains(resolved, StringComparer.Ordinal))
+        if (!PromptClasses.ShipsOverlay(resolved))
         {
             return "";
         }

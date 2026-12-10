@@ -1,4 +1,5 @@
 using Lunate.Agent;
+using Lunate.Ai;
 using Lunate.Protocols;
 
 namespace Lunate.Coding.Tests;
@@ -73,5 +74,46 @@ public sealed class AcpSystemPromptTests
                 Assert.Equal("the acp appendix", entry.Text);
             }
         );
+    }
+
+    [Fact]
+    public void An_acp_session_records_the_class_it_composed_with()
+    {
+        using var temp = new TempDirectory();
+        ChatUsageProfileTestSupport.SaveProvider(temp);
+        var workspace = new Workspace(temp.Root);
+        AgentSettings settings = ChatUsageProfileTestSupport.Settings() with
+        {
+            Profiles = new Dictionary<string, ModelProfile>(StringComparer.Ordinal)
+            {
+                ["main"] = new(
+                    "main",
+                    "gateway",
+                    ChatUsageProfileTestSupport.ModelId,
+                    PromptClass: "small"
+                ),
+            },
+        };
+
+        _ = AcpMode.CreateHarness(
+            new AcpSessionContext(workspace.WorktreeRoot, null, null),
+            null,
+            [],
+            [],
+            new LaunchOptions(),
+            new FakeChatClientFactory(new ScriptedChatClient()),
+            temp.File("sessions"),
+            settings: settings,
+            authPath: temp.File("auth.json")
+        );
+
+        Session session = Session.Load(
+            Assert.Single(Directory.GetFiles(temp.File("sessions"), "*.jsonl"))
+        );
+        SessionPromptSectionEntry section = Assert.Single(
+            session.Entries.OfType<SessionPromptSectionEntry>()
+        );
+        Assert.Equal("prompt-class", section.Section);
+        Assert.Equal("small (chosen)", section.Text);
     }
 }

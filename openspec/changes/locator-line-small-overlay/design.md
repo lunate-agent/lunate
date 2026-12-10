@@ -71,19 +71,22 @@ budget covers Lunate's text only is already what the test measures.
 ### The session records the class layer it composed with
 
 ADR-0048 decision 5 asks for the layers a session ran with to be recorded, and the card's
-acceptance names that record, so this change writes it for the one layer that exists. The record
+acceptance names that record, so this change writes it for the one layer that exists. Both speak of
+layers that **contributed**, which is why a class that ships no overlay records nothing: the record
+says what the run composed, so an unset class leaves the session exactly as it was, and the card's
+"off is byte for byte the current one" holds for the file as well as for the prompt. The record
 rides the existing prompt-section entry (`SessionPromptSectionEntry`), which ADR-0048 names as its
 vehicle, so the session format and schema do not move and an older binary still loads the file: a
 `prompt-class` section whose text is `<class> (<chosen|defaulted>)`. The words are the ADR's own
-(`defaulted or chosen`), so a reader sees the fallback rather than a second inference.
+(`defaulted or chosen`), so a reader sees the fallback rather than a second inference; today only a
+profile can name a class that ships, and that is `chosen` — `defaulted` is what the per-family
+defaults will write when they name a shipped class.
 
 It is written where the prompt is composed — `SystemPrompt.RecordLayer`, called beside each of the
 three `Compose` call sites with the session that composition belongs to — not at session creation:
 the class comes from the chat profile the run resolved, and a `/model` switch composes again. The
 same rule as the `skills` section keeps the file quiet: append only when the record differs from
-the last one. A `--system-prompt` replacement composes no layer, so it records none; a class the
-profile names is `chosen` even when it ships no overlay, and an absent value is `defaulted`, because
-the record says what the run selected, never what it guessed.
+the last one. A `--system-prompt` replacement composes no layer either, so it records none.
 
 Alternative: a new session entry type — rejected, because ADR-0048 names the prompt-section entry
 and a new type would be a schema change the record does not need.

@@ -472,13 +472,23 @@ internal static class AcpMode
         // composition error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
+        // The class the selected chat profile carries is composed and recorded on the session
+        // before the harness is built: the record is what a later reader of the session file
+        // sees (ADR-0048).
+        LaunchOptions composed = SystemPrompt.Directives(directives, session);
+        PromptClasses.Selection promptClass = PromptClasses.Select(
+            effective,
+            chat.Profile?.Profile.Name
+        );
+        SystemPrompt.RecordLayer(session, composed, promptClass);
+
         var options = new AgentHarnessOptions
         {
             SystemPrompt = SystemPrompt.Compose(
                 workspace,
                 ToolNames(),
-                SystemPrompt.Directives(directives, session),
-                promptClass: PromptClasses.ForProfile(effective, chat.Profile?.Profile.Name)
+                composed,
+                promptClass: promptClass.Class
             ),
             WorkingDirectory = workspace.WorktreeRoot,
             ToolOutputLimit = effective.ToolOutputLimit,

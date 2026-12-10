@@ -148,6 +148,45 @@ public sealed class InteractiveSessionSystemPromptTests
         await run;
     }
 
+    [Fact]
+    public async Task A_fresh_session_records_the_class_it_composed_with()
+    {
+        using var host = new InteractiveSessionHost(settingsJson: SmallClassSettings());
+        ChatUsageProfileTestSupport.SaveProvider(host.Temp);
+        host.Client.Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        Task run = host.RunAsync();
+        await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+        host.Console.SendText("hi");
+        host.Console.SendEnter();
+        await host.Client.WaitForCallAsync(1);
+
+        Assert.Contains(
+            "find the file that owns it first",
+            host.Client.Requests[0][0].Text,
+            StringComparison.Ordinal
+        );
+        SessionPromptSectionEntry section = Assert.Single(
+            LoadOnlySession(host).Entries.OfType<SessionPromptSectionEntry>(),
+            entry => entry.Section == "prompt-class"
+        );
+        Assert.Equal("small (chosen)", section.Text);
+
+        host.Console.Complete();
+        await run;
+    }
+
+    private static string SmallClassSettings() =>
+        """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "main": { "provider": "gateway", "model": "gpt-5", "promptClass": "small" }
+              },
+              "usages": { "chat": "main" }
+            }
+            """;
+
     private static Session LoadOnlySession(InteractiveSessionHost host) =>
         Session.Load(Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl")));
 

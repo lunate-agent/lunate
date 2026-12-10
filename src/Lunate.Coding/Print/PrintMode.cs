@@ -972,6 +972,21 @@ internal static class PrintMode
         // error before this point, so a resolution failure is a run error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
+        // The class the selected chat profile carries is composed and recorded before the
+        // harness is built: the record is what a later reader of the session file sees (ADR-0048).
+        LaunchOptions directives = SystemPrompt.Directives(options.Launch, session);
+        PromptClasses.Selection promptClass = PromptClasses.Select(
+            settings,
+            chat.Profile?.Profile.Name
+        );
+        SystemPrompt.RecordLayer(session, directives, promptClass);
+        string systemPrompt = SystemPrompt.Compose(
+            workspace,
+            ToolNames(),
+            directives,
+            promptClass: promptClass.Class
+        );
+
         var harnessOptions = new AgentHarnessOptions
         {
             // A deny reaching the threshold still passes through the approver seam; the
@@ -983,12 +998,7 @@ internal static class PrintMode
             ApprovalsThreshold = settings.Decisions.ApprovalsThreshold,
             DecideTool = settings.Decisions.Tool,
             UsageModels = resolvedUsageModels,
-            SystemPrompt = SystemPrompt.Compose(
-                workspace,
-                ToolNames(),
-                SystemPrompt.Directives(options.Launch, session),
-                promptClass: PromptClasses.ForProfile(settings, chat.Profile?.Profile.Name)
-            ),
+            SystemPrompt = systemPrompt,
             PromptSections =
                 skills.Index.Text.Length > 0
                     ? [new AgentPromptSection("skills", skills.Index.Text)]

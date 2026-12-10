@@ -33,9 +33,11 @@ so this change builds the class-overlay layer the line needs, and nothing else o
   of one question read side by side as they do today for the hint and its locator.
 - **The session records the class layer it ran with**: a `prompt-class` prompt-section entry on the
   session each composition belongs to (print, interactive and ACP), carrying the resolved class and
-  whether the profile chose it or it defaulted, so the layer is visible in the file and a resume
-  recomposes from the current binary. It rides the existing entry, so the session format does not
-  move; a `--system-prompt` replacement records none because no class layer composed.
+  whether the profile chose it or a default named it, so the layer is visible in the file and a
+  resume recomposes from the current binary. It rides the existing entry, so the session format does
+  not move; only a class that ships an overlay contributes a layer and records one, so an unset
+  class leaves both the prompt and the session as they were, and a `--system-prompt` replacement
+  records none.
 
 Not in this change, and owed by the foundation cards ADR-0048 describes: the per-known-family class
 defaults (the model catalogue carries no class, so this change cannot default a family to `small`
@@ -56,9 +58,9 @@ None.
 - `doc-search-eval`: the definition may name a `tool-off-small-class` arm whose prepared home carries
   a `promptClass`, no hint and no embeddings; the summary records the class beside the arm and in
   every question row.
-- `agent-sessions`: the session records the prompt class it composed with — chosen or defaulted — as
-  a `prompt-class` prompt-section entry, written by every composition path and never replayed as
-  instruction.
+- `agent-sessions`: the session records every prompt layer that composed — today the `small` class
+  overlay — as a `prompt-class` prompt-section entry carrying the class and whether it was chosen or
+  defaulted, written by every composition path and never replayed as instruction.
 
 ## Impact
 
