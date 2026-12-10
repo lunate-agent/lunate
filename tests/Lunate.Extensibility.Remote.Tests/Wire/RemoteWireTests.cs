@@ -124,8 +124,9 @@ public sealed class RemoteWireTests
 
         // The cancel reached its target: the child's request token fired. And the wire survived
         // it — a cancel that threw on the receiving side would have closed the connection — so a
-        // following call still round-trips.
-        await canceled.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+        // following call still round-trips. The wait is the peer's scheduling, not the wire's
+        // latency: the timeout above is thrown only after $/cancelRequest for this id was queued.
+        await canceled.Task.WaitAsync(RemoteWaitBudget.Scheduling, Ct);
         await host.CallAsync("fast", cancellationToken: Ct);
     }
 

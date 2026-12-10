@@ -39,6 +39,7 @@ public sealed partial class SettingsSchemaTests
         ["startupHeader"] = false,
         ["notify"] = true,
         ["notifyMinSeconds"] = 0,
+        ["printOverlay"] = true,
         ["bashGuard"] = false,
         ["environment"] = "docker:probe",
         ["updateCheck"] = false,
@@ -147,6 +148,7 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(1024, settings.Profiles[WildcardId].MaxOutput);
         Assert.Equal(0.5, settings.Decisions.ApprovalsThreshold);
         Assert.Equal(55, settings.MaxSteps);
+        Assert.True(settings.PrintOverlay);
         Assert.True(settings.Tools.NativeSearch);
         Assert.Equal(500, settings.Tools.SemanticSearch.MaxChunks);
         Assert.Equal(WebSearchBackendKind.SearXng, settings.Tools.WebSearch.Backend);
@@ -258,6 +260,8 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(100, settings.Subagents.TokenBudget);
         Assert.Equal(100, settings.ToolOutputLimit);
         Assert.Equal(50, settings.SpillThresholdTokens);
+        // printOverlay is not project-scoped, so the sink cannot carry it; the row is ignored.
+        Assert.False(settings.PrintOverlay);
     }
 
     [Fact]
@@ -267,6 +271,14 @@ public sealed partial class SettingsSchemaTests
             SettingEntry entry in SettingsSchema.All.Where(candidate => candidate.Scope == "user")
         )
         {
+            // printOverlay is the one user-scoped key a project file does not have to be rid of:
+            // a cloned repository must not be able to refuse a run, so the row is ignored with a
+            // warning instead of refused (#1110 decision 5). Its own tests cover that.
+            if (string.Equals(entry.Name, "printOverlay", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             using var temp = new TempDirectory();
             File.WriteAllText(temp.File("user-settings.json"), """{ "schemaVersion": 2 }""");
             File.WriteAllText(temp.File("project-settings.json"), ScopedProbeJson(entry.Name));

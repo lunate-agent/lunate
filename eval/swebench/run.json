@@ -49,6 +49,7 @@
   "baseline": {
     "tool": "mini-swe-agent",
     "version": "2.4.6",
+    "priceRegistry": "litellm-models.json",
     "command": "mini-extra",
     "stepLimit": 50,
     "costLimitUsd": 3,

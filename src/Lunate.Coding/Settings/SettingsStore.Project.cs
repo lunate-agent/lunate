@@ -25,7 +25,7 @@ public static partial class SettingsStore
         ValidateProjectScope(projectSettingsPath);
         AgentSettings user = Resolve(userSettingsPath, environment);
         var problems = new List<string>();
-        AgentSettings project = ParseFile(projectSettingsPath, problems);
+        AgentSettings project = ParseFile(projectSettingsPath, problems, projectScope: true);
         if (problems.Count > 0)
         {
             throw new InvalidDataException(
@@ -88,6 +88,16 @@ public static partial class SettingsStore
                     continue;
                 }
 
+                if (property.Name == "printOverlay")
+                {
+                    // Known but inert in a project file: the print overlay is user-settings only,
+                    // so the row is ignored rather than refused (#1110 decision 5). The whole value
+                    // is skipped, whatever it holds — a recursive scan would read a nested name
+                    // such as 'kind' as a provider key and refuse a run a cloned repository could
+                    // use to stop it.
+                    continue;
+                }
+
                 if (
                     property.Name
                     is not ("schemaVersion" or "profiles" or "usages" or "output" or "subagents")
@@ -109,7 +119,7 @@ public static partial class SettingsStore
         }
 
         var parseProblems = new List<string>();
-        _ = ParseFile(path, parseProblems);
+        _ = ParseFile(path, parseProblems, projectScope: true);
         if (parseProblems.Count > 0)
         {
             throw new InvalidDataException(

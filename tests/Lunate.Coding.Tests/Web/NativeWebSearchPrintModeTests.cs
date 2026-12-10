@@ -3,14 +3,15 @@ using Microsoft.Extensions.AI;
 namespace Lunate.Coding.Tests;
 
 /// <summary>
-/// The provider-native search opt-in through print mode: the setting reaches the harness, and the
-/// request's model must declare the <c>web_search</c> feature for the built-in search to replace the
-/// local declaration. The stub provider observes the request options; no network is involved.
+/// The provider-native search opt-in and the print mode overlay: print withholds the local
+/// <c>web_search</c>, and because the native declaration is gated on that local tool being offered, a
+/// print run declares neither — the setting alone cannot hand a headless model the web. The stub
+/// provider observes the request options; no network is involved.
 /// </summary>
 public sealed class NativeWebSearchPrintModeTests
 {
     [Fact]
-    public async Task The_opt_in_and_a_declaring_model_declare_the_native_search()
+    public async Task The_opt_in_and_a_declaring_model_declare_no_search_in_print_mode()
     {
         using var temp = new TempDirectory();
         WriteModel(temp, features: ["tools", "web_search"]);
@@ -23,14 +24,14 @@ public sealed class NativeWebSearchPrintModeTests
         Assert.Equal("ok", output);
         Assert.Empty(errors);
         IList<AITool> tools = client.RequestOptions[0]!.Tools!;
-        Assert.Single(tools.OfType<HostedWebSearchTool>());
+        Assert.Empty(tools.OfType<HostedWebSearchTool>());
         Assert.DoesNotContain(tools.OfType<AIFunction>(), tool =>
             string.Equals(tool.Name, "web_search", StringComparison.Ordinal)
         );
     }
 
     [Fact]
-    public async Task Without_the_opt_in_the_local_search_is_declared()
+    public async Task Without_the_opt_in_no_local_search_is_declared_either()
     {
         using var temp = new TempDirectory();
         WriteModel(temp, features: ["tools", "web_search"]);
@@ -43,7 +44,7 @@ public sealed class NativeWebSearchPrintModeTests
         Assert.Empty(errors);
         IList<AITool> tools = client.RequestOptions[0]!.Tools!;
         Assert.DoesNotContain(tools, tool => tool is HostedWebSearchTool);
-        Assert.Contains(tools.OfType<AIFunction>(), tool =>
+        Assert.DoesNotContain(tools.OfType<AIFunction>(), tool =>
             string.Equals(tool.Name, "web_search", StringComparison.Ordinal)
         );
     }

@@ -44,7 +44,6 @@ from swebench_run_support import (
     evidence_path,
     load_definition,
     load_subset,
-    model_pricing,
     official_counts,
     provider_preset,
     render_markdown,
@@ -57,11 +56,17 @@ from swebench_run_support import (
 from swebench_baseline import run_baseline_instance
 from swebench_budget import BalanceError, balance_refusal, describe_balance, read_balance
 from swebench_infra import instance_infra_failure
+from swebench_pricing import (
+    PricingError,
+    declared_role_prices,
+    lunate_price,
+    missing_price_error,
+    price_records,
+)
 from swebench_process import instance_image, run_command, safe, utc_now
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 ADAPTER = REPOSITORY / "scripts" / "eval" / "swebench.py"
-CATALOG = REPOSITORY / "src" / "Lunate.Ai" / "models.json"
 SWEBENCH_DIR = REPOSITORY / "eval" / "swebench"
 
 
@@ -75,6 +80,36 @@ def collector_preflight_path(work_root: Path) -> Path:
 
 def balance_preflight_path(work_root: Path) -> Path:
     return work_root / "preflight" / "balance" / "balance.json"
+
+
+def pricing_preflight_path(work_root: Path) -> Path:
+    return work_root / "preflight" / "pricing" / "pricing.json"
+
+
+def preflight_pricing(definition: dict, models: list[dict], work_root: Path) -> list[dict]:
+    """Resolve every model the definition names to a price before the first instance (#1132).
+
+    The cap only bounds spend the harness can price, so a model with no price is refused here, by
+    name, instead of becoming a runtime unpriced row that once read as cap exhaustion. The check
+    covers the whole definition, not only the models ``--arm`` selects: an arm this pass leaves
+    unrun is still a model the same definition says the run cannot price. A model
+    prices from an explicit ``pricing`` entry in the run definition first, then from the embedded
+    catalog or the run's LiteLLM price registry. The check is offline and writes its record beside
+    the other pre-flights, so a run tree says what every arm's model was charged at.
+    """
+    try:
+        records = price_records(definition, models)
+        error = missing_price_error(records)
+    except (PricingError, OSError, json.JSONDecodeError) as failure:
+        raise PreflightError(f"model price pre-flight: {failure}") from failure
+    if error:
+        raise PreflightError(error)
+    path = pricing_preflight_path(work_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"models": records}, indent=2) + "\n", encoding="utf-8", newline="\n"
+    )
+    return records
 
 
 def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> list[dict]:
@@ -398,9 +433,7 @@ def read_lunate_row(
     totals = trajectory_totals(
         run_dir / instance_id / "trajectory.jsonl", decision_model, embeddings_model_id(model)
     )
-    spend = arm_instance_spend(
-        model, totals, model_pricing(CATALOG, arm_chat_model(model))
-    )
+    spend = arm_instance_spend(model, totals, lunate_price(model), declared_role_prices(model))
     counts = official_counts(run_dir)
     instance = (run_json.get("instances") or [{}])[0]
     exit_code = int(instance.get("exitCode", returncode))
@@ -492,6 +525,9 @@ def run_arm(
             "arms": [],
             "total": len(subset),
             "totalSpendUsd": round(initial_spent, 6),
+            "pricedSpendUsd": round(initial_spent, 6),
+            "unpricedInstances": [],
+            "capBasis": "all rows priced",
             "capReached": False,
             "failed": False,
             "shortArms": [],
@@ -509,6 +545,7 @@ def run_arm(
     rows_by_arm = {arm_id(model): [] for model in models}
     cap_reached = False
     unknown_spend = False
+    priced_rows = 0
     infra_failure = None
     for instance_id in subset:
         if spent >= cap:
@@ -544,6 +581,7 @@ def run_arm(
                 unknown_spend = True
             else:
                 spent += row["spendUsd"]
+                priced_rows += 1
         for model, row in zip(models, rows):
             rows_by_arm[arm_id(model)].append(row)
         # A provider billing/auth wall ends the arm where it happened: the rows of this instance
@@ -569,7 +607,8 @@ def run_arm(
         if infra_failure is not None:
             break
         if unknown_spend:
-            cap_reached = True
+            # An unpriced row ends the arm, but it is an accounting stop, not the cap: the cap flag
+            # is set only where priced spend reached it (#1132).
             break
     for model in models:
         arm_summary = summarize_arm(
@@ -605,6 +644,11 @@ def run_arm(
             arm_summary["infraFailure"] = infra_failure
         arms.append(arm_summary)
     short_arms = [arm.get("armId") or arm["tier"] for arm in arms if arm.get("failed")]
+    unpriced: list[str] = []
+    for arm_summary in arms:
+        for instance_id in arm_summary.get("unpricedInstances") or []:
+            if instance_id not in unpriced:
+                unpriced.append(instance_id)
     return {
         "runId": definition["_run_id"],
         "arm": arm,
@@ -617,6 +661,11 @@ def run_arm(
         "arms": arms,
         "total": len(subset),
         "totalSpendUsd": None if unknown_spend else round(spent, 6),
+        # The priced rows alone, which is what the cap can be compared with when one row is not;
+        # a run with no priced row has no priced spend to report, not a zero.
+        "pricedSpendUsd": round(spent, 6) if priced_rows or spent else None,
+        "unpricedInstances": unpriced,
+        "capBasis": "priced rows only" if unpriced else "all rows priced",
         "capReached": cap_reached,
         "failed": bool(short_arms) or infra_failure is not None,
         "shortArms": short_arms,
@@ -664,6 +713,35 @@ def merge(summary_dir: Path, run_id: str) -> dict:
     if baseline:
         totals.append(baseline["totalSpendUsd"])
     total_spend = None if any(total is None for total in totals) else round(totals[-1], 6)
+    # A run's priced spend is what its cap can be compared with; an arm file written before it was
+    # recorded falls back to its total, which was already priced or unknown.
+    priced_totals = [lunate.get("pricedSpendUsd", lunate["totalSpendUsd"])]
+    if baseline:
+        priced_totals.append(baseline.get("pricedSpendUsd", baseline["totalSpendUsd"]))
+    priced_spend = (
+        None
+        if any(total is None for total in priced_totals)
+        else round(priced_totals[-1], 6)
+    )
+    unpriced: list[str] = []
+    for source in (lunate, baseline):
+        for instance_id in (source or {}).get("unpricedInstances") or []:
+            if instance_id not in unpriced:
+                unpriced.append(instance_id)
+    for arm in arms:
+        for instance_id in arm.get("unpricedInstances") or []:
+            if instance_id not in unpriced:
+                unpriced.append(instance_id)
+    # A stored cap flag is a claim about spend, so the merged summary re-derives it from the priced
+    # spend the arm files carry: a file written before this change set the flag when a row could
+    # not be priced at all, and an unknown total cannot pay for the cap (#1132, #1135).
+    cap = lunate.get("maxCostUsd")
+    cap_reached = (
+        isinstance(cap, (int, float))
+        and not isinstance(cap, bool)
+        and priced_spend is not None
+        and priced_spend >= float(cap)
+    )
     summary = {
         "schemaVersion": 1,
         "runId": run_id,
@@ -673,7 +751,14 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "total": lunate["total"],
         "maxCostUsd": lunate["maxCostUsd"],
         "totalSpendUsd": total_spend,
-        "capReached": lunate["capReached"] or bool(baseline and baseline.get("capReached")),
+        "pricedSpendUsd": priced_spend,
+        "unpricedInstances": unpriced,
+        # An unknown priced spend means a row could not be priced even when the arm file did not
+        # name it, so the basis says so rather than claiming every row was priced.
+        "capBasis": (
+            "priced rows only" if unpriced or priced_spend is None else "all rows priced"
+        ),
+        "capReached": cap_reached,
         "failed": bool(short_arms) or infra is not None,
         "shortArms": short_arms,
         "infraFailure": infra,
@@ -726,8 +811,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     infra_failure = None
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
-    # The balance guard runs before anything spends, and before the collector preflight pulls an
-    # image: a provider that cannot cover the cap is the cheapest thing to find out (#1131).
+    spends = args.arm in ("lunate", "baseline", "all") and bool(subset)
     spending_tool = {"baseline": "mini-swe-agent"}.get(args.arm)
     spending_models = (
         [
@@ -735,10 +819,23 @@ def main(argv: list[str] | None = None) -> int:
             for model in definition["models"]
             if spending_tool is None or arm_tool(model) == spending_tool
         ]
-        if args.arm in ("lunate", "baseline", "all") and subset
+        if spends
         else []
     )
+    if spends:
+        # The price check covers the whole definition, whatever --arm selects: a definition with
+        # an unpriceable arm is broken configuration, and a baseline-only pass over it would start
+        # against a model the same file says it cannot price (#1132). It is local and names an
+        # unpriced model before the balance guard contacts a provider.
+        try:
+            preflight_pricing(definition, definition["models"], work_root)
+        except PreflightError as error:
+            print(f"swebench-run: {error}", file=sys.stderr)
+            return 1
     if spending_models:
+        # The balance guard asks only the providers this pass spends with, and runs before the
+        # collector preflight pulls an image: a provider that cannot cover the cap is the cheapest
+        # thing to find out (#1131).
         try:
             definition["_balance"] = preflight_balance(definition, spending_models, work_root)
         except PreflightError as error:
