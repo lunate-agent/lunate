@@ -110,20 +110,26 @@ def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> 
             record = read_balance(provider, endpoint, credential, os.environ)
         except BalanceError as error:
             raise PreflightError(f"provider balance pre-flight failed: {error}") from error
-        refusal = balance_refusal(record, cap)
-        if refusal:
-            raise PreflightError(refusal)
         record["checked"] = True
         records.append(record)
+        refusal = balance_refusal(record, cap)
+        if refusal:
+            # The refusal is the check's evidence too: a rerun or a review reads why it stopped.
+            write_balance(work_root, records)
+            raise PreflightError(refusal)
         print(
             f"swebench-run: provider balance for '{provider}': {describe_balance(record)} "
             f"against the ${cap:.2f} cap",
             file=sys.stderr,
         )
+    write_balance(work_root, records)
+    return records
+
+
+def write_balance(work_root: Path, records: list[dict]) -> None:
     path = balance_preflight_path(work_root)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(records, indent=2) + "\n", encoding="utf-8", newline="\n")
-    return records
 
 
 def balance_remaining(definition: dict, provider: str) -> float | None:
@@ -701,6 +707,7 @@ def main(argv: list[str] | None = None) -> int:
     summary_dir = Path(args.summary_dir).resolve()
     summary_dir.mkdir(parents=True, exist_ok=True)
     failed = False
+    infra_failure = None
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
     # The balance guard runs before anything spends, and before the collector preflight pulls an
     # image: a provider that cannot cover the cap is the cheapest thing to find out (#1131).
@@ -739,6 +746,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         previous_spent = arm["totalSpendUsd"]
         failed = failed or bool(arm.get("failed"))
+        infra_failure = arm.get("infraFailure") or infra_failure
     else:
         lunate_path = summary_dir / f"{args.run_id}.lunate.json"
         if lunate_path.is_file():
@@ -759,16 +767,28 @@ def main(argv: list[str] | None = None) -> int:
                 json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
             failed = failed or bool(arm.get("failed"))
+            infra_failure = arm.get("infraFailure") or infra_failure
     if args.arm in ("merge", "all"):
         summary = merge(summary_dir, args.run_id)
         failed = failed or bool(summary.get("failed"))
+        infra_failure = summary.get("infraFailure") or infra_failure
     if failed:
-        # A short arm is a completed-but-failed run: exit 1, not the usage error 2.
-        print(
-            "swebench-run: an arm attempted fewer instances than the run's sample, so the run is "
-            "not a complete comparison; the summary records it as failed",
-            file=sys.stderr,
-        )
+        # A completed-but-failed run exits 1, not the usage error 2. An infrastructure failure
+        # names its own wall rather than only the short arm it left behind (#1131).
+        if infra_failure:
+            print(
+                f"swebench-run: the run stopped on a provider {infra_failure.get('kind')} wall "
+                f"(HTTP {infra_failure.get('status')}) in arm '{infra_failure.get('arm')}' on "
+                f"'{infra_failure.get('instanceId')}': {infra_failure.get('message')}; no further "
+                "instance started and the summary records the run as failed",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                "swebench-run: an arm attempted fewer instances than the run's sample, so the run "
+                "is not a complete comparison; the summary records it as failed",
+                file=sys.stderr,
+            )
         return 1
     return 0
 

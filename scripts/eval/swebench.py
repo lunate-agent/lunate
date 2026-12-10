@@ -366,7 +366,11 @@ def execute(args: argparse.Namespace) -> int:
     if failed:
         details = []
         for item in failed:
-            reason = item.get("failure") or f"exit {item['exitCode']}"
+            infra = item.get("infraFailure") or {}
+            reason = (
+                item.get("failure")
+                or (f"provider {infra.get('kind')} error" if infra else f"exit {item['exitCode']}")
+            )
             details.append(f"{item['instanceId']} ({reason})")
         print("failed instances: " + ", ".join(details), file=sys.stderr)
         return 1
