@@ -18,7 +18,7 @@ the run's monotonic clock) but never shows them.
   footer's documented narrow-width order.
 - The meter's **on/off and text are settings**, `meter.enabled` (default `true`) and `meter.text`
   (a template over `{steps}`, `{max}`, `{remaining}`, `{spend}`, `{elapsed}`; default
-  `[meter] steps {steps}/{max} · {remaining} left · ${spend} · {elapsed}`), resolved through a
+  `[meter] steps {steps}/{max} · {remaining} left · {spend} · {elapsed}`), resolved through a
   **meter-overlay table** in ADR-0048's composition order: the shipped default, then a class
   overlay, then a mode overlay, then the user's settings. A class or mode overlay can therefore
   switch the meter off and change its text; the shipped table carries the `interactive` and `print`
