@@ -171,6 +171,51 @@ public sealed class StatusFooterRendererTests
     }
 
     [Fact]
+    public void The_meter_segment_appears_after_the_cost_verbatim()
+    {
+        const string meter = "[meter] steps 3/50 · 47 left · $0.0123 · 1m02s";
+
+        Assert.Equal(
+            "deepseek-v4.1-flash-extended-for-tests · 12.4k/128.0k (10%) · fav:2/5 · "
+                + "$0.0123 · "
+                + meter
+                + " · think:medium · ~/dev/lunate · main\n",
+            Render(Everything with { Meter = meter }, width: 200)
+        );
+    }
+
+    [Fact]
+    public void A_missing_meter_adds_no_segment() =>
+        Assert.DoesNotContain("[meter]", Render(Full, width: 200), StringComparison.Ordinal);
+
+    [Fact]
+    public void The_meter_drops_after_the_cost()
+    {
+        // At 60 columns the cost drops first (rank 5) and the meter survives at rank 6; a longer
+        // meter then drops too, leaving model and usage alone.
+        var footer = new StatusFooterModel("m", 1, 2, "", null)
+        {
+            TurnCost = "$0.0123",
+            Meter = new string('M', 40),
+        };
+        string kept = StatusFooterRenderer.PlainText(footer, 60);
+        Assert.Contains("MMMM", kept, StringComparison.Ordinal);
+        Assert.DoesNotContain("$0.0123", kept, StringComparison.Ordinal);
+
+        Assert.Equal(
+            "m · 1/2 (50%)",
+            StatusFooterRenderer.PlainText(footer with { Meter = new string('M', 60) }, 60)
+        );
+    }
+
+    [Fact]
+    public void The_compact_footer_drops_the_meter() =>
+        Assert.Equal(
+            "deepseek-v4.1-flash · 10%",
+            StatusFooterRenderer.PlainText(Full with { Meter = "[meter] steps 3/50" }, width: 40)
+        );
+
+    [Fact]
     public void Escaping_keeps_bracket_text_literal()
     {
         var footer = new StatusFooterModel("[red]m[/]", 1, 2, "[bold]~/x[/]", "[dim]b[/]");

@@ -203,6 +203,29 @@ suffix).
 [Print mode](print.md#cap-the-runs-steps-cost-and-time) owns the exit codes a limit produces and the
 budget an unattended run should carry.
 
+## The meter after every turn
+
+Every model call carries a meter line so the model can see how much of its budget is left, and the
+same line sits in the session footer so you read the same numbers it does:
+
+```text
+[meter] steps 3/50 · 47 left · $0.0123 · 1m02s
+```
+
+The line is context, not history: it is appended to the request after the conversation, never
+written to the session and never folded into the system prompt, so the cached prompt prefix does
+not move. Steps used counts the model calls that completed; steps remaining includes the call about
+to run, so a run at `49/50 · 1 left` knows its next call is the last. Spend is the current turn's
+priced usage over the main run and its subagents, in the footer's money format (`<$0.0001` for a
+positive amount below a tenth of a cent); a turn with unpriced usage reads `unpriced` rather than
+`$0`. Elapsed is the run's wall clock, reading `45s`, `2m03s` or `1h02m`.
+
+Change the wording, or switch the meter off, with `meter.enabled` and `meter.text` in
+`settings.json`; see [Settings](settings.md#settings-reference) for the template's placeholders. A
+class or mode overlay can carry its own on/off and text, and your settings win over it. In the
+footer the meter drops after the cost segment, so a narrow terminal loses the branch, directory,
+thinking, favourites and cost first.
+
 ## Run commands in a container
 
 `bash` normally runs on the host. `--env podman:<image>` or `--env docker:<image>`, or the

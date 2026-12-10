@@ -64,6 +64,8 @@ Lunate.Tui.KeyKind.Space = 1 -> Lunate.Tui.KeyKind
 Lunate.Tui.KeyKind.Tab = 3 -> Lunate.Tui.KeyKind
 Lunate.Tui.KeyKind.Unknown = 29 -> Lunate.Tui.KeyKind
 Lunate.Tui.KeyKind.Up = 12 -> Lunate.Tui.KeyKind
+Lunate.Tui.StatusFooterModel.Meter.get -> string?
+Lunate.Tui.StatusFooterModel.Meter.init -> void
 override Lunate.Tui.ConsoleSize.GetHashCode() -> int
 override Lunate.Tui.KeyEvent.Equals(object? obj) -> bool
 override Lunate.Tui.KeyEvent.GetHashCode() -> int

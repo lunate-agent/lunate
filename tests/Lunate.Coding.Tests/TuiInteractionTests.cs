@@ -62,6 +62,58 @@ public sealed class TuiInteractionTests
     }
 
     [Fact]
+    public async Task The_harness_meter_reaches_the_footer()
+    {
+        using var host = new InteractiveSessionHost();
+        host.Console.Size = new ConsoleSize(200, 24);
+        host.Client.Enqueue(UsageUpdate(), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+
+        host.Console.SendText("go");
+        host.Console.SendEnter();
+        await host.WaitUntilAsync(() =>
+        {
+            host.Advance(33);
+            return host.Frames.Contains("[meter] steps 0/50", StringComparison.Ordinal);
+        });
+
+        // The footer carries the harness's own line, so the person reads the numbers the model
+        // was given: steps used/remaining, the spend and the elapsed time of the first request.
+        Assert.Contains(
+            "[meter] steps 0/50 · 50 left · $0.00 · 0s",
+            host.Frames,
+            StringComparison.Ordinal
+        );
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task A_disabled_meter_leaves_the_footer_alone()
+    {
+        using var host = new InteractiveSessionHost(
+            settingsJson: """{ "schemaVersion": 2, "meter": { "enabled": false } }"""
+        );
+        host.Console.Size = new ConsoleSize(200, 24);
+        host.Client.Enqueue(UsageUpdate(), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+
+        host.Console.SendText("go");
+        host.Console.SendEnter();
+        await host.WaitUntilAsync(() =>
+        {
+            host.Advance(33);
+            return host.Frames.Contains("15/128.0k", StringComparison.Ordinal);
+        });
+
+        Assert.DoesNotContain("[meter]", host.Frames, StringComparison.Ordinal);
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
     public async Task A_tool_result_renderer_renders_a_block_above_the_live_area()
     {
         string scrollback = await RunBlockScenarioAsync(environment: null);
@@ -93,7 +145,9 @@ public sealed class TuiInteractionTests
         var flaky = new FlakyWidget([Segment("flaky-widget", TextStyle.Warning)]);
         widgets.Register("ext.flaky", flaky);
         using var host = new InteractiveSessionHost(statusWidgets: widgets);
-        host.Console.Size = new ConsoleSize(200, 24);
+        // Wide enough that the test's long temporary directory and the meter segment leave the
+        // widget its place; the drop order itself is pinned in StatusFooterRendererTests.
+        host.Console.Size = new ConsoleSize(260, 24);
         host.Client.Enqueue(UsageUpdate(), Scripts.Text("done"), Scripts.Stop());
         Task run = host.RunAsync();
 

@@ -105,6 +105,8 @@ Lunate.Agent.AgentHarnessOptions.MaxRetries.get -> int
 Lunate.Agent.AgentHarnessOptions.MaxRetries.init -> void
 Lunate.Agent.AgentHarnessOptions.MaxSteps.get -> int
 Lunate.Agent.AgentHarnessOptions.MaxSteps.init -> void
+Lunate.Agent.AgentHarnessOptions.Meter.get -> Lunate.Agent.TurnMeterOptions?
+Lunate.Agent.AgentHarnessOptions.Meter.init -> void
 Lunate.Agent.AgentHarnessOptions.Model.get -> Lunate.Ai.ModelInfo?
 Lunate.Agent.AgentHarnessOptions.Model.init -> void
 Lunate.Agent.AgentHarnessOptions.ModelCatalog.get -> Lunate.Ai.ModelCatalog?
@@ -367,6 +369,30 @@ Lunate.Agent.ContextSavings.<Clone>$() -> Lunate.Agent.ContextSavings!
 Lunate.Agent.ContextSavings.ContextSavings(long Spills, long Masking, long ReadStubs) -> void
 Lunate.Agent.ContextSavings.Deconstruct(out long Spills, out long Masking, out long ReadStubs) -> void
 Lunate.Agent.ContextSavings.Equals(Lunate.Agent.ContextSavings? other) -> bool
+Lunate.Agent.TurnMeter
+Lunate.Agent.TurnMeter.Deconstruct(out int StepsUsed, out int MaxSteps, out decimal? SpendUsd, out System.TimeSpan Elapsed) -> void
+Lunate.Agent.TurnMeter.Elapsed.get -> System.TimeSpan
+Lunate.Agent.TurnMeter.Elapsed.init -> void
+Lunate.Agent.TurnMeter.Equals(Lunate.Agent.TurnMeter other) -> bool
+Lunate.Agent.TurnMeter.Format(string! text) -> string!
+Lunate.Agent.TurnMeter.MaxSteps.get -> int
+Lunate.Agent.TurnMeter.MaxSteps.init -> void
+Lunate.Agent.TurnMeter.SpendUsd.get -> decimal?
+Lunate.Agent.TurnMeter.SpendUsd.init -> void
+Lunate.Agent.TurnMeter.StepsRemaining.get -> int
+Lunate.Agent.TurnMeter.StepsUsed.get -> int
+Lunate.Agent.TurnMeter.StepsUsed.init -> void
+Lunate.Agent.TurnMeter.TurnMeter() -> void
+Lunate.Agent.TurnMeter.TurnMeter(int StepsUsed, int MaxSteps, decimal? SpendUsd, System.TimeSpan Elapsed) -> void
+Lunate.Agent.TurnMeterOptions
+Lunate.Agent.TurnMeterOptions.<Clone>$() -> Lunate.Agent.TurnMeterOptions!
+Lunate.Agent.TurnMeterOptions.Equals(Lunate.Agent.TurnMeterOptions? other) -> bool
+Lunate.Agent.TurnMeterOptions.Observe.get -> System.Action<string!>?
+Lunate.Agent.TurnMeterOptions.Observe.init -> void
+Lunate.Agent.TurnMeterOptions.Text.get -> string!
+Lunate.Agent.TurnMeterOptions.Text.init -> void
+Lunate.Agent.TurnMeterOptions.TurnMeterOptions() -> void
+const Lunate.Agent.TurnMeter.DefaultText = "[meter] steps {steps}/{max} · {remaining} left · {spend} · {elapsed}" -> string!
 override Lunate.Agent.ContextSavings.Equals(object? obj) -> bool
 override Lunate.Agent.ContextSavings.GetHashCode() -> int
 override Lunate.Agent.ContextSavings.ToString() -> string!
@@ -376,6 +402,10 @@ Lunate.Agent.ContextSavings.ReadStubs.get -> long
 Lunate.Agent.ContextSavings.Masking.init -> void
 Lunate.Agent.ContextSavings.Spills.init -> void
 Lunate.Agent.ContextSavings.ReadStubs.init -> void
+override Lunate.Agent.TurnMeter.GetHashCode() -> int
+override Lunate.Agent.TurnMeterOptions.Equals(object? obj) -> bool
+override Lunate.Agent.TurnMeterOptions.GetHashCode() -> int
+override Lunate.Agent.TurnMeterOptions.ToString() -> string!
 static Lunate.Agent.ContextSavings.operator !=(Lunate.Agent.ContextSavings? left, Lunate.Agent.ContextSavings? right) -> bool
 static Lunate.Agent.ContextSavings.operator ==(Lunate.Agent.ContextSavings? left, Lunate.Agent.ContextSavings? right) -> bool
 Lunate.Agent.DecisionEvaluated (forwarded, contained in Lunate.Contracts)
@@ -1672,12 +1702,17 @@ static Lunate.Agent.ToolStub.operator ==(Lunate.Agent.ToolStub? left, Lunate.Age
 static Lunate.Agent.ToolStubParameter.operator !=(Lunate.Agent.ToolStubParameter? left, Lunate.Agent.ToolStubParameter? right) -> bool (forwarded, contained in Lunate.Contracts)
 static Lunate.Agent.ToolStubParameter.operator ==(Lunate.Agent.ToolStubParameter? left, Lunate.Agent.ToolStubParameter? right) -> bool (forwarded, contained in Lunate.Contracts)
 static Lunate.Agent.ToolStubs.Describe(Lunate.Agent.ITool! tool) -> Lunate.Agent.ToolStub! (forwarded, contained in Lunate.Contracts)
+static Lunate.Agent.TurnMeter.operator !=(Lunate.Agent.TurnMeter left, Lunate.Agent.TurnMeter right) -> bool
+static Lunate.Agent.TurnMeter.operator ==(Lunate.Agent.TurnMeter left, Lunate.Agent.TurnMeter right) -> bool
+static Lunate.Agent.TurnMeterOptions.operator !=(Lunate.Agent.TurnMeterOptions? left, Lunate.Agent.TurnMeterOptions? right) -> bool
+static Lunate.Agent.TurnMeterOptions.operator ==(Lunate.Agent.TurnMeterOptions? left, Lunate.Agent.TurnMeterOptions? right) -> bool
 static Lunate.Agent.UsageModelClient.operator !=(Lunate.Agent.UsageModelClient? left, Lunate.Agent.UsageModelClient? right) -> bool
 static Lunate.Agent.UsageModelClient.operator ==(Lunate.Agent.UsageModelClient? left, Lunate.Agent.UsageModelClient? right) -> bool
 static Lunate.Agent.UsageUpdated.operator !=(Lunate.Agent.UsageUpdated? left, Lunate.Agent.UsageUpdated? right) -> bool (forwarded, contained in Lunate.Contracts)
 static Lunate.Agent.UsageUpdated.operator ==(Lunate.Agent.UsageUpdated? left, Lunate.Agent.UsageUpdated? right) -> bool (forwarded, contained in Lunate.Contracts)
 static Lunate.Agent.UserInput.operator !=(Lunate.Agent.UserInput? left, Lunate.Agent.UserInput? right) -> bool
 static Lunate.Agent.UserInput.operator ==(Lunate.Agent.UserInput? left, Lunate.Agent.UserInput? right) -> bool
+static readonly Lunate.Agent.TurnMeter.Placeholders -> System.Collections.Generic.IReadOnlyList<string!>!
 virtual Lunate.Agent.AgentCompactingResult.EqualityContract.get -> System.Type!
 virtual Lunate.Agent.AgentCompactingResult.Equals(Lunate.Agent.AgentCompactingResult? other) -> bool
 virtual Lunate.Agent.AgentCompactingResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
@@ -1984,3 +2019,5 @@ static Lunate.Agent.ImageDescribed.operator ==(Lunate.Agent.ImageDescribed? left
 Lunate.Agent.AgentEvent.AgentEvent(Lunate.Agent.ImageDescribed! value) -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentHarnessOptions.NativeWebSearch.get -> bool
 Lunate.Agent.AgentHarnessOptions.NativeWebSearch.init -> void
+~override Lunate.Agent.TurnMeter.Equals(object obj) -> bool
+~override Lunate.Agent.TurnMeter.ToString() -> string

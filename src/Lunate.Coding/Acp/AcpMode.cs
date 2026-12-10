@@ -491,6 +491,7 @@ internal static class AcpMode
             MaxSteps = effective.MaxSteps,
             MaxCostUsd = effective.MaxCostUsd,
             MaxTime = effective.MaxTime,
+            Meter = MeterSettings.Options(effective, MeterSettings.InteractiveMode),
             AllowUnpricedCost = directives.AllowUnpriced,
             ThinkingLevel = effective.Thinking,
             DecisionMode = effective.Decisions.Approvals,

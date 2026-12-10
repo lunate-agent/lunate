@@ -7,7 +7,7 @@ namespace Lunate.Tui;
 /// <summary>
 /// Renders the status footer as one dim line with middle-dot separators, culture-invariantly.
 /// Narrow widths degrade by priority, not by position: widgets drop first, then the branch, the
-/// directory, thinking, favourites and the turn cost; model and usage always survive. The live
+/// directory, thinking, favourites, the turn cost and the meter; model and usage always survive. The live
 /// area reuses <see cref="PlainText"/> so one format serves both.
 /// </summary>
 public sealed class StatusFooterRenderer
@@ -21,6 +21,7 @@ public sealed class StatusFooterRenderer
     private const int ThinkingRank = 3;
     private const int FavouriteRank = 4;
     private const int CostRank = 5;
+    private const int MeterRank = 6;
     private const int KeepRank = int.MaxValue;
 
     public IRenderable Render(StatusFooterModel footer, int width)
@@ -83,6 +84,11 @@ public sealed class StatusFooterRenderer
         if (!string.IsNullOrEmpty(footer.TurnCost))
         {
             segments.Add(new Segment(footer.TurnCost, CostRank));
+        }
+
+        if (!string.IsNullOrEmpty(footer.Meter))
+        {
+            segments.Add(new Segment(footer.Meter, MeterRank));
         }
 
         if (!string.IsNullOrEmpty(footer.ThinkLevel))

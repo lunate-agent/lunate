@@ -132,6 +132,17 @@ public sealed record AgentSettings
     /// <summary>The wall-clock ceiling of one run; null (the default) is off.</summary>
     public TimeSpan? MaxTime { get; init; }
 
+    /// <summary>
+    /// The meter's on/off (the <c>meter.enabled</c> key); null leaves the shipped default, so an
+    /// overlay's value is what applies until the person overrides it.
+    /// </summary>
+    internal bool? MeterEnabled { get; init; }
+
+    /// <summary>
+    /// The meter's text template (the <c>meter.text</c> key); null leaves the shipped default.
+    /// </summary>
+    internal string? MeterText { get; init; }
+
     /// <summary>The resolved Roslyn settings (the <c>roslyn</c> section).</summary>
     public RoslynSettings Roslyn { get; init; } = new();
 
@@ -622,6 +633,17 @@ public static partial class SettingsStore
                         settings = settings with
                         {
                             MaxTime = ReadMaxTime(property.Value, problems),
+                        };
+                        break;
+                    case "meter":
+                        (bool? meterEnabled, string? meterText) = ReadMeter(
+                            property.Value,
+                            problems
+                        );
+                        settings = settings with
+                        {
+                            MeterEnabled = meterEnabled,
+                            MeterText = meterText,
                         };
                         break;
                     case "roslyn":

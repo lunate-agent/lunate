@@ -89,6 +89,14 @@ public sealed record AgentHarnessOptions
     /// </summary>
     public IReadOnlyList<AgentPromptSection>? PromptSections { get; init; }
 
+    /// <summary>
+    /// The turn meter: steps used/remaining, the run's spend and its elapsed time, appended to every
+    /// model request as a transient trailing context message and handed to the host for display.
+    /// Null (the default) disables the meter; nothing about the history, the session or the system
+    /// message changes either way.
+    /// </summary>
+    public TurnMeterOptions? Meter { get; init; }
+
     /// <summary>The directory tools run in.</summary>
     public string WorkingDirectory { get; init; } = Environment.CurrentDirectory;
 

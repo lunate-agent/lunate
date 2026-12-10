@@ -112,6 +112,20 @@
       "description": "The wall-clock ceiling of one run in seconds; off when unset. Print mode can override it with `--max-time`."
     },
     {
+      "name": "meter.enabled",
+      "type": "boolean",
+      "default": "true",
+      "scope": "user",
+      "description": "Whether the turn meter runs: the model sees steps used/remaining, the turn's spend and the run's elapsed time on every call, and the footer shows the same line. A class or mode overlay can switch it off; a settings file's value wins over the overlay."
+    },
+    {
+      "name": "meter.text",
+      "type": "string",
+      "default": "[meter] steps {steps}/{max} \u00b7 {remaining} left \u00b7 {spend} \u00b7 {elapsed}",
+      "scope": "user",
+      "description": "The meter's text template. The placeholders `{steps}`, `{max}`, `{remaining}`, `{spend}` and `{elapsed}` are replaced culture-invariantly; any other placeholder is refused at load. A class or mode overlay can set its own text; a settings file's value wins."
+    },
+    {
       "name": "model",
       "type": "string",
       "default": "unset",

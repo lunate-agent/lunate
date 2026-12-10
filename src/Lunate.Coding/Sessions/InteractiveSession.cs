@@ -280,6 +280,9 @@ internal sealed partial class InteractiveSession : IDisposable
     /// <summary>The current turn's fully priced cost; null while unpriced or before its usage.</summary>
     private decimal? _turnCost;
 
+    /// <summary>The harness's rendered meter for the current turn; null until its first request.</summary>
+    private string? _meterText;
+
     /// <summary>Accumulated prompt-cache reads; null until a provider reports one (display-only).</summary>
     private long? _cacheReadTokens;
 
@@ -1129,6 +1132,7 @@ internal sealed partial class InteractiveSession : IDisposable
             MaxSteps = _settings.MaxSteps,
             MaxCostUsd = _settings.MaxCostUsd,
             MaxTime = _settings.MaxTime,
+            Meter = MeterSettings.Options(_settings, MeterSettings.InteractiveMode, ObserveMeter),
             AllowUnpricedCost = _options.Launch.AllowUnpriced,
             DecisionMode = _settings.Decisions.Approvals,
             RoutingMode = _settings.Decisions.Routing,
@@ -1841,13 +1845,15 @@ internal sealed partial class InteractiveSession : IDisposable
         // Only a visible cost needs the immediate re-render; the turn's first usage record
         // re-renders the footer with its own total anyway.
         bool hadCost = _turnCost is not null;
+        bool hadMeter = _meterText is not null;
         _turnUsage.Clear();
         _turnCost = null;
+        _meterText = null;
         _turnActive = true;
         // A turn in flight has no answer yet: /copy must not treat its streamed text as one.
         _lastTurnCompleted = false;
         BeginNotificationTurn();
-        if (hadCost)
+        if (hadCost || hadMeter)
         {
             UpdateStatus();
         }
@@ -2703,10 +2709,21 @@ internal sealed partial class InteractiveSession : IDisposable
                 FavoritePosition = favoritePosition < 0 ? null : favoritePosition + 1,
                 FavoriteCount = _settings.Favorites.Count,
                 TurnCost = _turnCost is decimal cost ? CostCalculator.Format(cost) : null,
+                Meter = _meterText,
             }
         );
         UpdateFollowUpIndicator();
     }
+
+    /// <summary>
+    /// The harness's meter display seam: it hands over the exact text the model's request carried,
+    /// so the footer shows the model's own numbers and the meter's placeholder formatting rather
+    /// than a second computation. It runs on the run's thread, so it only stores the text: the
+    /// footer is painted by the event pump's own status updates (a usage record lands at the end of
+    /// every model call), which keeps extension status widgets on the one thread that has always
+    /// invoked them.
+    /// </summary>
+    private void ObserveMeter(string text) => _meterText = text;
 
     private void Notify(string message, NoticeLevel level = NoticeLevel.Info)
     {

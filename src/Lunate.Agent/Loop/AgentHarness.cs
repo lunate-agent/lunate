@@ -440,7 +440,7 @@ public sealed partial class AgentHarness
                 SessionModelUsageEntry modelUsage => modelUsage.Model,
                 _ => null,
             };
-            AddSpend(
+            _ = AddSpend(
                 usage.Cost,
                 modelId,
                 usage.Input,
@@ -505,7 +505,7 @@ public sealed partial class AgentHarness
     private ModelInfo? FindModel(string? modelId) =>
         _options.ModelCatalog?.FindUsageModel(modelId, UsageProvider());
 
-    private void AddSpend(
+    private decimal? AddSpend(
         decimal? reportedCost,
         string? modelId,
         long input,
@@ -529,11 +529,11 @@ public sealed partial class AgentHarness
         if (cost is { } priced)
         {
             _runCostUsd += priced;
+            return priced;
         }
-        else
-        {
-            _unpricedUsage = true;
-        }
+
+        _unpricedUsage = true;
+        return null;
     }
 
     private async Task RunLoopAsync(
@@ -658,11 +658,17 @@ public sealed partial class AgentHarness
                 AdvanceProjectionTurn();
                 DrainSteering(runId, channel);
                 await CompactBeforeRequestAsync(runId, channel, sections, ct);
+                // Steps used counts the calls that completed; remaining includes the call about to
+                // run, so a model at the ceiling's last step reads "1 left" before it spends it.
+                TurnMeter? meter = _options.Meter is null
+                    ? null
+                    : new TurnMeter(modelCalls - 1, _options.MaxSteps, _treeState?.Spend, Elapsed);
                 ModelStreamResult stream = await StreamModelWithRetriesAsync(
                     runId,
                     channel,
                     sections,
                     activeTools,
+                    meter,
                     ct
                 );
                 _lastModelId = stream.ModelId;
@@ -884,6 +890,7 @@ public sealed partial class AgentHarness
         AgentEventChannel channel,
         IReadOnlyList<AgentPromptSection> sections,
         IReadOnlyList<string>? activeTools,
+        TurnMeter? meter,
         CancellationToken ct,
         ModelStreamAttempt attempt
     )
@@ -1002,6 +1009,7 @@ public sealed partial class AgentHarness
                 channel,
                 ct
             );
+            AppendMeter(request, meter);
             // Style `inline` models embed their reasoning in the text stream (design D4); every
             // other model's text flows straight through.
             inlineSplitter =
@@ -1165,7 +1173,7 @@ public sealed partial class AgentHarness
             cacheWrite = reportedWrite;
         }
 
-        AddSpend(
+        decimal? priced = AddSpend(
             providerCost is { } reported && double.IsFinite(reported) ? (decimal)reported : null,
             modelId,
             details.InputTokenCount ?? 0,
@@ -1173,6 +1181,9 @@ public sealed partial class AgentHarness
             details.CachedInputTokenCount ?? 0,
             cacheWrite
         );
+        // The tree's spend is the meter's: the root run and every child run feed it through the
+        // same path, so the model reads the turn's spend the footer shows.
+        _treeState?.AddSpend(priced);
     }
 
     private UsageModelClient? ResolveUsageModel(string usage)
@@ -1532,6 +1543,24 @@ public sealed partial class AgentHarness
         }
 
         return request;
+    }
+
+    /// <summary>
+    /// Appends the turn meter to the request as one transient user-role context message. It is
+    /// deliberately not appended to the history or the session and never rewrites the system
+    /// message, so consecutive requests of a run keep a byte-identical prefix and the session
+    /// format does not change. The host's observer receives the exact text the model got.
+    /// </summary>
+    private void AppendMeter(List<ChatMessage> request, TurnMeter? meter)
+    {
+        if (_options.Meter is not { } options || meter is not { } state)
+        {
+            return;
+        }
+
+        string text = state.Format(options.Text);
+        request.Add(new ChatMessage(ChatRole.User, text));
+        options.Observe?.Invoke(text);
     }
 
     /// <summary>

@@ -14,6 +14,8 @@ internal sealed class SubagentTreeState(SubagentLimits limits)
     private readonly object _gate = new();
     private int _liveChildren;
     private long _tokensUsed;
+    private decimal _spendUsd;
+    private bool _unpricedSpend;
 
     /// <summary>The resolved limits of the tree.</summary>
     public SubagentLimits Limits { get; } = limits;
@@ -26,6 +28,22 @@ internal sealed class SubagentTreeState(SubagentLimits limits)
             lock (_gate)
             {
                 return new SubagentUsage(_tokensUsed, _liveChildren);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The tree's priced spend in US dollars as of now — the root run and every child run through
+    /// the same usage path; null once any usage could not be priced, because an unknown price is
+    /// never counted as zero.
+    /// </summary>
+    public decimal? Spend
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _unpricedSpend ? null : _spendUsd;
             }
         }
     }
@@ -64,6 +82,22 @@ internal sealed class SubagentTreeState(SubagentLimits limits)
             _liveChildren++;
             refusal = null;
             return true;
+        }
+    }
+
+    /// <summary>Adds one usage record's priced amount to the tree's spend, or marks the spend unknown.</summary>
+    public void AddSpend(decimal? priced)
+    {
+        lock (_gate)
+        {
+            if (priced is { } cost)
+            {
+                _spendUsd += cost;
+            }
+            else
+            {
+                _unpricedSpend = true;
+            }
         }
     }
 

@@ -32,6 +32,9 @@ internal sealed record UserStatus(
 
     /// <summary>The current turn's formatted cost, or null when the turn is unpriced.</summary>
     public string? TurnCost { get; init; }
+
+    /// <summary>The harness's rendered turn meter, or null when the meter is off or has not run.</summary>
+    public string? Meter { get; init; }
 }
 
 /// <summary>One tool result's extension-contributed block: styled segments for that tool.</summary>

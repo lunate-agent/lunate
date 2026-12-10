@@ -1004,6 +1004,7 @@ internal static class PrintMode
             MaxSteps = settings.MaxSteps,
             MaxCostUsd = settings.MaxCostUsd,
             MaxTime = settings.MaxTime,
+            Meter = MeterSettings.Options(settings, MeterSettings.PrintMode),
             AllowUnpricedCost = options.Launch.AllowUnpriced,
             TimeProvider = options.TimeProvider,
             ThinkingLevel = settings.Thinking,
