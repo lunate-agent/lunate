@@ -134,6 +134,71 @@ public sealed class PrintModeTests
     }
 
     [Fact]
+    public async Task A_project_settings_row_selects_the_overlay_for_a_print_run()
+    {
+        using var temp = new TempDirectory();
+        // The card lets a user *or a project* select the layer by name, so a `-p` run reads the
+        // row from the workspace's project settings as well as from the user's.
+        Directory.CreateDirectory(temp.File(".lunate"));
+        File.WriteAllText(
+            temp.File(".lunate/settings.json"),
+            """{ "schemaVersion": 2, "printOverlay": true }"""
+        );
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "Hi",
+        };
+
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(0, exitCode);
+        Assert.EndsWith(PrintOverlay.Text(), client.Requests[0][0].Text, StringComparison.Ordinal);
+        // The session records the selection it ran with, whichever file made it.
+        Session session = Session.Load(
+            Path.Combine(
+                temp.File("sessions"),
+                PrintModeTestSupport.SingleSessionId(temp) + ".jsonl"
+            )
+        );
+        Assert.Equal(
+            "base\nprint",
+            Assert
+                .Single(session.Entries.OfType<SessionPromptSectionEntry>(), entry =>
+                    string.Equals(entry.Section, "layers", StringComparison.Ordinal)
+                )
+                .Text
+        );
+    }
+
+    [Fact]
+    public async Task A_non_boolean_project_row_stops_a_print_run()
+    {
+        using var temp = new TempDirectory();
+        Directory.CreateDirectory(temp.File(".lunate"));
+        File.WriteAllText(
+            temp.File(".lunate/settings.json"),
+            """{ "schemaVersion": 2, "printOverlay": "yes" }"""
+        );
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "Hi",
+        };
+
+        (int exitCode, _, string errors) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(1, exitCode);
+        Assert.Contains("'printOverlay' must be true or false", errors, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_call_to_a_withheld_tool_is_the_unknown_tool_result()
     {
         using var temp = new TempDirectory();

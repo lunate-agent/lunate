@@ -97,8 +97,10 @@ on. `--tools` can narrow the set further but cannot add a withheld tool back.
 
 The prompt's unattended section is the `print` overlay, and it is off by default: set
 `"printOverlay": true` in `~/.lunate/settings.json` ([settings](settings.md)) and a `-p` run
-composes the section after the base prompt. Without the row the `-p` composition is the base prompt
-byte for byte, and the interactive session and ACP never compose the section.
+composes the section after the base prompt. A project settings file may select the row by name too
+(`.lunate/settings.json` in the workspace): either file turns the layer on, and a project row never
+turns the user's selection off. Without the row the `-p` composition is the base prompt byte for
+byte, and the interactive session and ACP never compose the section.
 
 The run's session records the layers it composed in order: a `layers` prompt-section entry reads
 `base`, followed by `print` when the row turned the section on. The record names the selection the

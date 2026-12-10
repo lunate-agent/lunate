@@ -81,3 +81,15 @@
       `Mode overlays`, so #1137's replacement of `System prompt and project instructions` cannot
       drop it, and record the cross-PR coordination in `design.md`.
 - [x] 7.2 `openspec validate --all --strict`, then re-archive as the last commit.
+
+## 8. The rework's project scope (review on #1136)
+
+- [x] 8.1 `PrintOverlaySettingTests`: a project settings row turns the layer on, never turns the
+      user's selection off, and a non-boolean project row is refused by its key.
+- [x] 8.2 `PrintModeTests`: a project settings row selects the overlay for a `-p` run and the
+      session records `base` then `print`; a non-boolean project row stops the run.
+- [x] 8.3 `SettingsStore.ResolvePrintOverlay`, the project merge and the scope allow-list accept the
+      row in both scopes; `settings-schema.json` and the generated `docs/settings.md` carry
+      `user, project`.
+- [x] 8.4 `docs/print.md`, `docs/ci.md` and `docs/settings.md` name both scopes, `changes/1136.md`
+      records the selection, and the re-archive lands as the last commit.

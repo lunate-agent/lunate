@@ -150,8 +150,8 @@
       "name": "printOverlay",
       "type": "boolean",
       "default": "false",
-      "scope": "user",
-      "description": "Composes the `print` mode overlay into a `-p` run's system prompt: the run is unattended and stops when the fix is verified. Off by default, so a print run composes the base bytes until this row turns the layer on; an interactive session and ACP never compose it. The layer changes prompt text only — the withheld tool set is the mode's own. User scope only. There is no environment-variable override."
+      "scope": "user, project",
+      "description": "Composes the `print` mode overlay into a `-p` run's system prompt: the run is unattended and stops when the fix is verified. Off by default, so a print run composes the base bytes until this row turns the layer on; an interactive session and ACP never compose it. The layer changes prompt text only — the withheld tool set is the mode's own. User or project scope: either file may turn the layer on, and a project row never turns a user's selection off. There is no environment-variable override."
     },
     {
       "name": "profiles.*.apiFamily",

@@ -86,14 +86,19 @@ tools and the stop.
 ### D5 — The layer merges off and the `printOverlay` row selects it by name
 
 The section is composed only when `mode == Print` **and** the `printOverlay` settings row is on. The
-row is a boolean, defaults to `false`, and is user scope. User scope is the repository's shape, not
-a shortcut: a `-p` run resolves user settings only (`PrintMode` never merges `.lunate/settings.json`),
-so a project row would be dead configuration, and the project scope's documented rule is profiles,
-usage assignments and lower limits. The card asks for "a settings row (user or project)"; the user
-row is the one a `-p` run can read.
+row is a boolean and defaults to `false`. The card asks for "a settings row (user or project)", so
+the row is `user, project` scope: `PrintMode` resolves the user row, then reads the one key from the
+workspace's `.lunate/settings.json` and turns the layer on when either row says `true`. The read is
+narrow on purpose — a `-p` run resolves user settings for everything else, so only this one key
+comes from the project file — and the selection is additive: a project row turns the layer on and
+never turns a user's selection off, because a repository cannot withdraw a prompt layer the user
+chose. The schema's scope column and its probe tests keep the project acceptance and the merge in
+step.
 
 The row is read in `SettingsStore` and carried on `AgentSettings` as an internal property, like the
-other file-only switches, so the selection adds no public API. With the row unset, `Compose` returns
+other file-only switches, so the selection adds no public API. `SettingsStore.ResolveWithProject`
+merges the row for the interactive session (which never composes the layer) with the same additive
+rule, so both resolvers agree on what the two rows mean. With the row unset, `Compose` returns
 the base it returns for an interactive run: the print composition is byte-for-byte what it was
 before this change. The row cannot weaken the mode: the tool withholding reads `PrintOverlay.Withholds`
 and never the row.

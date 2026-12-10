@@ -14,8 +14,9 @@ change is its `-p` mode overlay (#1110).
   appends one section to the composed prompt — the run is unattended, so make the decision, state
   the assumption and continue; there is no todo list to keep and no web to search — and interactive
   and ACP runs compose the base bytes they compose today. The layer merges **off by default**: the
-  `printOverlay` user settings row turns it on by name, and with the row unset a print composition is
-  the current base prompt byte for byte (#1110 decisions 1 and 3). The overlay is an embedded
+  `printOverlay` settings row — in the user settings file or in a project settings file — turns it on
+  by name, and with the row unset a print composition is the current base prompt byte for byte
+  (#1110 decisions 1 and 3). The overlay is an embedded
   resource, so a release changes it and nothing is fetched at runtime (ADR-0048 decisions 1 and 4).
 - **The `print` mode narrows the model-facing tool set, setting or not.** `ask_user`, `todo`,
   `web_search` and `web_fetch` are not registered in a print run — a tool nobody can answer, see or
@@ -57,8 +58,8 @@ None.
 - `agent-loop`: the composed prompt is the base plus a mode overlay, off by default and selected by
   the `printOverlay` row, the 1,000-token budget covers base plus layers, and interactive composition
   is byte-for-byte unchanged.
-- `agent-config`: the `printOverlay` boolean setting: off by default, user scope, refused in a
-  project settings file, and documented in the generated settings reference.
+- `agent-config`: the `printOverlay` boolean setting: off by default, `user, project` scope so either
+  row turns the layer on, and documented in the generated settings reference.
 - `agent-tools`: the `todo` tool and the ask tool are registered in the frontends that have a
   person, not in a `-p` run.
 - `web-tools`: a mode that withholds the local web tools (print mode) declares neither the local
@@ -71,8 +72,9 @@ None.
 
 - `src/Lunate.Coding/SystemPrompt/SystemPrompt.cs` — the composition seam, the `print` section and
   the layer record.
-- `src/Lunate.Coding/Settings/SettingsStore.cs`, `SettingsStore.PrintOverlay.cs` and
-  `settings-schema.json` — the `printOverlay` row, off by default and user scope.
+- `src/Lunate.Coding/Settings/SettingsStore.cs`, `SettingsStore.PrintOverlay.cs`,
+  `SettingsStore.Project*.cs` and
+  `settings-schema.json` — the `printOverlay` row, off by default and `user, project` scope.
 - `src/Lunate.Coding/Tools/HarnessFactory.cs` — the factory withholds the mode's excluded tools for
   the main registry and the workspace (subagent) factory alike.
 - `src/Lunate.Coding/Print/PrintMode.cs` — no `ask_user` registration, the overlays' tool set, and

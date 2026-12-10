@@ -87,6 +87,10 @@ public static partial class SettingsStore
         // ToolEnvironment is deliberately absent: the pass-through list is user-scope only, so a
         // project can never overlay it (ADR-0035). ValidateProjectScope refuses the section by
         // name before this merge is reached.
+        //
+        // The print overlay is the other direction: the card lets a user *or a project* select the
+        // layer by name (#1110), so either row turns it on. The merge is additive because a
+        // repository may select a prompt layer and never withdraw the user's own selection.
         return user with
         {
             Profiles = profiles,
@@ -94,6 +98,7 @@ public static partial class SettingsStore
             ToolOutputLimit = outputLimit,
             SpillThresholdTokens = spillThreshold,
             Subagents = subagents,
+            PrintOverlay = user.PrintOverlay || project.PrintOverlay,
         };
     }
 

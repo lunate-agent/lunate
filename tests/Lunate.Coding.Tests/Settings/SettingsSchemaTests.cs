@@ -259,6 +259,7 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(100, settings.Subagents.TokenBudget);
         Assert.Equal(100, settings.ToolOutputLimit);
         Assert.Equal(50, settings.SpillThresholdTokens);
+        Assert.True(settings.PrintOverlay);
     }
 
     [Fact]

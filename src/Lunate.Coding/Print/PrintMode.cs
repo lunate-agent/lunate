@@ -164,6 +164,16 @@ internal static class PrintMode
             try
             {
                 workspace = new Workspace(options.WorkingDirectory ?? Environment.CurrentDirectory);
+                // The overlay row is the one settings key a `-p` run reads from the project file:
+                // the card lets a user *or a project* select the layer by name (#1110). The row
+                // resolves here, once the workspace names its file, and is additive.
+                settings = settings with
+                {
+                    PrintOverlay = SettingsStore.ResolvePrintOverlay(
+                        settings.PrintOverlay,
+                        workspace.WorktreeRoot
+                    ),
+                };
                 environment = ContainerExecutionEnvironment.Create(
                     settings.Environment,
                     workspace.WorktreeRoot,
