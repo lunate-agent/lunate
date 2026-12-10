@@ -41,7 +41,7 @@
 
 - [x] 4.1 Document the price pre-flight, the `pricing` entries, and the cap basis
       in `eval/README.md`.
-- [ ] 4.2 Run the touched test classes, `openspec validate swebench-run-prices-every-model-first
+- [x] 4.2 Run the touched test classes, `openspec validate swebench-run-prices-every-model-first
       --strict`, and `dotnet csharpier check .`.
 - [x] 4.3 Add the change line to `changes/<pr>.md` and archive the change as the last commit.
 - [x] 4.4 Rework after review: an embeddings model resolves from its `pricing` entry or the catalog
