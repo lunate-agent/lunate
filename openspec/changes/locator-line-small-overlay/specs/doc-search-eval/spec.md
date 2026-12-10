@@ -36,9 +36,9 @@ without hint text, a class arm without its class or with a class outside `fronti
 
 - **GIVEN** the committed run definition
 - **WHEN** the loader reads it
-- **THEN** every arm names the same chat model and credential, both off arms name no embeddings
-  model and both on arms name the same one, only the two hint arms carry hint text, and only the
-  class arm carries a prompt class
+- **THEN** every arm names the same chat model and credential, the three off arms name no
+  embeddings model and both on arms name the same one, only the two hint arms carry hint text, and
+  only the class arm carries a prompt class
 
 #### Scenario: The grep hint on an off arm is accepted and recorded
 
