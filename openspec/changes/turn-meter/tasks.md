@@ -23,7 +23,7 @@
 - [x] 4.2 Settings: defaults, the overlay rows switching it off and changing the text, the user value winning, independent enabled/text, an unknown placeholder refused with the accepted set, empty text refused, project scope refused.
 - [x] 4.3 Footer: the segment after cost verbatim, absent when disabled, and the updated narrow-width drop order.
 - [x] 4.4 Session wiring: the interactive session hands the harness's meter string to the footer.
-- [x] 4.5 Overlay rows from a settings file: a mode row changes the text the harness receives, a class row switches the meter off for its class, a row composes after the plain keys, file order decides, a lone brace stays literal, and each malformed row (unknown axis, an axis that names nothing, an empty change, an unknown key, a bad flag, a bad placeholder, an empty text) is refused naming its key; the settings row reaches the footer through the session.
+- [x] 4.5 Overlay rows from a settings file: a mode row changes the text the harness receives, a class row switches the meter off for its class, a row composes after the plain keys, file order decides, a lone brace stays literal, and each malformed row (unknown axis, an axis that names nothing, an empty change, an unknown key, a bad flag, a bad placeholder, an empty text) is refused naming its key; the settings row reaches the footer through the session and the print-mode request the model receives.
 
 ## 5. Documentation
 
