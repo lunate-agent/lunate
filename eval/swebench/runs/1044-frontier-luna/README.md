@@ -22,8 +22,16 @@ and the run started without an allowance check. The definition is now committed 
 `eval/swebench/frontier.json`, in the shape of `run.json`: the two arms over the same 27 instances
 (`instances.txt` here), `providerBalance` naming the opencode-go quota endpoint, and the baseline alias's
 price pinned in the definition because the committed registry carries no `opencode_go/gpt-6-luna` entry. A
-repeat run passes `--config eval/swebench/frontier.json`; its pre-flight then records `checked: true` with the
-binding window and its `resetsAt` instead of the unchecked line above.
+repeat run passes `--config eval/swebench/frontier.json` — the run host's launch wrapper names that file (or
+carries the same `providerBalance` block) instead of the config this run used — and its pre-flight then
+records and prints, before the first instance,
+
+    swebench-run: provider balance for 'opencode-go': 5% of the rolling quota remaining at https://opencode.ai/inference/go/v1/usage resets at 2026-12-10T09:00:00Z against the $7.50 cap
+
+instead of the unchecked line above. `test_the_committed_frontier_definition_records_the_quota_it_reads`
+reads that from the committed file as it stands, and
+`test_the_frontier_definition_without_its_endpoint_is_recorded_unchecked` removes the endpoint while keeping
+the opencode-go arms and asserts the unchecked record and its reason.
 
 ## Headline - view B, the instances both arms ran
 

@@ -479,9 +479,23 @@ and its evidence under `runs/<run-id>/`.
 The #1044 frontier comparison ran from a config on the run host, outside this repository, which
 named no `providerBalance`: its pre-flight recorded the allowance as unchecked and the run started
 without one. `frontier.json` is that comparison's definition committed here, so a repeat run passes
-`--config eval/swebench/frontier.json` and the pre-flight reads the opencode-go quota before the
-first instance, recording `checked: true` with the binding window and its `resetsAt`. Its baseline
-arm pins `opencode-go/gpt-6-luna`'s rate because the committed registry carries no
+it — the run host's launch wrapper names `--config eval/swebench/frontier.json` (or its config
+carries the same `providerBalance` block) in place of the config it used — and the pre-flight reads
+the opencode-go quota before the first instance, recording `checked: true` with the binding window
+and its `resetsAt`. That is the one step this repository cannot carry: the wrapper lives on the run
+host, so the next frontier run's launch has to point it at the committed file. Against a canned
+quota body the committed definition records and prints, in the run tree and on stderr before the
+first instance:
+
+    swebench-run: provider balance for 'opencode-go': 5% of the rolling quota remaining at https://opencode.ai/inference/go/v1/usage resets at 2026-12-10T09:00:00Z against the $7.50 cap
+
+`tests/scripts/test_swebench_run.py` reads exactly that from the file as committed, never a copy
+with a rewritten endpoint, in
+`SwebenchRunProviderFailureTests.test_the_committed_frontier_definition_records_the_quota_it_reads`;
+the same definition with its endpoint removed and its opencode-go arms kept is
+`test_the_frontier_definition_without_its_endpoint_is_recorded_unchecked`, which asserts
+`checked: false` with the reason in the summary and the log. The definition's baseline arm pins
+`opencode-go/gpt-6-luna`'s rate because the committed registry carries no
 `opencode_go/` entry for it, so the price pre-flight passes and the balance pre-flight is reached.
 
 Run the framed comparison and write the summary (the three arms need only the chat credential,
