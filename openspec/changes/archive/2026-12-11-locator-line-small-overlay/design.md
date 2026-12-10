@@ -118,8 +118,21 @@ the last one. A `--system-prompt` replacement composes no layer either, so it re
 entry is distinct from the mode layer's `layers` entry (#1136): both ride the same kind of
 prompt-section entry, a session may carry both, and this change writes only `prompt-class`.
 
-Alternative: a new session entry type — rejected, because ADR-0048 names the prompt-section entry
-and a new type would be a schema change the record does not need.
+### The routed profile's class is the one that composes
+
+The routing consumer chooses a profile per model call, after the request is built, so a class
+resolved from the chat profile configured before the run would describe a profile the call did not
+use. Each frontend therefore hands the harness a composition callback: after routing resolves, the
+harness passes the routed profile's name, the frontend resolves that profile's class, composes the
+prompt with it and records that layer, and the harness replaces the request's system section before
+sending it. The callback is wired only when routing is on; with routing off the build-time
+composition and record are the ones that were already there. A routed profile whose class ships no
+overlay composes the base and records no class layer, so the configured class never stands in for
+the routed one.
+
+Alternative: compose from the routing profiles at build time — rejected, because the router selects
+the profile from the exchange, not from the launch, and a pre-run guess would be wrong for exactly
+the case this fixes.
 
 ### The class arm is a fifth arm, not a variant of the grep-hint arm
 

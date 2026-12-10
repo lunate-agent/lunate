@@ -83,13 +83,16 @@ None.
 - `src/Lunate.Coding/small-overlay.md` (new embedded resource, a project-root support file) and `Lunate.Coding.csproj`.
 - `src/Lunate.Coding/SystemPrompt/SystemPrompt.cs` and a new `PromptClass` type; the three compose
   call sites (`Print/PrintMode.cs`, `Sessions/InteractiveSession.cs`, `Acp/AcpMode.cs`), which also
-  record the `prompt-class` section on their session.
+  record the `prompt-class` section on their session and hand the harness a composition callback
+  for the profile routing selects.
+- `src/Lunate.Agent/Loop/AgentHarness.cs`, `AgentHarnessOptions.cs` and `AgentHarness.Retries.cs`:
+  replace the composed system section after routing resolves, before the request is sent.
 - `src/Lunate.Ai/Catalog/ModelProfile.cs` (the profile field), `Settings/SettingsStore.Profiles.cs`,
   `Settings/SettingsStore.Project.Merge.cs`, `settings-schema.json` and the generated
   `docs/settings.md` region.
 - `scripts/eval/doc_search.py`, `eval/doc-search/run.json`, `tests/scripts/test_doc_search.py`.
 - Tests: `tests/Lunate.Coding.Tests/SystemPrompt/`, `.../Settings/`, `.../Print/`, `.../Sessions/`,
-  `.../Acp/`.
+  `.../Acp/`, `.../Decisions/`, and `tests/Lunate.Agent.Tests/Decisions/`.
 - Docs: `docs/settings.md` (generated), `docs/dev/eval/doc-search.md`, `eval/README.md`,
   `docs/dev/guide.md`'s prompt section.
 - No public API change, no new NuGet package, no session-format change, no new default behaviour:

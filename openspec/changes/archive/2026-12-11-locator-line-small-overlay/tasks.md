@@ -50,6 +50,10 @@
 - [x] 5.4 Tests: a chosen and a defaulted class layer are recorded, a class without an overlay and a
   replacement record none, a repeat records once, a differing record appends, the record does not
   replay, and each composition path records it.
+- [x] 5.5 With routing on, the harness recomposes the system prompt from the routed profile's class
+  after the routing decision and the frontend records that class; a routed class without an overlay
+  composes the base and records none. Tests cover a routed small profile and a routed classless
+  profile on print, and the routed prompt on interactive and ACP.
 
 ## 6. Documentation and archive
 
@@ -60,5 +64,5 @@
 - [x] 6.4 Reconcile the class layer with the `-p` mode overlay (#1136): the class overlay composes
   on every path and before any mode layer, and its `prompt-class` record is a separate entry from
   the mode layer's `layers` record. The design and both delta specs state the coordination.
-- [ ] 6.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
+- [x] 6.3 `openspec validate locator-line-small-overlay --strict`, sync the delta specs, then
   archive the change as the last commit.
