@@ -200,7 +200,17 @@ The loop SHALL compact the request before a model call when the estimated reques
 
 ### Requirement: System prompt and project instructions
 
-The agent SHALL compose its system prompt from an embedded `system-prompt.md` template: identity, the available tools by name, and the working rules (read before edit, verify after change). The composer SHALL append the runtime facts (OS, resolved shell, canonical working directory, UTC date) and the contents of every `AGENTS.md` found from the repository root (worktree root when there is no repository) down to the working directory, in root-to-leaf order, each block introduced by its path. It SHALL then append the project notes file, `LUNATE.md`, from the repository root (the worktree root when the repository root is not an ancestor of the worktree), under its own heading: when both files exist, the `AGENTS.md` content comes first and its rules win if a note disagrees, because notes carry facts and `AGENTS.md` carries rules. A missing notes file SHALL add no block. The notes block SHALL be bounded to the first 8,000 characters; above that it SHALL carry a marker naming the omitted character count and pointing at `LUNATE.md` for the rest. When `LUNATE_DATE` is set to an ISO `yyyy-MM-dd` date, the composer SHALL use it as the prompt's UTC date; an invalid value SHALL fail with an error naming the variable and the expected format. The composed prompt SHALL stay under 1,000 tokens (asserted with a documented heuristic), excluding user `AGENTS.md` and `LUNATE.md` content. The composed prompt SHALL be delivered through the harness system prompt so that it leads the model request as its system message.
+The agent SHALL compose its system prompt from an embedded `system-prompt.md` template: identity, the available tools by name, and the working rules (read before edit, verify after change). The composer SHALL append the runtime facts (OS, resolved shell, canonical working directory, UTC date) and the contents of every `AGENTS.md` found from the repository root (worktree root when there is no repository) down to the working directory, in root-to-leaf order, each block introduced by its path. It SHALL then append the project notes file, `LUNATE.md`, from the repository root (the worktree root when the repository root is not an ancestor of the worktree), under its own heading: when both files exist, the `AGENTS.md` content comes first and its rules win if a note disagrees, because notes carry facts and `AGENTS.md` carries rules. A missing notes file SHALL add no block. The notes block SHALL be bounded to the first 8,000 characters; above that it SHALL carry a marker naming the omitted character count and pointing at `LUNATE.md` for the rest. When `LUNATE_DATE` is set to an ISO `yyyy-MM-dd` date, the composer SHALL use it as the prompt's UTC date; an invalid value SHALL fail with an error naming the variable and the expected format. The composed prompt SHALL stay under 1,000 tokens (asserted with a documented heuristic), excluding user `AGENTS.md` and `LUNATE.md` content; the ceiling covers Lunate's own text, so it includes every shipped class overlay composed onto the base. The composed prompt SHALL be delivered through the harness system prompt so that it leads the model request as its system message.
+
+The template is the base of the prompt. On top of it the composer SHALL add the shipped **class
+overlay** for the prompt class the chat profile resolves to, as its own section after the base and
+after the `AGENTS.md` chain and the project notes the base substitutes, joined with one blank line.
+A class whose overlay is not shipped SHALL add no section, so a class without an overlay composes the
+base alone. Class overlays SHALL be embedded resources and SHALL never be read from a file, a
+setting or a remote source at composition time. The composition SHALL be deterministic: the same
+workspace, tool names, prompt class and date compose the same bytes. The launch directives SHALL be
+applied after every layer: `--system-prompt` still replaces the whole composed prompt, including the
+class overlay, and `--append-system-prompt` still appends one section after it.
 
 #### Scenario: Composed prompt leads the request
 
@@ -234,9 +244,9 @@ The agent SHALL compose its system prompt from an embedded `system-prompt.md` te
 
 #### Scenario: Budget holds with an empty chain
 
-- **GIVEN** no `AGENTS.md` and no `LUNATE.md` files
+- **GIVEN** no `AGENTS.md` and no `LUNATE.md` files and every shipped prompt class in turn
 - **WHEN** the prompt is composed
-- **THEN** it measures under 1,000 tokens by the documented estimator
+- **THEN** each composed prompt measures under 1,000 tokens by the documented estimator
 
 #### Scenario: Pinned date for deterministic sessions
 
@@ -249,6 +259,24 @@ The agent SHALL compose its system prompt from an embedded `system-prompt.md` te
 - **GIVEN** `LUNATE_DATE` set to a non-date value
 - **WHEN** the prompt is composed
 - **THEN** composition fails with an error naming `LUNATE_DATE` and the expected format
+
+#### Scenario: The class overlay follows the base
+
+- **GIVEN** a profile whose prompt class ships an overlay
+- **WHEN** the prompt is composed for it
+- **THEN** the base template's text comes first and the overlay's text follows it as one section
+
+#### Scenario: A class without an overlay composes the base alone
+
+- **GIVEN** a profile whose prompt class ships no overlay
+- **WHEN** the prompt is composed for it
+- **THEN** the composed prompt is exactly the base prompt for that workspace
+
+#### Scenario: A replaced prompt drops the class overlay
+
+- **GIVEN** a launch that replaces the system prompt and a profile whose class ships an overlay
+- **WHEN** the prompt is composed
+- **THEN** the composition is the replacement text plus any appended directive, with no base and no overlay
 
 ### Requirement: Steering injection
 
