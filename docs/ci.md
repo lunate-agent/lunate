@@ -77,8 +77,9 @@ lunate -p --max-cost 2 --json "summarise this diff" > events.jsonl
 - [The JSON event stream](json-events.md) owns the line shapes.
 - `--offline` skips the daily update check; print mode, ACP and CI never run it anyway
   ([configuration](configuration.md)).
-- Unattended runs never wait on a person: `ask_user` returns `unanswered: no user present` and the
-  model continues on a stated assumption.
+- A `-p` run is told it is unattended and is offered no tool that needs a person: `ask_user`, `todo`
+  and the web tools are withheld, and the model continues on a stated assumption
+  ([print mode](print.md#what-a-headless-run-is-offered)).
 
 ## Related
 

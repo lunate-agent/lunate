@@ -4,14 +4,15 @@ using Lunate.Protocols;
 namespace Lunate.Coding.Tests;
 
 /// <summary>
-/// The same launch directive must reach the model identically from every frontend: print, the
-/// interactive session and ACP all compose through <see cref="SystemPrompt"/>.
+/// The same launch directive must reach the model identically from the frontends that have a person
+/// — the interactive session and ACP compose the base and nothing else — while a print run composes
+/// that base plus the <c>print</c> mode overlay (ADR-0048's mode layer).
 /// </summary>
 [Collection(SystemPromptDateCollection.Name)]
 public sealed class SystemPromptParityTests
 {
     [Fact]
-    public async Task Print_interactive_and_acp_send_the_same_system_message()
+    public async Task Interactive_and_acp_send_the_base_and_print_appends_the_overlay()
     {
         using var temp = new TempDirectory();
         using var pin = new DatePin("2026-01-15");
@@ -22,23 +23,29 @@ public sealed class SystemPromptParityTests
             AppendSystemPrompt = "shared appendix",
             Model = "gpt-4o-mini",
         };
-        // The expected list mirrors what the frontends register by default: the core tools in
-        // registration order, then the question tool each frontend adds.
-        string expected = SystemPrompt.Compose(
+        // The expected list mirrors what the person-facing frontends register by default: the core
+        // tools in registration order, then the question tool each frontend adds.
+        string[] personTools =
+        [
+            "read",
+            "write",
+            "edit",
+            "bash",
+            "bash_output",
+            "bash_kill",
+            "todo",
+            "remember",
+            "web_search",
+            "web_fetch",
+            "ask_user",
+        ];
+        string expected = SystemPrompt.Compose(new Workspace(root), personTools, launch);
+        // The print run offers the core set minus what its overlay withholds, so its base carries
+        // the shorter tool line and the appended section.
+        string expectedPrint = SystemPrompt.Compose(
             new Workspace(root),
-            [
-                "read",
-                "write",
-                "edit",
-                "bash",
-                "bash_output",
-                "bash_kill",
-                "todo",
-                "remember",
-                "web_search",
-                "web_fetch",
-                "ask_user",
-            ],
+            [.. personTools.Where(name => !PrintOverlay.Withholds(name))],
+            PromptMode.Print,
             launch
         );
 
@@ -46,9 +53,11 @@ public sealed class SystemPromptParityTests
         string interactive = await InteractiveSystemMessageAsync(root, launch);
         string acp = await AcpSystemMessageAsync(temp, root, launch);
 
-        Assert.Equal(expected, print);
         Assert.Equal(expected, interactive);
         Assert.Equal(expected, acp);
+        Assert.Equal(expectedPrint, print);
+        Assert.Contains("running unattended", print, StringComparison.Ordinal);
+        Assert.DoesNotContain("ask_user", print, StringComparison.Ordinal);
     }
 
     private static async Task<string> PrintSystemMessageAsync(

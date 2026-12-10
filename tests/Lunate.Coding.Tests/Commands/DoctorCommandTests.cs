@@ -186,8 +186,7 @@ public sealed class DoctorCommandTests
         );
         Assert.DoesNotContain("notice:", result.Output, StringComparison.Ordinal);
         Assert.Contains(
-            "tools: read, write, edit, bash, bash_output, bash_kill, todo, remember, "
-                + "web_search, web_fetch, grep, ask_user",
+            "tools: read, write, edit, bash, bash_output, bash_kill, remember, grep",
             result.Output,
             StringComparison.Ordinal
         );
@@ -338,14 +337,21 @@ public sealed class DoctorCommandTests
     }
 
     [Fact]
-    public void The_core_tool_table_matches_the_names_the_factory_registers()
+    public void The_core_tool_table_matches_the_names_the_print_mode_factory_registers()
     {
         using var temp = new TempDirectory();
-        ToolRegistry tools = HarnessFactory.CreateTools(new Workspace(temp.Root));
+        ToolRegistry tools = HarnessFactory.CreateTools(
+            new Workspace(temp.Root),
+            withheld: PrintOverlay.Withholds
+        );
 
         Assert.Equal(tools.Tools.Select(tool => tool.Name), DoctorTools.Core);
         DoctorToolPlan plan = DoctorTools.Plan(new AgentSettings(), DoctorModelSources.None);
-        Assert.Contains(DoctorTools.AskUser, plan.Offered);
+        Assert.Equal(tools.Tools.Select(tool => tool.Name), plan.Offered);
+        Assert.DoesNotContain("ask_user", plan.Offered, StringComparer.Ordinal);
+        Assert.DoesNotContain("todo", plan.Offered, StringComparer.Ordinal);
+        Assert.DoesNotContain("web_search", plan.Offered, StringComparer.Ordinal);
+        Assert.DoesNotContain("web_fetch", plan.Offered, StringComparer.Ordinal);
         Assert.Empty(plan.NotOffered);
     }
 

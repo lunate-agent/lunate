@@ -874,6 +874,10 @@ internal static class PrintMode
             auth,
             options.Environment ?? Environment.GetEnvironmentVariable
         );
+        // The print overlay withholds the tools a headless run cannot use (ADR-0048's mode layer):
+        // a question nobody answers, a plan nobody watches and open-world calls nobody grants. The
+        // same predicate narrows the extension and MCP tools below and the child workspace factory,
+        // so no source can hand a print model a tool the mode removed.
         ToolRegistry tools = HarnessFactory.CreateTools(
             workspace,
             skillReadAllowance: new SkillReadAllowance(skills.ReadRoots),
@@ -899,14 +903,18 @@ internal static class PrintMode
                     message => warn(new UserNotice(NoticeLevel.Warning, message))
                 ),
             webSearch: webSearch,
-            semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks
+            semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks,
+            withheld: PrintOverlay.Withholds
         );
-        tools.Add(new AskUserTool());
         foreach (ITool tool in mcpTools)
         {
-            tools.Add(tool);
+            if (!PrintOverlay.Withholds(tool.Name))
+            {
+                tools.Add(tool);
+            }
         }
 
+        inheritedTools.RemoveAll(tool => PrintOverlay.Withholds(tool.Name));
         if (
             !HarnessFactory.TryFilterTools(tools, inheritedTools, options.Launch, out string? error)
         )
@@ -986,6 +994,7 @@ internal static class PrintMode
             SystemPrompt = SystemPrompt.Compose(
                 workspace,
                 ToolNames(),
+                PromptMode.Print,
                 SystemPrompt.Directives(options.Launch, session)
             ),
             PromptSections =
@@ -1042,7 +1051,8 @@ internal static class PrintMode
                         message => warn(new UserNotice(NoticeLevel.Warning, message))
                     ),
                 webSearch: webSearch,
-                semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks
+                semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks,
+                withheld: PrintOverlay.Withholds
             ),
         };
 

@@ -8,7 +8,7 @@ namespace Lunate.Coding.Tests;
 public sealed class PrintQuestionFallbackTests
 {
     [Fact]
-    public async Task Ask_user_returns_the_no_user_result_without_question_output()
+    public async Task Ask_user_is_not_offered_and_the_run_reads_no_input()
     {
         using var temp = new TempDirectory();
         var client = new ScriptedChatClient()
@@ -72,28 +72,27 @@ public sealed class PrintQuestionFallbackTests
 
         Assert.Equal(0, run.ExitCode);
         Assert.Equal("I'll assume the simple plan and continue.", run.Output);
-        Assert.Empty(run.Errors);
+        Assert.Contains("tool 'ask_user' failed", run.Errors, StringComparison.Ordinal);
         Assert.Equal(0, input.ReadCount);
-        Assert.Contains(client.RequestOptions[0]!.Tools!, tool => tool.Name == "ask_user");
+        // The tool is not declared, so the call is the loop's teaching unknown-tool result rather
+        // than a question nobody answers.
+        Assert.DoesNotContain(client.RequestOptions[0]!.Tools!, tool =>
+            string.Equals(tool.Name, "ask_user", StringComparison.Ordinal)
+        );
         FunctionResultContent result = Assert.Single(
             client
                 .Requests[1]
                 .SelectMany(message => message.Contents.OfType<FunctionResultContent>())
         );
         Assert.Contains(
-            "unanswered: no user present",
-            result.Result?.ToString(),
-            StringComparison.Ordinal
-        );
-        Assert.Contains(
-            "State an assumption and continue",
+            "Unknown tool 'ask_user'",
             result.Result?.ToString(),
             StringComparison.Ordinal
         );
     }
 
     [Fact]
-    public async Task Suggestions_in_print_mode_propose_no_question_decision()
+    public async Task No_question_decision_is_proposed_in_a_print_run()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(
@@ -178,8 +177,9 @@ public sealed class PrintQuestionFallbackTests
 
         Assert.Equal(0, run.ExitCode);
         Assert.Equal("I'll assume the simple plan and continue.", run.Output);
-        Assert.True(run.Errors.Length == 0, run.Errors);
-        // No decision exchange is proposed: only the ask_user turn and the final answer.
+        Assert.Contains("tool 'ask_user' failed", run.Errors, StringComparison.Ordinal);
+        // No decision exchange is proposed for a tool the run does not offer: the ask_user turn
+        // gets the unknown-tool result and the next request is the final answer.
         Assert.Equal(2, client.Requests.Count);
         FunctionResultContent result = Assert.Single(
             client
@@ -187,12 +187,7 @@ public sealed class PrintQuestionFallbackTests
                 .SelectMany(message => message.Contents.OfType<FunctionResultContent>())
         );
         Assert.Contains(
-            "unanswered: no user present",
-            result.Result?.ToString(),
-            StringComparison.Ordinal
-        );
-        Assert.Contains(
-            "State an assumption and continue",
+            "Unknown tool 'ask_user'",
             result.Result?.ToString(),
             StringComparison.Ordinal
         );

@@ -55,6 +55,11 @@
 
     <ItemGroup>
         <EmbeddedResource Include="system-prompt.md" LogicalName="Lunate.Coding.system-prompt.md" />
+        <!-- The mode layers travel in the binary: a release changes a prompt, never a fetch (ADR-0048). -->
+        <EmbeddedResource
+            Include="overlays/print.md"
+            LogicalName="Lunate.Coding.overlays.print.md"
+        />
         <!-- The settings schema backs the docs-reference region scripts/docs-sync renders and
              tests the parser against; the same on-disk file both sides read. -->
         <EmbeddedResource

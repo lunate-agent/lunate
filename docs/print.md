@@ -68,12 +68,14 @@ stdin never prompts, and `TERM=dumb` without a terminal is print mode only
 ## Approve tool calls without a person
 
 Nobody can answer the approval panel in print mode, so the resolved `approval` policy maps onto tool
-risk: `ask` (the default) allows read-only tools and denies file writes, commands and web calls,
-`auto-edit` also allows file writes and edits and denies commands and web calls, and the per-run
-`--yolo` flag allows everything. The interactive tracked-file refinement of the `ask` level is a TUI
-rule; print mode's approximation is the mapping in the table.
+risk: `ask` (the default) allows read-only tools and denies file writes and commands, `auto-edit`
+also allows file writes and edits and denies commands, and the per-run `--yolo` flag allows
+everything. The interactive tracked-file refinement of the `ask` level is a TUI rule; print mode's
+approximation is the mapping in the table. The web tools are not offered at all in a print run, so
+no policy or flag decision about them arises here
+([what a headless run is offered](#what-a-headless-run-is-offered)).
 
-| Approval | Read-only tools | Writes and edits | Commands and web calls |
+| Approval | Read-only tools | Writes and edits | Commands |
 | --- | --- | --- | --- |
 | `ask` (default) | allowed | denied | denied |
 | `auto-edit` | allowed | allowed | denied |
@@ -84,13 +86,25 @@ one diagnostic line on stderr names the tool and the policy. A call that changes
 state root is never approved silently: a run with no panel declines it. `yolo` is not a setting —
 only the per-run flag exists, and a settings file that carries it fails validation.
 
-## Answer questions without a user
+## What a headless run is offered
 
-Print mode and unattended runs return `unanswered: no user present` from `ask_user` immediately when
-no user-interaction mechanism is available, and MCP form elicitation in those runs is cancelled
-immediately with the same unanswered outcome in the tool result. The result directs the model to
-continue on an explicitly stated assumption; nothing waits on stdin and the stdout contract is
-unchanged.
+Print mode is its own prompt layer, not an interactive session with the lights off: a `-p` run is
+told it is unattended and where its work ends, and it is offered only the tools it can use alone.
+`ask_user`, `todo`, `web_search` and `web_fetch` are not offered — there is nobody to answer a
+question, nobody watching a plan, and no one to grant an open-world call — and a source's own
+`web_…` tool is withheld the same way. A model that calls one anyway gets an ordinary unknown-tool
+result that names the tools it does have, and the run carries on. `--tools` can narrow the set
+further but cannot add a withheld tool back.
+
+The prompt's unattended section says where the run stops: a fix is verified when the targeted test
+that reproduces the issue passes first and the tests covering the files it changed pass after it,
+and where the repository's full suite cannot run the targeted test is the verification. After that
+the model answers briefly and stops instead of re-reading, re-running tests or polishing what already
+passes. The interactive session composes its prompt without that section and offers the full set.
+
+MCP form elicitation in a print run is cancelled immediately with the `unanswered: no user present`
+outcome in the tool result; an unattended run that does offer `ask_user` returns the same result
+instead of waiting. Nothing reads stdin and the stdout contract is unchanged.
 
 ## Cap the run's steps, cost and time
 

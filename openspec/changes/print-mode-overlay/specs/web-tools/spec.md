@@ -102,22 +102,23 @@ options.
 
 ### Requirement: A withheld web tool is not composed from another source
 
-The web tools a mode withholds SHALL be withheld from every source composed into that run: a tool
-whose model-facing name begins with `web_` that an extension or MCP server contributes SHALL NOT be
-registered in a print (`-p`) run either, so a server cannot re-introduce the open-world call the
-mode removed. The withholding SHALL be silent like any other composition skip — no diagnostic is
-needed for a tool the mode does not offer — and SHALL NOT affect an interactive session or ACP, which
-compose the server's tool as before.
+The web tools a mode withholds SHALL be withheld from every source composed into that run: an
+extension tool whose model-facing name begins with `web_` SHALL NOT be registered in a print (`-p`)
+run either, so a source cannot re-introduce the open-world call the mode removed. (An MCP tool
+travels namespaced as `<server>__<tool>`, so it can never take a web tool's top-level name.) The
+withholding SHALL be silent like any other composition skip — no diagnostic is needed for a tool the
+mode does not offer — and SHALL NOT affect an interactive session or ACP, which compose the
+extension's tool as before.
 
-#### Scenario: An MCP web tool is withheld from a print run
+#### Scenario: An extension web tool is withheld from a print run
 
-- **GIVEN** an MCP server contributing a tool named `web_lookup` and a print run with that server
-  configured
+- **GIVEN** an extension contributing a tool named `web_lookup` and a print run with that extension
+  loaded
 - **WHEN** the run's registry is composed
 - **THEN** the registry holds no `web_`-prefixed tool and the model is not offered `web_lookup`
 
-#### Scenario: The same server's tool reaches an interactive session
+#### Scenario: The same extension's tool reaches an interactive session
 
-- **GIVEN** the same MCP server and an interactive session
+- **GIVEN** the same extension and an interactive session
 - **WHEN** the session's registry is composed
 - **THEN** the registry holds `web_lookup` and the model is offered it

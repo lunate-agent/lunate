@@ -37,68 +37,43 @@ public sealed class PrintModeTests
     }
 
     [Fact]
-    public async Task Json_emits_one_todo_update_line_per_successful_call()
+    public async Task A_print_run_offers_no_tool_that_needs_a_person()
     {
         using var temp = new TempDirectory();
-        var client = new ScriptedChatClient()
-            .Enqueue(
-                Scripts.Call(
-                    "call-1",
-                    "todo",
-                    Scripts.Args(
-                        ("items", new[] { Item("read the card", "done"), Item("write", "pending") })
-                    )
-                ),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(
-                Scripts.Call(
-                    "call-2",
-                    "todo",
-                    Scripts.Args(
-                        ("items", new[] { Item("write", "in_progress"), Item("commit", "pending") })
-                    )
-                ),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(Scripts.Text("done"), Scripts.Stop());
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
             new FakeChatClientFactory(client)
         ) with
         {
             Prompt = "Hi",
-            Json = true,
         };
 
         (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(options);
 
         Assert.Equal(0, exitCode);
+        Assert.Equal("ok", output);
         Assert.Empty(errors);
-        List<JsonElement> lines = PrintModeTestSupport.ParseLines(output);
-        List<JsonElement> updates =
+        string[] offered =
         [
-            .. lines.Where(line => PrintModeTestSupport.TypeOf(line) == "todo_updated"),
+            .. client.RequestOptions[0]!.Tools!.Select(tool => tool.Name ?? string.Empty),
         ];
-        Assert.Equal(2, updates.Count);
-        Assert.Equal(
-            ["read the card", "write"],
-            updates[0]
-                .GetProperty("items")
-                .EnumerateArray()
-                .Select(item => item.GetProperty("text").GetString())
-        );
-        Assert.Equal(
-            ["in_progress", "pending"],
-            updates[1]
-                .GetProperty("items")
-                .EnumerateArray()
-                .Select(item => item.GetProperty("status").GetString())
-        );
+        Assert.DoesNotContain("ask_user", offered, StringComparer.Ordinal);
+        Assert.DoesNotContain("todo", offered, StringComparer.Ordinal);
+        Assert.DoesNotContain("web_search", offered, StringComparer.Ordinal);
+        Assert.DoesNotContain("web_fetch", offered, StringComparer.Ordinal);
+        Assert.Contains("read", offered, StringComparer.Ordinal);
+        Assert.Contains("bash", offered, StringComparer.Ordinal);
+        // The prompt names only the tools the run offers and says the run is unattended.
+        string system = client.Requests[0][0].Text;
+        Assert.Contains("You are running unattended", system, StringComparison.Ordinal);
+        Assert.Contains("Stop when the fix is verified", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("ask_user", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("web_search", system, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task A_todo_call_leaves_the_default_print_output_as_the_answer()
+    public async Task A_call_to_a_withheld_tool_is_the_unknown_tool_result()
     {
         using var temp = new TempDirectory();
         var client = new ScriptedChatClient()
@@ -106,7 +81,12 @@ public sealed class PrintModeTests
                 Scripts.Call(
                     "call-1",
                     "todo",
-                    Scripts.Args(("items", new[] { Item("read the card", "done") }))
+                    Scripts.Args(
+                        (
+                            "items",
+                            new[] { Scripts.Args(("text", "read the card"), ("status", "done")) }
+                        )
+                    )
                 ),
                 Scripts.ToolCalls()
             )
@@ -123,11 +103,37 @@ public sealed class PrintModeTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal("the answer", output);
-        Assert.Empty(errors);
+        // A failed tool result is one stderr diagnostic, as for any other error result.
+        Assert.Contains("tool 'todo' failed", errors, StringComparison.Ordinal);
+        FunctionResultContent result = Assert.Single(
+            client
+                .Requests[1]
+                .SelectMany(message => message.Contents.OfType<FunctionResultContent>())
+        );
+        Assert.Contains("Unknown tool 'todo'", result.Result?.ToString(), StringComparison.Ordinal);
     }
 
-    private static Dictionary<string, object?> Item(string text, string status) =>
-        Scripts.Args(("text", text), ("status", status));
+    [Fact]
+    public async Task The_tool_selection_cannot_add_a_withheld_tool_back()
+    {
+        using var temp = new TempDirectory();
+        var client = new ScriptedChatClient();
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "Hi",
+            Launch = new LaunchOptions { Tools = ["read", "web_search"] },
+        };
+
+        (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(2, exitCode);
+        Assert.Empty(output);
+        Assert.Contains("web_search", errors, StringComparison.Ordinal);
+        Assert.Empty(client.Requests);
+    }
 
     [Fact]
     public async Task A_bang_prefixed_prompt_stays_a_prompt()

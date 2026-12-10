@@ -71,6 +71,99 @@ public sealed class SystemPromptTests
     }
 
     [Fact]
+    public void Print_composition_appends_the_overlay_after_the_base()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(Path.Combine(temp.Root, "AGENTS.md"), "repository rules");
+        var workspace = new Workspace(temp.Root);
+        var now = new DateTimeOffset(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
+
+        string interactive = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Interactive,
+            new ShellResolver("/bin/sh"),
+            now
+        );
+        string print = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Print,
+            new ShellResolver("/bin/sh"),
+            now
+        );
+
+        Assert.Equal(interactive + "\n\n" + PrintOverlay.Text(), print);
+        Assert.DoesNotContain(PrintOverlay.Text(), interactive, StringComparison.Ordinal);
+        Assert.Contains("repository rules", print, StringComparison.Ordinal);
+        Assert.True(
+            print.IndexOf("repository rules", StringComparison.Ordinal)
+                < print.IndexOf(PrintOverlay.Text(), StringComparison.Ordinal)
+        );
+        Assert.Contains("running unattended", print, StringComparison.Ordinal);
+        Assert.Contains("Stop when the fix is verified", print, StringComparison.Ordinal);
+        Assert.Contains("full suite", print, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Interactive_composition_is_the_public_composition_byte_for_byte()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+        var now = new DateTimeOffset(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
+
+        string publicComposed = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/bash"),
+            now
+        );
+        string interactive = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Interactive,
+            new ShellResolver("/bin/bash"),
+            now
+        );
+
+        Assert.Equal(publicComposed, interactive);
+        Assert.DoesNotContain(PrintOverlay.Text(), publicComposed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Print_composition_stays_under_the_token_budget()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+
+        string prompt = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            PromptMode.Print,
+            new ShellResolver("/bin/bash")
+        );
+
+        int estimatedTokens = prompt.Length / 4;
+        Assert.True(estimatedTokens < 1000, $"estimated {estimatedTokens} tokens");
+        Assert.True(
+            estimatedTokens < 750,
+            $"estimated {estimatedTokens} tokens: headroom too small"
+        );
+    }
+
+    [Fact]
+    public void A_replacement_directive_replaces_the_overlay_too()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+        var directives = new LaunchOptions { SystemPrompt = "only this" };
+
+        string prompt = SystemPrompt.Compose(workspace, DefaultTools, PromptMode.Print, directives);
+
+        Assert.Equal("only this", prompt);
+    }
+
+    [Fact]
     public void Braces_in_agents_content_are_not_treated_as_format_tokens()
     {
         using var temp = new TempDirectory();

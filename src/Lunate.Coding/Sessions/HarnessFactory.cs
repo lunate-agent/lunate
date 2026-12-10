@@ -33,7 +33,8 @@ internal static class HarnessFactory
         Func<EmbeddingsBinding?>? embeddings = null,
         Func<ImageGenerationBinding?>? imageGeneration = null,
         WebSearchConfiguration? webSearch = null,
-        int semanticSearchMaxChunks = SemanticSearchSettings.DefaultMaxChunks
+        int semanticSearchMaxChunks = SemanticSearchSettings.DefaultMaxChunks,
+        Func<string, bool>? withheld = null
     )
     {
         refusalTracker ??= new WriteVerificationRefusalTracker();
@@ -93,7 +94,30 @@ internal static class HarnessFactory
         }
 
         AddOptionalTools(tools, workspace, extraTools, embeddings, semanticSearchMaxChunks);
+        Withhold(tools, withheld);
         return tools;
+    }
+
+    /// <summary>
+    /// Removes the tools a mode withholds from a composed registry (ADR-0048: a layer narrows the
+    /// mode's tool set). A print run's own table is <see cref="PrintOverlay.Withholds"/>; the removal
+    /// runs inside composition, before the registry is declared to a model, so a withheld tool is
+    /// never declared, never callable and never in the run's tool stubs.
+    /// </summary>
+    private static void Withhold(ToolRegistry tools, Func<string, bool>? withheld)
+    {
+        if (withheld is null)
+        {
+            return;
+        }
+
+        foreach (ITool tool in tools.Tools.ToList())
+        {
+            if (withheld(tool.Name))
+            {
+                tools.Remove(tool.Name);
+            }
+        }
     }
 
     /// <summary>
@@ -189,7 +213,8 @@ internal static class HarnessFactory
         Func<EmbeddingsBinding?>? embeddings = null,
         Func<ImageGenerationBinding?>? imageGeneration = null,
         WebSearchConfiguration? webSearch = null,
-        int semanticSearchMaxChunks = SemanticSearchSettings.DefaultMaxChunks
+        int semanticSearchMaxChunks = SemanticSearchSettings.DefaultMaxChunks,
+        Func<string, bool>? withheld = null
     )
     {
         ArgumentNullException.ThrowIfNull(inheritedTools);
@@ -213,13 +238,14 @@ internal static class HarnessFactory
                 embeddings: embeddings,
                 imageGeneration: imageGeneration,
                 webSearch: webSearch,
-                semanticSearchMaxChunks: semanticSearchMaxChunks
+                semanticSearchMaxChunks: semanticSearchMaxChunks,
+                withheld: withheld
             );
             if (extensionTools is not null)
             {
                 foreach (ITool tool in extensionTools(root))
                 {
-                    if (tools.Find(tool.Name) is null)
+                    if (withheld?.Invoke(tool.Name) != true && tools.Find(tool.Name) is null)
                     {
                         tools.Add(tool);
                     }
@@ -228,7 +254,7 @@ internal static class HarnessFactory
 
             foreach (ITool tool in inheritedTools)
             {
-                if (tools.Find(tool.Name) is null)
+                if (withheld?.Invoke(tool.Name) != true && tools.Find(tool.Name) is null)
                 {
                     tools.Add(tool);
                 }
