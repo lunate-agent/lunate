@@ -53,6 +53,8 @@ None.
 
 - `src/Lunate.Agent/Loop/TurnMeter.cs` (new), `AgentHarnessOptions.cs`, `AgentHarness.cs`,
   `AgentHarness.Retries.cs`, `PublicAPI.Unshipped.txt`.
+- `src/Lunate.Ai/Providers/FixtureFormat.cs`: the recording request digest leaves the marked
+  transient meter message out, so a committed replay fixture survives the meter's text and on/off.
 - `src/Lunate.Coding/Settings/SettingsStore*.cs`, `settings-schema.json`,
   `src/Lunate.Coding/Settings/MeterSettings.cs` (new), `Sessions/InteractiveSession.cs`,
   `Sessions/InteractiveSession.Events.cs`, `Print/PrintMode.cs`, `Acp/AcpMode.cs`,

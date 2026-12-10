@@ -84,6 +84,13 @@ container: Lunate CLI
 - **Plain `string.Replace` over a formatting engine.** The prompt composer already substitutes
   tokens this way so braces in user text never throw; the unmetered placeholders a user leaves in
   the template are refused at settings load, so the render path cannot silently misformat.
+- **The meter is transient for the recording digest too.** `FixtureFormat` hashes a request's
+  messages, model id and tool names; the harness marks the meter message with
+  `FixtureFormat.TransientContextMarker` and the digest skips a message carrying it. Without that,
+  every request of the keyless replay seam differs from a fixture recorded before the meter
+  existed, and — because `meter.text` is a user setting — any template change would invalidate a
+  recording. The meter is display context, not conversation: history, session and system prefix
+  keep their bytes, and a recording made with the meter on or off replays under either.
 - **Overlay order is ADR-0048's: base, class, mode, user.** `MeterSettings.Resolve` starts from the
   shipped default and applies each matching shipped row, then the user's settings — the ADR's
   decision 4 rule that a user layer composes after the shipped layers so a correction wins. A row
