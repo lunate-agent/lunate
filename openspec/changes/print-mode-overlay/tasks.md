@@ -45,4 +45,4 @@
       tools and the stop.
 - [x] 4.3 Run the touched test classes, `openspec validate print-mode-overlay --strict`,
       `dotnet csharpier check .` and the prose gate.
-- [ ] 4.4 Add `changes/1136.md`, then archive the change as the last commit.
+- [x] 4.4 Add `changes/1136.md`, then archive the change as the last commit.
