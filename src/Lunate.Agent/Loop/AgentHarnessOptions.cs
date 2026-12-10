@@ -35,6 +35,16 @@ public sealed record AgentHarnessOptions
     public double RoutingMinConfidence { get; init; } = 0.5;
 
     /// <summary>
+    /// Rebuilds the system prompt after routing has selected the profile for this model call. The
+    /// argument is the routed profile's name, or null when the call keeps the configured model; the
+    /// returned text replaces the existing <c>system</c> prompt section before the request is sent,
+    /// so a layer the profile selects follows the profile the run actually used. Null keeps the
+    /// configured prompt. The host owns the composition and its session record, because the prompt
+    /// layers live above this assembly.
+    /// </summary>
+    internal Func<string?, string>? SystemPromptForProfile { get; init; }
+
+    /// <summary>
     /// Whether the information-only <c>decide</c> tool is offered to the chat model; it is added
     /// only when this is on and a decision usage resolves.
     /// </summary>

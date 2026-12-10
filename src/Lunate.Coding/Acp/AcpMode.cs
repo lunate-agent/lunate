@@ -472,15 +472,19 @@ internal static class AcpMode
         // composition error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
-        // The class the selected chat profile carries is composed and recorded on the session
-        // before the harness is built: the record is what a later reader of the session file
-        // sees (ADR-0048).
+        // The class the selected chat profile carries is composed before the harness is built.
+        // With routing on, the profile is only known per model call, so the harness callback
+        // recomposes and records it there; otherwise this build owns the record (ADR-0048).
         LaunchOptions composed = SystemPrompt.Directives(directives, session);
         PromptClasses.Selection promptClass = PromptClasses.Select(
             effective,
             chat.Profile?.Profile.Name
         );
-        SystemPrompt.RecordLayer(session, composed, promptClass);
+        bool routed = effective.Decisions.Routing != DecisionMode.Off;
+        if (!routed)
+        {
+            SystemPrompt.RecordLayer(session, composed, promptClass);
+        }
 
         var options = new AgentHarnessOptions
         {
@@ -490,6 +494,7 @@ internal static class AcpMode
                 composed,
                 promptClass: promptClass.Class
             ),
+            SystemPromptForProfile = routed ? ComposeForProfile : null,
             WorkingDirectory = workspace.WorktreeRoot,
             ToolOutputLimit = effective.ToolOutputLimit,
             SpillThresholdTokens = effective.SpillThresholdTokens,
@@ -609,6 +614,24 @@ internal static class AcpMode
             }
 
             return names;
+        }
+
+        // Routing selects the profile after the request is built; this composes the class layer
+        // for the profile the call actually uses (the configured chat profile when it keeps it)
+        // and records that layer on the session.
+        string ComposeForProfile(string? routedProfile)
+        {
+            PromptClasses.Selection selection = PromptClasses.Select(
+                effective,
+                routedProfile ?? chat.Profile?.Profile.Name
+            );
+            SystemPrompt.RecordLayer(session, composed, selection);
+            return SystemPrompt.Compose(
+                workspace,
+                ToolNames(),
+                composed,
+                promptClass: selection.Class
+            );
         }
     }
 }

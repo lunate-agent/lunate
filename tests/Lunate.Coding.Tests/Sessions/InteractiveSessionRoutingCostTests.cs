@@ -71,7 +71,7 @@ public sealed class InteractiveSessionRoutingCostTests
               "schemaVersion": 2,
               "profiles": {
                 "default": { "provider": "router", "model": "default-model" },
-                "fast": { "provider": "router", "model": "fast-model" },
+                "fast": { "provider": "router", "model": "fast-model", "promptClass": "small" },
                 "decision": { "provider": "router", "model": "decision-model" }
               },
               "usages": { "chat": "default" },
@@ -97,6 +97,11 @@ public sealed class InteractiveSessionRoutingCostTests
         Assert.Equal(0.8, routing.Confidence!.Value, precision: 12);
         Assert.Equal(0.5, routing.ConfidenceThreshold);
         Assert.Equal("routed", routing.Outcome);
+        Assert.Contains(
+            "find the file that owns it first",
+            fast.Requests[0][0].Text,
+            StringComparison.Ordinal
+        );
         Assert.Collection(
             routing.Distribution!,
             item =>
