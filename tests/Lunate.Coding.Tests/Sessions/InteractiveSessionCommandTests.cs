@@ -743,9 +743,92 @@ public sealed class InteractiveSessionCommandTests
         string report = await WaitForScrollbackAsync(host, "tokens: 1000 in / 500 out");
 
         // The record rides the existing prompt-section entry and prints without a model call.
-        Assert.Contains("meter layers: meter (chosen); model on", report, StringComparison.Ordinal);
+        Assert.Contains(
+            "meter layers: meter (chosen); model on; footer on",
+            report,
+            StringComparison.Ordinal
+        );
         Assert.Single(host.Client.Requests);
 
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task Session_records_an_explicitly_disabled_footer_layer()
+    {
+        using var host = new InteractiveSessionHost(
+            settingsJson: """{ "schemaVersion": 2, "meter": { "footer": false } }"""
+        );
+        host.Scrollback.Profile.Width = 400;
+        host.Client.Enqueue(Usage(1000, 500), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+        await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+        await RunOneTurnAsync(host);
+
+        // The footer layer is explicitly off while the model layer keeps its default: the run
+        // resolved a layer, so the session records it and states both layers' states.
+        string path = Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl"));
+        Assert.Contains(
+            "meter layers: meter.footer (chosen); model off; footer off",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task The_meter_class_follows_the_profile_a_model_switch_selects()
+    {
+        using var host = new InteractiveSessionHost(
+            settingsJson: $$"""
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "everyday": { "provider": "gateway", "model": "{{ChatUsageProfileTestSupport.ModelId}}", "promptClass": "frontier" },
+                "cheap": { "provider": "gateway", "model": "{{ChatUsageProfileTestSupport.ModelId}}", "promptClass": "small" }
+              },
+              "usages": { "chat": "everyday" },
+              "meter": {
+                "enabled": true,
+                "overlays": {
+                  "class/small": { "class": "small", "text": "[meter] small {steps}/{max}" }
+                }
+              }
+            }
+            """
+        );
+        ChatUsageProfileTestSupport.SaveProvider(host.Temp);
+        host.Client.Enqueue(Scripts.Text("first"), Scripts.Text("second"), Scripts.Stop());
+        Task run = host.RunAsync();
+        await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+        // The configured chat usage names `everyday`, whose class is `frontier`: the `small` row
+        // does not touch its request.
+        host.Console.SendText("hi");
+        host.Console.SendEnter();
+        await host.Client.WaitForCallAsync(1);
+        Assert.DoesNotContain("small", host.Client.Requests[0][^1].Text, StringComparison.Ordinal);
+        await host.WaitUntilAsync(() => !host.Session.IsRunning);
+
+        // `/model cheap` selects the other profile for the run; the meter class comes from that
+        // profile, not from the `everyday` usage the settings file still names.
+        host.Console.SendText("/model cheap");
+        host.Console.SendEnter();
+        string path = Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl"));
+        await host.WaitUntilAsync(() =>
+            File.ReadAllText(path).Contains("class/small (chosen)", StringComparison.Ordinal)
+        );
+
+        host.Console.SendText("again");
+        host.Console.SendEnter();
+        await host.Client.WaitForCallAsync(2);
+        Assert.Equal("[meter] small 0/50", host.Client.Requests[1][^1].Text);
+
+        await host.WaitUntilAsync(() => !host.Session.IsRunning);
         host.Console.Complete();
         await run;
     }

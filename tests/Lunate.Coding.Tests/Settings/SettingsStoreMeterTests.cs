@@ -319,7 +319,7 @@ public sealed class SettingsStoreMeterTests
             _ => null
         );
 
-        Assert.Equal("small", MeterSettings.ResolvePromptClass(settings));
+        Assert.Equal("small", MeterSettings.ResolvePromptClass(settings, "main"));
     }
 
     [Fact]

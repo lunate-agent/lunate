@@ -196,6 +196,39 @@ public sealed class PrintModeTests
     }
 
     [Fact]
+    public async Task An_explicitly_disabled_footer_is_recorded_on_the_session()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{ "schemaVersion": 2, "meter": { "footer": false } }"""
+        );
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("answer"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "hi",
+        };
+
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal("hi", client.Requests[0][^1].Text);
+        Assert.Contains(
+            "\"text\":\"meter layers: meter.footer (chosen); model off; footer off\"",
+            File.ReadAllText(
+                Path.Combine(
+                    temp.File("sessions"),
+                    PrintModeTestSupport.SingleSessionId(temp) + ".jsonl"
+                )
+            ),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task A_class_row_changes_the_text_for_the_class_the_profile_selects()
     {
         using var temp = new TempDirectory();

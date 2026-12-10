@@ -170,18 +170,27 @@ public sealed class MeterSettingsTests
     }
 
     [Fact]
-    public void The_class_comes_from_the_chat_profile_and_defaults_to_standard()
+    public void The_class_comes_from_the_selected_profile_and_defaults_to_standard()
     {
         var settings = new AgentSettings
         {
-            Usages = new Dictionary<string, string>(StringComparer.Ordinal) { ["chat"] = "work" },
+            Usages = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["chat"] = "everyday",
+            },
             Profiles = new Dictionary<string, ModelProfile>(StringComparer.Ordinal)
             {
+                ["everyday"] = new("everyday", "openai", "gpt-6-luna", PromptClass: "frontier"),
                 ["work"] = new("work", "openai", "gpt-6-luna", PromptClass: "small"),
             },
         };
 
-        Assert.Equal("small", MeterSettings.ResolvePromptClass(settings));
+        // The frontend hands the profile it actually selected: a run selected by --model or by a
+        // routing decision takes that profile's class, never the configured chat usage's.
+        Assert.Equal("small", MeterSettings.ResolvePromptClass(settings, "work"));
+        Assert.Equal("frontier", MeterSettings.ResolvePromptClass(settings, "everyday"));
+        Assert.Equal("standard", MeterSettings.ResolvePromptClass(settings, "unknown"));
+        Assert.Equal("standard", MeterSettings.ResolvePromptClass(settings, null));
         Assert.Equal(
             "standard",
             MeterSettings.ResolvePromptClass(
@@ -191,7 +200,8 @@ public sealed class MeterSettingsTests
                     {
                         ["work"] = new("work", "openai", "gpt-6-luna"),
                     },
-                }
+                },
+                "work"
             )
         );
     }
@@ -212,7 +222,7 @@ public sealed class MeterSettingsTests
         );
 
         Assert.Equal(
-            "meter layers: meter (chosen), mode/interactive (chosen); model on",
+            "meter layers: meter (chosen), mode/interactive (chosen); model on; footer on",
             meter.LayerReport
         );
     }
@@ -232,9 +242,31 @@ public sealed class MeterSettingsTests
         );
         Assert.Equal(MeterSettings.LayerSection, entry.Section);
         Assert.Equal(meter.LayerReport, entry.Text);
+        Assert.Contains("; model on; footer on", entry.Text, StringComparison.Ordinal);
         Assert.False(
             File.ReadAllText(temp.File("s.jsonl")).Contains("[meter]", StringComparison.Ordinal)
         );
+    }
+
+    [Fact]
+    public void An_explicitly_selected_footer_is_recorded_with_both_layer_states()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
+        var settings = new AgentSettings { MeterFooter = false };
+
+        MeterResolution meter = MeterSettings.Resolve(settings, MeterSettings.InteractiveMode);
+        MeterSettings.Record(session, meter);
+
+        Assert.Equal(
+            "meter layers: meter.footer (chosen); model off; footer off",
+            meter.LayerReport
+        );
+        SessionPromptSectionEntry entry = Assert.Single(
+            session.Entries.OfType<SessionPromptSectionEntry>()
+        );
+        Assert.Equal(MeterSettings.LayerSection, entry.Section);
+        Assert.Equal(meter.LayerReport, entry.Text);
     }
 
     [Fact]

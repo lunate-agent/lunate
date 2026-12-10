@@ -45,9 +45,9 @@ internal readonly record struct MeterResolution(
 {
     /// <summary>
     /// The layer record the session keeps: each contributing layer by name and in composition
-    /// order, whether it was shipped (defaulted) or chosen, and the model layer's final state. It
-    /// never contains the meter text, so a session records what composed the run, not the turn's
-    /// numbers.
+    /// order, whether it was shipped (defaulted) or chosen, and both layers' final states — the
+    /// model-context layer and the TUI layer. It never contains the meter text, so a session
+    /// records what composed the run, not the turn's numbers.
     /// </summary>
     internal string LayerReport
     {
@@ -56,6 +56,7 @@ internal readonly record struct MeterResolution(
             var report = new StringBuilder("meter layers: ");
             report.Append(Layers.Count == 0 ? "none" : string.Join(", ", Described()));
             report.Append(ModelEnabled ? "; model on" : "; model off");
+            report.Append(FooterEnabled ? "; footer on" : "; footer off");
             return report.ToString();
         }
     }
@@ -72,7 +73,7 @@ internal readonly record struct MeterResolution(
 /// prompt-composition card adds its rows to <see cref="Shipped"/>. The rows a settings file carries
 /// (<see cref="AgentSettings.MeterOverlays"/>) are production configuration too: a mode row applies
 /// to every run of its mode, and a class row applies to the class the run resolves, which comes from
-/// the chat profile's <c>promptClass</c> and defaults to <c>standard</c> (ADR-0048 decision 3). A
+/// the chat profile the run actually selected and defaults to <c>standard</c> (ADR-0048 decision 3). A
 /// project file may carry them too, and its rows compose after the user's.
 /// </summary>
 internal static class MeterSettings
@@ -103,16 +104,19 @@ internal static class MeterSettings
     ];
 
     /// <summary>
-    /// The run's prompt class: the chat profile's <c>promptClass</c> when it names one, otherwise
-    /// ADR-0048's unknown-model default. Every frontend resolves this one call and hands it to the
-    /// meter, so a class overlay row reaches a real run instead of only a test.
+    /// The run's prompt class: the profile the frontend actually selected for this run — by
+    /// <c>usages.chat</c>, <c>--model</c> or a routing selection — when that profile names a
+    /// <c>promptClass</c>, otherwise ADR-0048's unknown-model default. The selected profile's own
+    /// name is the input, never a usage read beside it, so a run that selected another profile does
+    /// not take its class from the configured chat usage. Every frontend resolves this one call and
+    /// hands it to the meter, so a class overlay row reaches a real run instead of only a test.
     /// </summary>
-    internal static string ResolvePromptClass(AgentSettings settings)
+    internal static string ResolvePromptClass(AgentSettings settings, string? selectedProfile)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return
-            settings.Usages.TryGetValue("chat", out string? name)
-            && settings.Profiles.TryGetValue(name, out ModelProfile? profile)
+            selectedProfile is not null
+            && settings.Profiles.TryGetValue(selectedProfile, out ModelProfile? profile)
             && profile.PromptClass is { } promptClass
             ? promptClass
             : DefaultClass;
@@ -140,13 +144,16 @@ internal static class MeterSettings
         };
     }
 
-    /// <summary>The harness option for a run that has not resolved its meter yet.</summary>
+    /// <summary>
+    /// The harness option for a run that has not resolved its meter yet;
+    /// <paramref name="selectedProfile"/> is the chat profile the frontend selected for the run.
+    /// </summary>
     internal static TurnMeterOptions? Options(
         AgentSettings settings,
         string mode,
         Action<string>? observe = null,
-        string? promptClass = null
-    ) => Options(Resolve(settings, mode, promptClass), observe);
+        string? selectedProfile = null
+    ) => Options(Resolve(settings, mode, ResolvePromptClass(settings, selectedProfile)), observe);
 
     /// <summary>
     /// Resolves the meter for one run. <paramref name="promptClass"/> is the run's class when the
@@ -190,7 +197,14 @@ internal static class MeterSettings
             layers.Add(new MeterLayer("meter", Chosen: true));
         }
 
-        footerEnabled = settings.MeterFooter ?? footerEnabled;
+        // The TUI layer is a plain key too: an explicitly selected footer state is one of the
+        // layers that composed the run, so it is recorded even when the model layer stays off.
+        if (settings.MeterFooter is { } footer)
+        {
+            footerEnabled = footer;
+            layers.Add(new MeterLayer("meter.footer", Chosen: true));
+        }
+
         foreach (MeterOverlay overlay in settings.MeterOverlays)
         {
             Apply(overlay, mode, promptClass, chosen: true, ref modelEnabled, ref text, layers);
@@ -203,11 +217,12 @@ internal static class MeterSettings
     /// Records the resolved layers on the session, riding the existing prompt-section entry so the
     /// session format does not change. A run that composed no meter layer (the shipped default,
     /// unconfigured) records nothing, which keeps an unmetered session's bytes as they were; an
-    /// explicitly configured off meter is recorded, because the run did resolve that layer.
+    /// explicitly selected layer — the model layer or the footer — is recorded, because the run did
+    /// resolve that layer, and the record states both layers' final on/off either way.
     /// </summary>
     internal static void Record(Session? session, MeterResolution resolved)
     {
-        if (session is null || (resolved.Layers.Count == 0 && !resolved.ModelEnabled))
+        if (session is null || resolved.Layers.Count == 0)
         {
             return;
         }

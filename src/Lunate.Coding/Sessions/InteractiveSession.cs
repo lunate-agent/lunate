@@ -1115,12 +1115,13 @@ internal sealed partial class InteractiveSession : IDisposable
 
         // The meter's layers are resolved once for the run: the model-context layer is off unless
         // settings or an overlay select it, the footer layer is on unless `meter.footer` says
-        // otherwise, and the class comes from the chat profile (ADR-0048 decision 3). The session
-        // records the layers that composed the run without carrying the turn's numbers.
+        // otherwise, and the class comes from the chat profile this session selected (ADR-0048
+        // decision 3). The session records the layers that composed the run without carrying the
+        // turn's numbers.
         MeterResolution meter = MeterSettings.Resolve(
             _settings,
             MeterSettings.InteractiveMode,
-            MeterSettings.ResolvePromptClass(_settings)
+            MeterSettings.ResolvePromptClass(_settings, chatModel?.ProfileName)
         );
         MeterSettings.Record(_session, meter);
         var harnessOptions = new AgentHarnessOptions

@@ -473,12 +473,12 @@ internal static class AcpMode
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
         // The meter's layers are resolved once for the run: the model-context layer is off unless
-        // settings or an overlay select it, and the class the chat profile names is what a class
-        // row matches. The session records the layers it ran with.
+        // settings or an overlay select it, and the class of the chat profile this frontend
+        // selected is what a class row matches. The session records the layers it ran with.
         MeterResolution meter = MeterSettings.Resolve(
             effective,
             MeterSettings.InteractiveMode,
-            MeterSettings.ResolvePromptClass(effective)
+            MeterSettings.ResolvePromptClass(effective, chat.Profile?.Profile.Name)
         );
         MeterSettings.Record(session, meter);
         var options = new AgentHarnessOptions
