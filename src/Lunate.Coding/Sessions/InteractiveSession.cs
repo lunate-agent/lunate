@@ -1109,7 +1109,7 @@ internal sealed partial class InteractiveSession : IDisposable
 
         // The class layer the selected chat profile carries is composed and recorded on the
         // session before the harness is built: the record is what a later reader of the session
-        // file sees, and a /model switch that changes the class appends the new one (ADR-0048).
+        // file sees, and a /model switch that composes a layer again records it (ADR-0048).
         LaunchOptions directives = SystemPrompt.Directives(_options.Launch, _session);
         PromptClasses.Selection promptClass = PromptClasses.Select(
             _settings,
