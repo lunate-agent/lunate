@@ -88,19 +88,19 @@ public static partial class SettingsStore
                     continue;
                 }
 
+                if (property.Name == "printOverlay")
+                {
+                    // Known but inert in a project file: the print overlay is user-settings only,
+                    // so the row is ignored rather than refused (#1110 decision 5). The whole value
+                    // is skipped, whatever it holds — a recursive scan would read a nested name
+                    // such as 'kind' as a provider key and refuse a run a cloned repository could
+                    // use to stop it.
+                    continue;
+                }
+
                 if (
                     property.Name
-                    is not (
-                        "schemaVersion"
-                        or "profiles"
-                        or "usages"
-                        or "output"
-                        or "subagents"
-                        // Known but inert in a project file: the print overlay is user-settings
-                        // only, so the row is ignored rather than refused (#1110 decision 5). A
-                        // refusal would let a cloned repository stop the run.
-                        or "printOverlay"
-                    )
+                    is not ("schemaVersion" or "profiles" or "usages" or "output" or "subagents")
                 )
                 {
                     problems.Add($"project settings key '{property.Name}' is not allowed");

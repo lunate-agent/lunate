@@ -117,6 +117,28 @@ public sealed class PrintOverlaySettingTests
         Assert.False(settings.PrintOverlay);
     }
 
+    [Theory]
+    [InlineData("""{ "schemaVersion": 2, "printOverlay": { "kind": "anything" } }""")]
+    [InlineData("""{ "schemaVersion": 2, "printOverlay": { "enabled": true } }""")]
+    [InlineData("""{ "schemaVersion": 2, "printOverlay": [true] }""")]
+    public void A_project_row_holding_an_object_or_array_is_ignored_rather_than_refused(
+        string projectJson
+    )
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(temp.File("user-settings.json"), """{ "schemaVersion": 2 }""");
+        File.WriteAllText(temp.File("project-settings.json"), projectJson);
+
+        AgentSettings settings = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [],
+            _ => null
+        );
+
+        Assert.False(settings.PrintOverlay);
+    }
+
     [Fact]
     public void The_overlay_setting_is_not_a_public_dotnet_member()
     {

@@ -112,3 +112,13 @@
       the re-archive lands as the last commit.
 - [x] 9.7 `PrintModeTests`: a user row beside a project `false` keeps the selection, and the
       ignored row is a startup warning in the `--json` stream as well as on stderr.
+
+## 10. The rework's inert project value (review on #1136)
+
+- [x] 10.1 `PrintOverlaySettingTests`: a project `printOverlay` value holding an object with a
+      provider-looking nested key (`kind`), any other object, or an array resolves through
+      `ResolveWithProject` without refusal and leaves the layer off.
+- [x] 10.2 `SettingsStore.ValidateProjectScope` skips the whole `printOverlay` value instead of
+      sending it through the recursive provider-key scan, so the project row is inert whatever its
+      JSON value holds, as the synced `agent-config` requirement states.
+- [x] 10.3 `openspec validate --all --strict`, the re-archive as the last commit.
