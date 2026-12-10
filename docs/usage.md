@@ -241,8 +241,11 @@ A mode row applies to every run launched in that mode; a class row applies to a 
 which is known once the prompt layer composer resolves it. A row names `class`, `mode` or both, and
 any other class or mode value is refused at load rather than silently never applied. Your own rows
 compose after `meter.enabled` and `meter.text`, so a row corrects your default for the run it names
-and your settings still win over the shipped overlays. In the footer the meter drops after the cost
-segment, so a narrow terminal loses the branch, directory, thinking, favourites and cost first.
+and your settings still win over the shipped overlays. A project's `.lunate/settings.json` may carry
+the same meter keys, because whether the meter runs is a layer effect: the project's `enabled` and
+`text` replace yours and its rows compose after yours, so a repository can give its runs their own
+meter. In the footer the meter drops after the cost segment, so a narrow terminal loses the branch,
+directory, thinking, favourites and cost first.
 
 ## Run commands in a container
 

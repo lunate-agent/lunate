@@ -5,7 +5,8 @@ namespace Lunate.Coding.Tests;
 /// <summary>
 /// The settings file's <c>meter</c> section: the on/off switch, the text template, the validation
 /// that refuses an unknown placeholder or an empty text with the file's other problems, and the
-/// user-scope rule that keeps it out of a project settings file.
+/// project scope, which may set the meter because the layer effects ADR-0048 decision 2 names
+/// include whether it runs. A project's fields replace the user's and its rows apply last.
 /// </summary>
 public sealed class SettingsStoreMeterTests
 {
@@ -120,13 +121,99 @@ public sealed class SettingsStoreMeterTests
     }
 
     [Fact]
-    public void A_project_file_cannot_carry_the_meter()
+    public void A_project_meter_key_replaces_the_users()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("user-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": { "enabled": true, "text": "user {steps}/{max}" }
+            }
+            """
+        );
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": { "enabled": false, "text": "project {steps}/{max}" }
+            }
+            """
+        );
+
+        AgentSettings settings = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [],
+            _ => null
+        );
+
+        Assert.False(settings.MeterEnabled);
+        Assert.Equal("project {steps}/{max}", settings.MeterText);
+        Assert.Null(MeterSettings.Options(settings, MeterSettings.InteractiveMode));
+    }
+
+    [Fact]
+    public void A_project_meter_row_applies_after_the_users_rows()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("user-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": {
+                "text": "plain {steps}/{max}",
+                "overlays": { "mode/interactive": { "mode": "interactive", "text": "user row" } }
+              }
+            }
+            """
+        );
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": {
+                "overlays": { "mode/interactive": { "mode": "interactive", "text": "project row" } }
+              }
+            }
+            """
+        );
+
+        AgentSettings settings = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [],
+            _ => null
+        );
+
+        Assert.Equal(
+            "project row",
+            Assert
+                .IsType<TurnMeterOptions>(
+                    MeterSettings.Options(settings, MeterSettings.InteractiveMode)
+                )
+                .Text
+        );
+        Assert.Equal(
+            "plain {steps}/{max}",
+            Assert
+                .IsType<TurnMeterOptions>(MeterSettings.Options(settings, MeterSettings.PrintMode))
+                .Text
+        );
+    }
+
+    [Fact]
+    public void A_project_meter_text_is_validated_like_the_users()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(temp.File("user-settings.json"), """{ "schemaVersion": 2 }""");
         File.WriteAllText(
             temp.File("project-settings.json"),
-            """{ "schemaVersion": 2, "meter": { "enabled": false } }"""
+            """{ "schemaVersion": 2, "meter": { "text": "steps {used}/{max}" } }"""
         );
 
         InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
@@ -138,6 +225,6 @@ public sealed class SettingsStoreMeterTests
             )
         );
 
-        Assert.Contains("project settings key 'meter' is not allowed", exception.Message);
+        Assert.Contains("'meter.text' names an unknown placeholder '{used}'", exception.Message);
     }
 }

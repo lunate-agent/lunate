@@ -26,13 +26,14 @@ internal readonly record struct MeterResolution(bool Enabled, string Text);
 
 /// <summary>
 /// Resolves the meter's on/off and text in ADR-0048's composition order: the shipped default, then
-/// a class overlay, then a mode overlay, then the person's settings. The shipped rows carry the
-/// interactive and print rows with the same values for now — a mode text that differed from the
+/// a class overlay, then a mode overlay, then the settings file's layers. The shipped rows carry
+/// the interactive and print rows with the same values for now — a mode text that differed from the
 /// default is a prompt change owing its own measured comparison (ADR-0048 decision 6) — and the
-/// prompt-composition card adds its rows to <see cref="Shipped"/>. The person's rows
+/// prompt-composition card adds its rows to <see cref="Shipped"/>. The rows a settings file carries
 /// (<see cref="AgentSettings.MeterOverlays"/>) are production configuration too: a mode row applies
 /// to every run of its mode today, and a class row applies as soon as the run's class is known,
-/// which arrives with <c>promptClass</c> from the layer composer.
+/// which arrives with <c>promptClass</c> from the layer composer. A project file may carry them too,
+/// and its rows compose after the user's.
 /// </summary>
 internal static class MeterSettings
 {
@@ -93,8 +94,9 @@ internal static class MeterSettings
             Apply(overlay, mode, promptClass, ref enabled, ref text);
         }
 
-        // The person's layer: their plain keys say the value for every run, their rows narrow it, so
-        // a correction of their own default composes last and wins for the class or mode it names.
+        // The configured layers: the plain keys say the value for every run, the rows narrow it, so
+        // a correction of a plain default composes last and wins for the class or mode it names. The
+        // project's fields and rows were merged after the user's, so a project correction wins.
         enabled = settings.MeterEnabled ?? enabled;
         text = settings.MeterText ?? text;
         foreach (MeterOverlay overlay in settings.MeterOverlays)

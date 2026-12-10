@@ -15,9 +15,9 @@ the system message nor a new event.
 container: Lunate CLI
   +-------------------------- Lunate.Coding ---------------------------+
   | SettingsStore  -- meter.enabled / meter.text -->  MeterSettings     |
-  |   (user settings)                                 |  resolve(base,  |
+  |   (user and project settings)                     |  resolve(base,   |
   |                                                   |  class, mode,   |
-  |                                                   |  user settings) |
+  |                                                   |  settings)      |
   |                                                   v                |
   | InteractiveSession ---- AgentHarnessOptions.Meter (text, observe)   |
   | PrintMode / AcpMode  --'                                            |
@@ -43,8 +43,9 @@ container: Lunate CLI
   request of a run.
 - The person watching sees the identical string in the footer, not a second computation.
 - The meter's on/off and text are settings, resolved through the overlay table so a class or mode
-  overlay controls them — the person's own rows from `meter.overlays` as well as the shipped table —
-  and the shipped default never changes the session format or the prefix.
+  overlay controls them — the user's own rows from `meter.overlays`, the project file's rows, as
+  well as the shipped table — and the shipped default never changes the session format or the
+  prefix.
 
 **Non-Goals:**
 
@@ -106,12 +107,22 @@ container: Lunate CLI
   correction wins, mirroring the ADR's rule that a user layer composes after the shipped ones. A
   mode row is live in every build; a class row applies as soon as the layer composer resolves
   `promptClass`, which this card does not add.
-- **Overlay order is ADR-0048's: base, class, mode, user.** `MeterSettings.Resolve` starts from the
-  shipped default and applies each matching shipped row, then the user's settings — the ADR's
-  decision 4 rule that a user layer composes after the shipped layers so a correction wins. A row
-  names only the fields it changes. The shipped table carries the `interactive` and `print` rows
-  with the same values, which is why no measurement is owed here; the mode/class rows that differ
-  arrive with their measured card.
+- **Overlay order is ADR-0048's: base, class, mode, user, project.** `MeterSettings.Resolve` starts
+  from the shipped default and applies each matching shipped row, then the user's settings, then the
+  project's — the ADR's decision 4 rule that a user or project layer composes after the shipped
+  layers so a correction wins. A row names only the fields it changes. The shipped table carries the
+  `interactive` and `print` rows with the same values, which is why no measurement is owed here; the
+  mode/class rows that differ arrive with their measured card.
+- **The meter is a project-scope setting, because it is a layer effect.** ADR-0048 decision 2 lists
+  "whether the meter runs" among what a layer may change, and decision 4 lets a user *or project*
+  layer compose after the shipped ones; a user-only meter would contradict that accepted record. So
+  `meter` joins the project settings allowlist and `MergeProject` composes it: the project's
+  `enabled`/`text` replace the user's for the field each names, and the project's overlay rows are
+  appended after the user's rows, so a project row corrects the user's default for the class or mode
+  it names. `settings-schema.json` marks every meter key `user, project`, the schema/scope agreement
+  test carries them through the project probe, and `docs/settings.md` is regenerated. Nothing else
+  about the field rules changes: a project can still not define a provider or credential, and the
+  meter stays display and context only.
 
 ## Measurement
 
@@ -133,9 +144,10 @@ python3 scripts/eval/swebench.py \
 Read the result the way #1094 was read: the number of instances whose `predictions.jsonl` carries an
 empty `model_patch`, and the step distribution of the instances that stopped at the 50-step ceiling,
 against the card's 12 and the committed `framed` rows. This needs a reachable container engine,
-`python3 -m pip install swebench`, a provider credential and roughly $3 of spend. The rework session
-still could not run it: the sandbox has no container engine (its `docker` is podman with no machine,
-and creating one is refused), so the run stays owed and the command above is the one to run. What the
-run has to show is the card's number: fewer than #1094's 12 arm-instances whose patch is empty, with
-the step distribution of the instances that stop at the 50-step ceiling read against the committed
-`framed` rows. The `-p` arm reads the same two numbers under the print-mode overlay.
+`python3 -m pip install swebench`, a provider credential and roughly $3 of spend. Neither rework
+session could run it: the sandbox has no container engine (its `docker` is podman with no machine,
+and creating one is refused) and the `swebench` package is not installed, so the run is undelivered
+in this pull request and the command above is the one that produces it. What the run has to show is
+the card's number: fewer than #1094's 12 arm-instances whose patch is empty, with the step
+distribution of the instances that stop at the 50-step ceiling read against the committed `framed`
+rows. The `-p` arm reads the same two numbers under the print-mode overlay.

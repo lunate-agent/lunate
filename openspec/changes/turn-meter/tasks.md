@@ -12,6 +12,7 @@
 - [x] 2.3 Wire the resolved meter into the interactive session (with the observer into `StatusFooterModel.Meter`), print mode and ACP mode.
 - [x] 2.4 Add the person's overlay rows: `meter.overlays` (a layer name to `class`/`mode` and the `enabled`/`text` it changes), validated at load and composed after the shipped table and the plain keys, so production configuration can switch the meter and change its text by class or mode.
 - [x] 2.5 Add `meter.overlays.<id>.class`, `.enabled`, `.mode` and `.text` to `settings-schema.json` and regenerate `docs/settings.md`; document the rows in `docs/usage.md`.
+- [x] 2.6 Accept the meter at the project scope, because ADR-0048 decision 2 lists whether it runs among a layer's effects: mark every meter key `user, project` in `settings-schema.json`, allow `meter` in the project allowlist, merge the project's `enabled`/`text` over the user's and compose the project's rows after the user's, and document the scope.
 
 ## 3. The TUI segment
 
@@ -20,7 +21,7 @@
 ## 4. Tests
 
 - [x] 4.1 Harness: the meter on the first and second request, the prefix unchanged, the transient message absent from history and session, disabled adds nothing, unpriced spend, sub-cent spend, the subagent spend sum, culture invariance and elapsed formats.
-- [x] 4.2 Settings: defaults, the overlay rows switching it off and changing the text, the user value winning, independent enabled/text, an unknown placeholder refused with the accepted set, empty text refused, project scope refused.
+- [x] 4.2 Settings: defaults, the overlay rows switching it off and changing the text, the user value winning, independent enabled/text, an unknown placeholder refused with the accepted set, empty text refused, the project scope carrying the meter with its fields replacing the user's, its rows composing after the user's and its text validated like the user's.
 - [x] 4.3 Footer: the segment after cost verbatim, absent when disabled, and the updated narrow-width drop order.
 - [x] 4.4 Session wiring: the interactive session hands the harness's meter string to the footer.
 - [x] 4.5 Overlay rows from a settings file: a mode row changes the text the harness receives, a class row switches the meter off for its class, a row composes after the plain keys, file order decides, a lone brace stays literal, and each malformed row (unknown axis, an axis that names nothing, an empty change, an unknown key, a bad flag, a bad placeholder, an empty text) is refused naming its key; the settings row reaches the footer through the session and the print-mode request the model receives.

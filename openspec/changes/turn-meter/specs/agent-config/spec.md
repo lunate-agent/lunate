@@ -18,12 +18,16 @@ An overlay row SHALL name `class`, `mode` or both, and MAY set `enabled` and `te
 `print`; any other value SHALL be rejected at load naming the key and the accepted values, so a
 mistyped axis cannot silently never apply. A row that names neither a class nor a mode SHALL be
 rejected, as SHALL a row that changes neither field, and a row's `text` SHALL be validated exactly
-like `meter.text`; each refusal names the row's key. Every meter key, the overlay map included, is
-user scope, and a project settings file SHALL refuse them under its existing not-allowed rule.
+like `meter.text`; each refusal names the row's key. Every meter key, the overlay map included, MAY
+appear in user settings and in a project settings file alike: whether the meter runs is a layer
+effect ADR-0048 decision 2 names, so a project layer may set it. A project's `meter.enabled` and
+`meter.text` replace the user's for the field each names, and the project's overlay rows compose
+after the user's rows, so a project correction wins for the run it names.
 
 The meter's effective value SHALL be resolved in ADR-0048's composition order: the shipped default,
-then a shipped class overlay, then a shipped mode overlay, then the person's settings — first
-`meter.enabled` and `meter.text`, then the person's overlay rows in file order. A layer that names a
+then a shipped class overlay, then a shipped mode overlay, then the user's settings — first
+`meter.enabled` and `meter.text`, then the user's overlay rows in file order — then the project's
+settings in the same shape, its plain keys first and its rows after the user's. A layer that names a
 field replaces the earlier value of that field, and a layer that names none leaves it unchanged. A
 row's class axis SHALL match only when the run's class is known and equal, so a class row does not
 apply before the run's class resolves; its mode axis SHALL match the mode the run launched in. When
@@ -108,8 +112,10 @@ the cost limit, and it SHALL NOT change the session format.
 - **THEN** one error names `meter.overlays.row.text` and the accepted placeholders, and no settings
   are applied
 
-#### Scenario: The project scope cannot carry the meter
+#### Scenario: The project scope carries the meter
 
-- **GIVEN** a project settings file that names `meter`
-- **WHEN** the project scope is validated
-- **THEN** it is refused as a project settings key that is not allowed
+- **GIVEN** a project settings file whose `meter.text` is its own template and whose `meter.overlays`
+  carries a `mode` row
+- **WHEN** settings resolve with that project file
+- **THEN** the project's text replaces the user's and the project's row composes after the user's,
+  so the project's correction wins for the mode it names

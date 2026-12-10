@@ -134,7 +134,7 @@ public sealed record AgentSettings
 
     /// <summary>
     /// The meter's on/off (the <c>meter.enabled</c> key); null leaves the shipped default, so an
-    /// overlay's value is what applies until the person overrides it.
+    /// overlay's value is what applies until the user or the project overrides it.
     /// </summary>
     internal bool? MeterEnabled { get; init; }
 
@@ -144,9 +144,10 @@ public sealed record AgentSettings
     internal string? MeterText { get; init; }
 
     /// <summary>
-    /// The person's meter overlay rows (the <c>meter.overlays</c> map), in file order; each names a
-    /// class, a mode or both and composes after <see cref="MeterEnabled" /> and
-    /// <see cref="MeterText" />, so a narrower row can correct the person's own default.
+    /// The meter overlay rows (the <c>meter.overlays</c> map) in file order; each names a class, a
+    /// mode or both and composes after <see cref="MeterEnabled" /> and <see cref="MeterText" />, so
+    /// a narrower row can correct a plain default. A project file's rows follow the user's, so a
+    /// project correction wins for the class or mode it names.
     /// </summary>
     internal IReadOnlyList<MeterOverlay> MeterOverlays { get; init; } = [];
 
