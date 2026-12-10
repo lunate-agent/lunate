@@ -455,6 +455,9 @@ internal sealed class SubagentRunner : ISubagentRunner
             Model = subagentModel?.Model ?? parentOptions.Model,
             ModelId = subagentModel?.Model.Id ?? parentOptions.ModelId,
             Steering = null,
+            // A child run reads its own meter, but it must not take over the person's display:
+            // the observer is the host's footer seam, and the footer shows the root run's turn.
+            Meter = parentOptions.Meter is { } meter ? meter with { Observe = null } : null,
             MaxSteps = ClampSteps(request.MaxSteps),
             // The per-child ceiling. The tree's remaining budget is checked live by the child
             // loop before every model call, so concurrent children cannot freeze it at spawn.

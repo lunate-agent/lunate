@@ -1096,6 +1096,9 @@ internal sealed partial class InteractiveSession : IDisposable
     /// </summary>
     private AgentHarness BuildHarness(ModelInfo model)
     {
+        // A rebuilt harness is a new session or model: the previous one's meter is not this
+        // session's, so the footer keeps no meter until the next run reports one.
+        _meterText = null;
         IReadOnlyDictionary<string, UsageModelClient>? usageModels = ResolveUsageModels(model);
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
         UsageModelClient? chatModel = usageModels?.GetValueOrDefault("chat");
