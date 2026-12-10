@@ -50,6 +50,10 @@ public sealed partial class SettingsSchemaTests
         ["maxTime"] = 90,
         ["meter.enabled"] = false,
         ["meter.text"] = "meter: {steps}/{max} · {remaining} left · {spend} · {elapsed}",
+        ["meter.overlays.*.class"] = "small",
+        ["meter.overlays.*.enabled"] = true,
+        ["meter.overlays.*.mode"] = "interactive",
+        ["meter.overlays.*.text"] = "row: {steps}/{max} · {remaining} left · {spend} · {elapsed}",
         ["tools.extra"] = new[] { "grep" },
         ["tools.nativeSearch"] = true,
         ["tools.semanticSearch.maxChunks"] = 500,
@@ -148,6 +152,13 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(1024, settings.Profiles[WildcardId].MaxOutput);
         Assert.Equal(0.5, settings.Decisions.ApprovalsThreshold);
         Assert.Equal(55, settings.MaxSteps);
+        MeterResolution meter = MeterSettings.Resolve(
+            settings,
+            MeterSettings.InteractiveMode,
+            promptClass: "small"
+        );
+        Assert.True(meter.Enabled);
+        Assert.StartsWith("row: ", meter.Text, StringComparison.Ordinal);
         Assert.True(settings.Tools.NativeSearch);
         Assert.Equal(500, settings.Tools.SemanticSearch.MaxChunks);
         Assert.Equal(WebSearchBackendKind.SearXng, settings.Tools.WebSearch.Backend);
@@ -557,6 +568,7 @@ public sealed partial class SettingsSchemaTests
         ["ReadWebSearch"] = "tools.webSearch.",
         ["ReadToolEnvironment"] = "toolEnvironment.",
         ["ReadMeter"] = "meter.",
+        ["ReadMeterOverlays"] = "meter.overlays.*.",
         ["ReadDecisions"] = "decisions.",
         ["ReadTui"] = "tui.",
         ["ReadSkills"] = "skills.",
@@ -586,6 +598,7 @@ public sealed partial class SettingsSchemaTests
                 "meter",
             },
             ["ReadTui"] = new HashSet<string>(StringComparer.Ordinal) { "keys" },
+            ["ReadMeter"] = new HashSet<string>(StringComparer.Ordinal) { "overlays" },
             ["ReadTools"] = new HashSet<string>(StringComparer.Ordinal)
             {
                 "webSearch",

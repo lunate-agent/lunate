@@ -143,6 +143,13 @@ public sealed record AgentSettings
     /// </summary>
     internal string? MeterText { get; init; }
 
+    /// <summary>
+    /// The person's meter overlay rows (the <c>meter.overlays</c> map), in file order; each names a
+    /// class, a mode or both and composes after <see cref="MeterEnabled" /> and
+    /// <see cref="MeterText" />, so a narrower row can correct the person's own default.
+    /// </summary>
+    internal IReadOnlyList<MeterOverlay> MeterOverlays { get; init; } = [];
+
     /// <summary>The resolved Roslyn settings (the <c>roslyn</c> section).</summary>
     public RoslynSettings Roslyn { get; init; } = new();
 
@@ -636,14 +643,12 @@ public static partial class SettingsStore
                         };
                         break;
                     case "meter":
-                        (bool? meterEnabled, string? meterText) = ReadMeter(
-                            property.Value,
-                            problems
-                        );
+                        MeterSection meter = ReadMeter(property.Value, problems);
                         settings = settings with
                         {
-                            MeterEnabled = meterEnabled,
-                            MeterText = meterText,
+                            MeterEnabled = meter.Enabled,
+                            MeterText = meter.Text,
+                            MeterOverlays = meter.Overlays,
                         };
                         break;
                     case "roslyn":

@@ -221,10 +221,28 @@ positive amount below a tenth of a cent); a turn with unpriced usage reads `unpr
 `$0`. Elapsed is the run's wall clock, reading `45s`, `2m03s` or `1h02m`.
 
 Change the wording, or switch the meter off, with `meter.enabled` and `meter.text` in
-`settings.json`; see [Settings](settings.md#settings-reference) for the template's placeholders. A
-class or mode overlay can carry its own on/off and text, and your settings win over it. In the
-footer the meter drops after the cost segment, so a narrow terminal loses the branch, directory,
-thinking, favourites and cost first.
+`settings.json`; see [Settings](settings.md#settings-reference) for the template's placeholders. Two
+kinds of overlay can carry their own on/off and text, and the composition order is ADR-0048's: the
+shipped default, a shipped class overlay, a shipped mode overlay, then your settings. Your own rows
+sit in `meter.overlays`, a layer name to the class or mode it applies to:
+
+```json
+{
+  "meter": {
+    "overlays": {
+      "mode/print": { "mode": "print", "text": "[meter] {steps}/{max} · {spend}" },
+      "class/small": { "class": "small", "enabled": false }
+    }
+  }
+}
+```
+
+A mode row applies to every run launched in that mode; a class row applies to a run of its class,
+which is known once the prompt layer composer resolves it. A row names `class`, `mode` or both, and
+any other class or mode value is refused at load rather than silently never applied. Your own rows
+compose after `meter.enabled` and `meter.text`, so a row corrects your default for the run it names
+and your settings still win over the shipped overlays. In the footer the meter drops after the cost
+segment, so a narrow terminal loses the branch, directory, thinking, favourites and cost first.
 
 ## Run commands in a container
 

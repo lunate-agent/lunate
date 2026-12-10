@@ -114,6 +114,44 @@ public sealed class TuiInteractionTests
     }
 
     [Fact]
+    public async Task A_settings_mode_row_changes_the_footer_meter()
+    {
+        // The person's own row is production configuration: it resolves out of the settings file the
+        // session reads and reaches the footer through the harness, not through a test table.
+        using var host = new InteractiveSessionHost(
+            settingsJson: """
+            {
+              "schemaVersion": 2,
+              "meter": {
+                "overlays": {
+                  "mode/interactive": {
+                    "mode": "interactive",
+                    "text": "[meter] mine {steps}/{max} · {remaining} left"
+                  }
+                }
+              }
+            }
+            """
+        );
+        host.Console.Size = new ConsoleSize(200, 24);
+        host.Client.Enqueue(UsageUpdate(), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+
+        host.Console.SendText("go");
+        host.Console.SendEnter();
+        await host.WaitUntilAsync(() =>
+        {
+            host.Advance(33);
+            return host.Frames.Contains("[meter] mine", StringComparison.Ordinal);
+        });
+
+        Assert.Contains("[meter] mine 0/50 · 50 left", host.Frames, StringComparison.Ordinal);
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
     public async Task A_tool_result_renderer_renders_a_block_above_the_live_area()
     {
         string scrollback = await RunBlockScenarioAsync(environment: null);
