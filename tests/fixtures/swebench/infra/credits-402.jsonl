@@ -1,0 +1,2 @@
+{"type":"run_started","runId":"run_1","sessionId":"s_20261209-083000-ab12"}
+{"type":"run_error","runId":"run_1","sessionId":"s_20261209-083000-ab12","message":"Run failed: HTTP 402 Payment Required: This request would exceed your available credits given your current in-flight requests."}

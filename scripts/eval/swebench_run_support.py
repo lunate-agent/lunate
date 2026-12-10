@@ -10,6 +10,8 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from swebench_budget import describe_balance
+
 
 SINGLE_MODEL_TIERS = ("budget", "frontier")
 DECISION_TIER = "decision"
@@ -103,6 +105,7 @@ def load_definition(path: Path) -> dict:
     lunate_models = {arm_chat_model(model) for model in models if arm_tool(model) == "lunate"}
     if not lunate_models:
         raise ValueError("run.json must name at least one lunate arm")
+    validate_provider_balance(definition)
     for model in models:
         if arm_tool(model) == "mini-swe-agent" and arm_chat_model(model) not in lunate_models:
             raise ValueError(
@@ -110,6 +113,31 @@ def load_definition(path: Path) -> dict:
                 "which no lunate arm runs"
             )
     return definition
+
+
+def validate_provider_balance(definition: dict) -> None:
+    """The providers' balance endpoints, as data: one http(s) URL and its response kind.
+
+    The pre-flight reads one endpoint per provider the run's arms spend with, so the endpoint is
+    the definition's fact, not a constant in the harness: a test points the same field at a local
+    stub and no test reaches a live provider (#1131).
+    """
+    table = definition.get("providerBalance")
+    if table is None:
+        return
+    if not isinstance(table, dict):
+        raise ValueError("run.json's 'providerBalance' must map a provider id to an endpoint")
+    for provider, endpoint in table.items():
+        if not isinstance(endpoint, dict):
+            raise ValueError(f"providerBalance '{provider}' must be an object")
+        url = endpoint.get("url")
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            raise ValueError(f"providerBalance '{provider}' must name an http(s) url")
+        if endpoint.get("kind") not in ("credits", "quota"):
+            raise ValueError(
+                f"providerBalance '{provider}' names kind '{endpoint.get('kind')}'; "
+                "use 'credits' or 'quota'"
+            )
 
 
 def validate_single_model_arm(model: dict) -> None:
@@ -812,7 +840,30 @@ def render_markdown(summary: dict) -> str:
             f"The run failed: {short} attempted fewer instances than the sample of "
             f"{summary['total']}. This is not a complete comparison.",
         ]
+    infra = summary.get("infraFailure")
+    if infra:
+        lines += ["", f"The run stopped on an infrastructure failure: {_infra_text(infra)}."]
+    for record in summary.get("balance") or []:
+        provider = record.get("provider")
+        if record.get("checked"):
+            lines += ["", f"Provider balance for '{provider}': {describe_balance(record)}."]
+        else:
+            reason = record.get("reason") or "no reason recorded"
+            lines += ["", f"Provider balance for '{provider}' was not checked: {reason}."]
     if summary.get("capReached"):
         lines += ["", "The run reached its cost cap; later instances were not started."]
     lines.append("")
     return "\n".join(lines)
+
+
+def _infra_text(infra: dict) -> str:
+    """The infrastructure failure as one sentence: what wall, where, and what was left."""
+    status = f" (HTTP {infra['status']})" if infra.get("status") else ""
+    where = ""
+    if infra.get("arm") and infra.get("instanceId"):
+        where = f" in arm '{infra['arm']}' on '{infra['instanceId']}'"
+    text = f"provider {infra['kind']} error{status}{where}: {infra['message']}"
+    remaining = infra.get("remaining")
+    if isinstance(remaining, (int, float)) and not isinstance(remaining, bool):
+        text += f"; the provider had ${remaining:.2f} remaining when the run started"
+    return text

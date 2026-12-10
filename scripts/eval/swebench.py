@@ -323,6 +323,7 @@ def execute(args: argparse.Namespace) -> int:
     }
     print(f"run root: {run_root}", file=sys.stderr)
     results: list[dict] = []
+    infra_failure = None
     for instance in selected:
         instance_id = str(instance["instance_id"])
         run_dir = run_root / instance_id
@@ -338,6 +339,17 @@ def execute(args: argparse.Namespace) -> int:
             f"trajectory={result['hasTrajectory']}",
             file=sys.stderr,
         )
+        if result.get("infraFailure"):
+            # A provider billing/auth wall ends the selection here: the instance in flight is
+            # recorded, and no further instance starts (#1131).
+            infra_failure = {**result["infraFailure"], "instanceId": instance_id}
+            print(
+                f"swebench: provider {infra_failure['kind']} error on {instance_id}: "
+                f"{infra_failure['message']}; no further instance starts",
+                file=sys.stderr,
+            )
+            break
+    payload["infraFailure"] = infra_failure
     predictions = write_predictions(run_root, results, args.model)
     evaluation = {"requested": False, "reason": "evaluation disabled"}
     if evaluate_mode != "never":
@@ -354,7 +366,11 @@ def execute(args: argparse.Namespace) -> int:
     if failed:
         details = []
         for item in failed:
-            reason = item.get("failure") or f"exit {item['exitCode']}"
+            infra = item.get("infraFailure") or {}
+            reason = (
+                item.get("failure")
+                or (f"provider {infra.get('kind')} error" if infra else f"exit {item['exitCode']}")
+            )
             details.append(f"{item['instanceId']} ({reason})")
         print("failed instances: " + ", ".join(details), file=sys.stderr)
         return 1
