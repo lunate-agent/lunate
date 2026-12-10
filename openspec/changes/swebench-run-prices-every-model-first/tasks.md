@@ -54,3 +54,13 @@
       role is charged from its own record lanes, the generated embeddings overlay states that rate, with
       a per-role spend test, an embeddings spend test, an end-to-end row test, an overlay test and the
       delta's charged-rate clause and scenario.
+- [x] 4.7 Rework after review: the nested `main` price is the chat price — `_lunate_record` reads the
+      chat rate `lunate_price` resolves, so a decision arm priced only on `main` neither refuses the
+      pre-flight nor records as catalog — with a resolution test, an arm-entry-wins test and an
+      orchestrator test that starts the sample and names the definition as the source.
+- [x] 4.8 Rework after review: `arm_instance_spend` charges a definition-priced role from its usage
+      records' token lanes before it considers the arm's cost-limit event, so the spend the cap
+      compares is the accepted rate, keeping the event for roles no entry prices and for a priced role
+      that carries no record — with a single-model limit-event test, a decision-role limit-event test, a
+      no-record fallback test, an end-to-end row test and a cap-level test, plus the delta's clause and
+      scenario.

@@ -110,6 +110,49 @@ class SwebenchPricingResolutionTests(unittest.TestCase):
             declared_role_prices(arm),
         )
 
+    def test_a_decision_arms_main_price_is_the_rate_its_chat_record_names(self) -> None:
+        # The arm's chat model is the one a decision arm names under `main`, so a price stated there
+        # is the chat price: the pre-flight must not read it as a model with no price at all.
+        arm = {
+            "tier": "decision",
+            "main": {
+                "id": "opencode-go/unpriced-frontier",
+                "credential": "KEY",
+                "pricing": {"input": 6, "output": 9},
+            },
+            "decision": {"id": MODEL, "credential": "KEY"},
+            "decisionLayer": "on",
+            "note": "advises",
+        }
+
+        records = price_records(definition([arm]))
+        chat = next(item for item in records if item["role"] == "chat")
+
+        self.assertEqual("opencode-go/unpriced-frontier", chat["model"])
+        self.assertEqual("definition", chat["pricedBy"])
+        self.assertEqual({"input": 6.0, "output": 9.0}, chat["pricing"])
+        self.assertEqual(lunate_price(arm), chat["pricing"])
+        self.assertIsNone(missing_price_error(records))
+
+    def test_the_arms_own_price_wins_over_its_main_entry(self) -> None:
+        arm = {
+            "tier": "decision",
+            "pricing": {"input": 1, "output": 2},
+            "main": {
+                "id": "opencode-go/unpriced-frontier",
+                "credential": "KEY",
+                "pricing": {"input": 6, "output": 9},
+            },
+            "decision": {"id": MODEL, "credential": "KEY"},
+            "decisionLayer": "on",
+            "note": "advises",
+        }
+
+        chat = next(item for item in price_records(definition([arm])) if item["role"] == "chat")
+
+        self.assertEqual("definition", chat["pricedBy"])
+        self.assertEqual({"input": 1.0, "output": 2.0}, chat["pricing"])
+
     def test_a_role_the_definition_does_not_price_is_absent(self) -> None:
         # The row keeps the price the product stamped from the catalog for that role.
         self.assertEqual({}, declared_role_prices(lunate_arm()))

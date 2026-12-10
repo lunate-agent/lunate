@@ -72,10 +72,12 @@ exit nonzero without starting an instance, writing an instance row or writing a 
 SHALL make no network request and SHALL write its record — one entry per model with its price, its
 source and the alias a baseline runs — under the run tree before any instance starts. A `pricing`
 entry the check accepts SHALL be the rate the run accounts at, not only the rate it reads: a role
-the definition prices — an arm's chat model, a decision arm's decision model or a
-semantic-search-on arm's embeddings model — SHALL be charged at that entry's rate from its usage
-records' token lanes, and the models overlay a semantic-search-on arm's prepared home carries SHALL
-state the entry's rate. A merge pass SHALL spend nothing and therefore SHALL NOT need the check.
+the definition prices — an arm's chat model, including a price a decision arm states on its `main`
+entry, a decision arm's decision model or a semantic-search-on arm's embeddings model — SHALL be
+charged at that entry's rate from its usage records' token lanes, even when the row also reports the
+arm's own cost-limit event, so the spend the cap compares is the rate the pre-flight accepted, and
+the models overlay a semantic-search-on arm's prepared home carries SHALL state the entry's rate. A
+merge pass SHALL spend nothing and therefore SHALL NOT need the check.
 
 #### Scenario: A model with no price refuses the run by name
 
@@ -94,6 +96,18 @@ state the entry's rate. A merge pass SHALL spend nothing and therefore SHALL NOT
 - **GIVEN** a run definition whose model carries a `pricing` entry and whose catalog carries no price for it
 - **WHEN** the orchestrator resolves the run's prices
 - **THEN** the model resolves from that entry, the record names the source as the definition, and the sample starts
+
+#### Scenario: A decision arm's main price prices its chat model
+
+- **GIVEN** a decision arm whose `main` model the catalog does not price and whose `main` entry states a `pricing` entry
+- **WHEN** the orchestrator resolves the run's prices and writes its record
+- **THEN** the chat model resolves from the `main` entry, its record names the source as the definition and carries that entry's rate, and the sample starts
+
+#### Scenario: A definition-priced row that hit the cost limit is charged at the definition's rate
+
+- **GIVEN** a run whose arm states a `pricing` entry and whose trajectory carries usage records and the arm's own cost-limit event
+- **WHEN** the orchestrator records the instance's spend
+- **THEN** the row is charged at the definition's rate from its records' token lanes rather than at the event's spend, so the spend the cap compares is the rate the pre-flight accepted
 
 #### Scenario: A definition price is the rate the run charges
 

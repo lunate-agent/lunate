@@ -43,7 +43,7 @@ from swebench_run_support import (  # noqa: E402
 )
 import swebench_baseline  # noqa: E402
 from swebench_baseline import baseline_command, run_baseline_instance  # noqa: E402
-from swebench_pricing import declared_role_prices  # noqa: E402
+from swebench_pricing import declared_role_prices, lunate_price  # noqa: E402
 from swebench_support import forwarded_environment, home_credentials  # noqa: E402
 from swebench_process import safe  # noqa: E402
 import swebench_run  # noqa: E402
@@ -864,6 +864,106 @@ class SwebenchRunSpendTests(unittest.TestCase):
         }
 
         self.assertAlmostEqual(2.01, arm_instance_spend(model, totals, None))
+
+    def test_a_definition_rate_prices_a_row_that_hit_the_cost_limit(self) -> None:
+        model = {
+            "tier": "budget",
+            "id": "opencode-go/budget",
+            "credential": "KEY",
+            "pricing": {"input": 2, "output": 0},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.3,
+                        },
+                        {"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 1.0},
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path)
+            spend = arm_instance_spend(
+                model, totals, lunate_price(model), declared_role_prices(model)
+            )
+
+        # The definition's rate over the row's own token lanes, not the 1.0 the arm's own limit
+        # event reported: the spend the cap compares is the rate the pre-flight accepted (#1132).
+        self.assertAlmostEqual(2.0, spend)
+
+    def test_a_definition_rate_prices_the_decision_records_of_a_limited_row(self) -> None:
+        model = {
+            "tier": "decision",
+            "main": {"id": "opencode-go/main", "credential": "KEY"},
+            "decision": {
+                "id": "opencode-go/decision",
+                "credential": "KEY",
+                "pricing": {"input": 2, "output": 0},
+            },
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trajectory.jsonl"
+            path.write_text(
+                "\n".join(
+                    json.dumps(line)
+                    for line in (
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/main",
+                            "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                            "costUsd": 0.1,
+                        },
+                        {
+                            "type": "usage_updated",
+                            "modelId": "opencode-go/decision",
+                            "usage": {"inputTokenCount": 500_000, "outputTokenCount": 0},
+                            "costUsd": 0.005,
+                        },
+                        {"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 1.0},
+                    )
+                ),
+                encoding="utf-8",
+            )
+
+            totals = trajectory_totals(path, "opencode-go/decision")
+            spend = arm_instance_spend(model, totals, None, declared_role_prices(model))
+
+        # Only the role the definition prices is recharged: the decision record is 500k input at
+        # its entry's rate, and the chat record keeps the 0.1 the product stamped on it.
+        self.assertAlmostEqual(1.1, spend)
+
+    def test_a_limited_row_keeps_the_event_when_no_priced_role_has_a_record(self) -> None:
+        model = {
+            "tier": "decision",
+            "main": {"id": "opencode-go/main", "credential": "KEY"},
+            "decision": {
+                "id": "opencode-go/decision",
+                "credential": "KEY",
+                "pricing": {"input": 2, "output": 0},
+            },
+            "decisionLayer": "on",
+            "note": "advises on routing and stops",
+        }
+        totals = {
+            "usageRecords": 0,
+            "byModel": {},
+            "uncostedRecords": 0,
+            "recordCostUsd": 0.0,
+            "limit": {"kind": "cost", "maxCostUsd": 2, "spendUsd": 2.01},
+        }
+
+        # Nothing carries the decision role, so there is no record to charge its rate against and
+        # the arm's own account of the row stands.
+        self.assertAlmostEqual(2.01, arm_instance_spend(model, totals, None, declared_role_prices(model)))
 
     def test_elapsed_seconds_reads_the_run_stamps(self) -> None:
         self.assertEqual(90.0, elapsed_seconds("2026-11-14T11:25:15Z", "2026-11-14T11:26:45Z"))
@@ -2340,6 +2440,60 @@ class SwebenchRunCapTests(unittest.TestCase):
         self.assertAlmostEqual(15.0, arm["totalSpendUsd"])
         self.assertEqual([1, 1], [len(item["instances"]) for item in arm["arms"]])
 
+    def test_a_definition_rate_under_the_cap_does_not_report_the_cap(self) -> None:
+        from unittest import mock
+
+        model = {
+            "tier": "budget",
+            "id": "opencode-go/budget",
+            "credential": "KEY",
+            "pricing": {"input": 0.2, "output": 0},
+        }
+        definition = {
+            "_run_id": "run-1",
+            "_started_at": "2026-11-10T00:00:00Z",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "limits": {"maxCostUsd": 0.5, "maxTimeSeconds": 60},
+            "models": [model],
+            "_keep_images": True,
+            "_resume": False,
+        }
+
+        def runner(defn, instance_id, arm_model, work_root, remaining):
+            # The arm's own limit event reports 0.6, above the cap; its token lanes price to 0.2 at
+            # the rate the definition pinned, which is what the cap must compare (#1132).
+            run_dir = work_root / "lunate" / f"budget-{safe(instance_id)}"
+            (run_dir / safe(instance_id)).mkdir(parents=True)
+            (run_dir / safe(instance_id) / "trajectory.jsonl").write_text(
+                json.dumps(
+                    {
+                        "type": "usage_updated",
+                        "usage": {"inputTokenCount": 1_000_000, "outputTokenCount": 0},
+                        "costUsd": 0.6,
+                    }
+                )
+                + "\n"
+                + json.dumps(
+                    {"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 0.6}
+                ),
+                encoding="utf-8",
+            )
+            return swebench_run.read_lunate_row(
+                defn, instance_id, arm_model, work_root, run_dir, 0
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.object(swebench_run, "run_lunate_instance", side_effect=runner):
+                arm = swebench_run.run_arm(
+                    definition, ["alpha__one-1", "beta__two-2"], "lunate", Path(directory)
+                )
+
+        self.assertFalse(arm["capReached"])
+        self.assertEqual(2, len(arm["arms"][0]["instances"]))
+        self.assertAlmostEqual(0.4, arm["totalSpendUsd"])
+        self.assertEqual([], arm["unpricedInstances"])
+
     def test_merge_carries_the_priced_spend_and_the_unpriced_rows(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -2803,6 +2957,28 @@ class SwebenchRunRowTests(unittest.TestCase):
         # rate, not the 0.005 the trajectory stamped: the pre-flight's rate is the rate the row
         # accounts at (#1132).
         self.assertAlmostEqual(0.0312, row["spendUsd"])
+
+    def test_the_row_charges_the_configured_rate_after_a_cost_limit_event(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            run_dir = self.run_dir(Path(directory))
+            path = run_dir / "alpha__one-1" / "trajectory.jsonl"
+            path.write_text(
+                path.read_text(encoding="utf-8")
+                + "\n"
+                + json.dumps({"type": "cost_limit_reached", "maxCostUsd": 1, "spendUsd": 1.0}),
+                encoding="utf-8",
+            )
+            arm = self.decision_arm()
+            arm["decision"]["pricing"] = {"input": 2, "output": 4}
+
+            row = swebench_run.read_lunate_row(
+                {}, "alpha__one-1", arm, Path(directory), run_dir, 0
+            )
+
+        # The row's own limit event does not replace the rate the pre-flight accepted: the
+        # decision record is still charged at the definition's rate (#1132).
+        self.assertAlmostEqual(0.0312, row["spendUsd"])
+        self.assertEqual("cost", row["limit"]["kind"])
 
     def test_a_collector_failure_is_the_row_failure_not_an_empty_patch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -3537,6 +3713,41 @@ class SwebenchRunPricePreflightTests(unittest.TestCase):
             self.assertFalse(self.pricing_record(root).exists())
             self.assertFalse((root / "run-1.lunate.json").exists())
             self.assertFalse((root / "summary.json").exists())
+
+    def test_a_decision_arms_main_price_starts_the_run_and_names_its_rate(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "decision",
+                        "main": {
+                            "id": "opencode-go/unpriced-frontier",
+                            "credential": "KEY",
+                            "pricing": {"input": 6, "output": 9},
+                        },
+                        "decision": {
+                            "id": "opencode-go/deepseek-v4.1-flash",
+                            "credential": "KEY",
+                        },
+                        "decisionLayer": "on",
+                        "note": "advises on routing and stops",
+                    }
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config)
+
+            # The chat model a decision arm names under `main` is priced by `main.pricing`, so the
+            # run starts rather than refusing a model the catalog does not carry.
+            self.assertEqual(0, code, errors)
+            self.assertEqual(["alpha__one-1"], calls)
+            record = json.loads(self.pricing_record(root).read_text(encoding="utf-8"))
+            chat = next(item for item in record["models"] if item["role"] == "chat")
+            self.assertEqual("opencode-go/unpriced-frontier", chat["model"])
+            self.assertEqual("definition", chat["pricedBy"])
+            self.assertEqual({"input": 6.0, "output": 9.0}, chat["pricing"])
 
     def test_a_baseline_alias_with_no_registry_price_refuses_the_run_and_names_it(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

@@ -361,8 +361,9 @@ Every instance row records resolved, spend, steps, `decisionSteps` and wall time
 every arm records `costPerResolvedUsd` — its spend divided by its resolved count, unknown when the
 arm resolved nothing or its spend is unpriced. `steps` counts the chat model's calls only, so a
 decision call never inflates the arm's step count against a single-model arm. A decision arm's spend
-is the sum of the per-record prices the run stamped on its usage events, which prices the main and
-decision models at their own catalog rates; one unpriced record makes the instance unpriced.
+is the sum of its per-record prices — a role the definition prices at that entry's rate, every other
+role at the price the product stamped on its usage events — so the main and decision models are each
+charged at their own rate; one unpriced record makes the instance unpriced.
 
 ```bash
 python3 scripts/eval/swebench_run.py --arm all --lunate-bin artifacts/linux-x64/lunate \
@@ -392,7 +393,8 @@ says what each model was charged at and from where.
 A model's price resolves in this order:
 
 1. A `pricing` entry on the arm in `run.json` (the lane shape the catalog uses — US dollars per
-   million `input`, `output`, `cacheRead` and `cacheWrite` tokens; `input` and `output` required).
+   million `input`, `output`, `cacheRead` and `cacheWrite` tokens; `input` and `output` required); a
+   decision arm's chat model is the one its `main` entry names, so an entry there is the chat price.
 2. The embedded catalog `src/Lunate.Ai/models.json` for a Lunate model, or the registry the
    definition names for a baseline alias (`baseline.priceRegistry`, relative to `run.json`,
    defaulting to `eval/swebench/litellm-models.json`).
@@ -404,7 +406,10 @@ opencode-go route a frontier run takes — is priced by the definition instead o
 `pricing` entry is also the rate the run accounts at, not only the rate the pre-flight reads: an
 arm's chat model, a decision arm's decision model and a semantic-search arm's embeddings model are
 charged at that entry from their own usage records' token lanes, so a model the definition prices
-cannot pass the pre-flight and then record as unpriced. A `semantic_search` on arm's embeddings model
+cannot pass the pre-flight and then record as unpriced. A row that also carries the arm's own
+cost-limit event is still charged at that rate, because the cap is compared against the rate the
+pre-flight accepted; the event's own spend stands only where no role the definition prices has a
+record to charge. A `semantic_search` on arm's embeddings model
 is priced the same way: an aggregator id such as `openrouter/openai/text-embedding-3-small` resolves
 from its own `pricing` entry or the catalog entry its provider overlay copies
 (`text-embedding-3-small`), the overlay the arm's prepared home carries states that rate, and an

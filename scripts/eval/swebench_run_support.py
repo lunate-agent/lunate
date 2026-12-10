@@ -791,23 +791,54 @@ def usage_role(
     return "chat"
 
 
+def charged_roles(totals: dict, model: dict) -> set[str]:
+    """The roles a row's usage records name, so a definition's rate is charged where it applies.
+
+    A single-model arm has no per-model records, so one usage record is its chat role; an arm with
+    attributed models names the role in each record.
+    """
+    by_model = totals.get("byModel") or {}
+    if not by_model:
+        return {"chat"} if totals.get("usageRecords") else set()
+    decision_model = decision_model_id(model)
+    embeddings_model = embeddings_model_id(model)
+    return {
+        usage_role(model_id, decision_model, embeddings_model) for model_id in by_model
+    }
+
+
 def arm_instance_spend(
     model: dict,
     totals: dict,
     pricing: dict | None,
     declared: dict[str, dict] | None = None,
 ) -> float | None:
-    """The instance's spend for every arm shape: the cap event first, then prices.
+    """The instance's spend for every arm shape: the definition's rates first, the limit event last.
 
     A decision arm runs two models and a semantic-search-on arm adds an embeddings model, so an arm
     with a non-chat usage model is priced by the sum of the per-record prices the run stamped, at
     the rate the definition states for any role it prices itself; a single-model arm keeps the
-    lane price of its one model.
+    lane price of its one model. A role the definition prices is charged at that rate from its
+    records' token lanes even when the row also carries the arm's own cost-limit event, so the
+    spend the cap compares is the rate the pre-flight accepted and a record it cannot price leaves
+    the row unpriced. A role no entry prices, and a row whose priced role carries no record, keep
+    what the run already accounted: the stamped price, or the arm's own limit event.
     """
     limit = totals.get("limit") or {}
-    spend = limit.get("spendUsd")
-    if limit.get("kind") == "cost" and isinstance(spend, (int, float)):
-        return float(spend)
+    reported = limit.get("spendUsd")
+    limited = (
+        limit.get("kind") == "cost"
+        and isinstance(reported, (int, float))
+        and not isinstance(reported, bool)
+    )
+    if declared and charged_roles(totals, model) & set(declared):
+        if runs_attributed_models(model):
+            return record_spend(
+                totals, declared, decision_model_id(model), embeddings_model_id(model)
+            )
+        return priced_spend(pricing, totals)
+    if limited:
+        return float(reported)
     if runs_attributed_models(model):
         return record_spend(
             totals, declared, decision_model_id(model), embeddings_model_id(model)

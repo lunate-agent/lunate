@@ -211,24 +211,32 @@ def price_records(definition: dict, models: list[dict] | None = None) -> list[di
                 }
             )
             continue
-        records.append(_lunate_record(model, "chat", arm_chat_model(model), model))
+        declared = declared_role_prices(model)
+        records.append(_lunate_record(model, "chat", arm_chat_model(model), declared.get("chat")))
         if decision_model_id(model) is not None:
             records.append(
-                _lunate_record(model, "decision", decision_model_id(model), model.get("decision"))
+                _lunate_record(
+                    model, "decision", decision_model_id(model), declared.get("decision")
+                )
             )
         if embeddings_model_id(model) is not None:
             records.append(
                 _lunate_record(
-                    model, "embeddings", embeddings_model_id(model), model.get("embeddings")
+                    model, "embeddings", embeddings_model_id(model), declared.get("embeddings")
                 )
             )
     return records
 
 
-def _lunate_record(model: dict, role: str, model_id: str, entry: object) -> dict:
-    where = f"arm '{arm_id(model)}'" + ("" if role == "chat" else f" ({role})")
-    rates = declared_pricing(entry, where)
-    source = "definition" if rates is not None else "catalog"
+def _lunate_record(model: dict, role: str, model_id: str, declared: dict | None) -> dict:
+    """One Lunate role's record: the rate the definition states for it, else the catalog's.
+
+    The chat rate is the one ``lunate_price`` resolves — the arm's own ``pricing`` entry or a
+    decision arm's ``main`` one — so the record names the rate the run charges and a price stated
+    on ``main`` never reads as a model with no price at all.
+    """
+    rates = declared
+    source = "definition" if declared is not None else "catalog"
     if rates is None:
         price_of = embeddings_catalog_price if role == "embeddings" else catalog_price
         rates = price_of(model_id)

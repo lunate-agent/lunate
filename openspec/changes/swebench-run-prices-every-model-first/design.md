@@ -101,6 +101,12 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
    must agree about the price of the model they both charge. Alternative considered: refuse a
    definition price for a role the runtime cannot charge — rejected because the definition price is the
    operator's way to price a model the shipped catalog lacks, which is the case the card exists for.
+   The chat role is the one `lunate_price` resolves, so a price a decision arm states on its `main`
+   entry is the chat rate both the record and the row use. A row that also carries the arm's own
+   `cost_limit_reached` event is still accounted from its records at the definition's rates, because
+   that event is the arm's own figure and the cap must be compared against the accepted rate; the
+   event's spend stands only where no definition-priced role has a record to charge, which is the
+   behaviour a row without a definition price already had.
 
 ## Risks / Trade-offs
 
