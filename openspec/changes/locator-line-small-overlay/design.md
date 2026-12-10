@@ -49,8 +49,8 @@ eval arm sets it; the family defaults land with their own evidence.
 
 ### Composition appends one section after the base
 
-`Compose` resolves `overlays/<class>.md` as an embedded resource, and appends it as its own section
-after the substituted base, joined by one blank line. Only `small.md` is shipped here, so
+`Compose` resolves the class's `<class>-overlay.md` at the project root as an embedded resource, and appends it as its own section
+after the substituted base, joined by one blank line. Only `small-overlay.md` is shipped here, so
 `frontier` and `standard` resolve to no resource and compose the base exactly as today — which is
 what keeps the change byte-neutral for every existing session. `--system-prompt` still replaces the
 whole composition, because it is applied after the layers (ADR-0048 decision 1).
@@ -81,7 +81,7 @@ class alone, and still runs the definition's own chat model.
 ```mermaid
 flowchart LR
     Def["eval/doc-search/run.json<br/>tool-off | tool-off-grep-hint<br/>tool-off-small-class | tool-on | tool-on-hint"]
-    Prod["Lunate<br/>profile.promptClass -> overlays/small.md"]
+    Prod["Lunate<br/>profile.promptClass -> small-overlay.md"]
     Base["tool-off<br/>base prompt"]
     Class["tool-off-small-class<br/>prepared home: promptClass small"]
     Hint["tool-off-grep-hint<br/>the same instruction in the question"]

@@ -1,6 +1,6 @@
 ## 1. The class overlay in the product
 
-- [x] 1.1 Add `src/Lunate.Coding/overlays/small.md` with the locator line and embed it
+- [x] 1.1 Add `src/Lunate.Coding/small-overlay.md` (a project-root support file) with the locator line and embed it
   (`Lunate.Coding.csproj`).
 - [x] 1.2 Add the prompt-class type (`frontier` / `standard` / `small`, default `standard`) and
   resolve it onto the profile.

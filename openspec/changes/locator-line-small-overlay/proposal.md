@@ -14,7 +14,7 @@ so this change builds the class-overlay layer the line needs, and nothing else o
 
 ## What Changes
 
-- **A shipped `small` class overlay** at `src/Lunate.Coding/overlays/small.md`, carrying the locator
+- **A shipped `small` class overlay** at `src/Lunate.Coding/small-overlay.md`, carrying the locator
   line the eval's grep hint showed: find the file that owns the answer, then read it.
 - **`promptClass` on a profile**: `frontier`, `standard` or `small`, user or project scope. Absent
   means `standard`, so the composed prompt of every existing session is unchanged byte for byte
@@ -55,7 +55,7 @@ None.
 
 ## Impact
 
-- `src/Lunate.Coding/overlays/small.md` (new embedded resource) and `Lunate.Coding.csproj`.
+- `src/Lunate.Coding/small-overlay.md` (new embedded resource, a project-root support file) and `Lunate.Coding.csproj`.
 - `src/Lunate.Coding/SystemPrompt/SystemPrompt.cs` and a new `PromptClass` type; the three compose
   call sites (`Print/PrintMode.cs`, `Sessions/InteractiveSession.cs`, `Acp/AcpMode.cs`).
 - `src/Lunate.Ai/Catalog/ModelProfile.cs` (the profile field), `Settings/SettingsStore.Profiles.cs`,
