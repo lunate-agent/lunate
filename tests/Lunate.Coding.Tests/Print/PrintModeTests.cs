@@ -150,6 +150,43 @@ public sealed class PrintModeTests
     }
 
     [Fact]
+    public async Task A_settings_print_row_gives_the_model_the_row_text()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": {
+                "overlays": {
+                  "mode/print": {
+                    "mode": "print",
+                    "text": "[meter] print {steps}/{max} · {remaining} left"
+                  }
+                }
+              }
+            }
+            """
+        );
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("answer"), Scripts.Stop());
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "hi",
+        };
+
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
+
+        // The person's own mode row is production configuration: `-p` composes it into the request
+        // the model receives, so the print-mode overlay is not a table only a test can fill.
+        Assert.Equal(0, exitCode);
+        Assert.Equal("[meter] print 0/50 · 50 left", client.Requests[0][^1].Text);
+    }
+
+    [Fact]
     public async Task A_bang_prefixed_prompt_stays_a_prompt()
     {
         using var temp = new TempDirectory();
