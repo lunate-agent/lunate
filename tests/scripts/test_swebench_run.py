@@ -2365,11 +2365,17 @@ class SwebenchRunCapTests(unittest.TestCase):
                         "instancesFile": "instances.txt",
                         "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
                         "models": [
-                            {"tier": "budget", "id": "opencode-go/budget", "credential": "KEY"},
+                            {
+                                "tier": "budget",
+                                "id": "opencode-go/budget",
+                                "credential": "KEY",
+                                "pricing": {"input": 0.1, "output": 0.2},
+                            },
                             {
                                 "tier": "frontier",
                                 "id": "opencode-go/frontier",
                                 "credential": "KEY",
+                                "pricing": {"input": 0.1, "output": 0.2},
                             },
                         ],
                     }
@@ -3459,6 +3465,75 @@ class SwebenchRunPricePreflightTests(unittest.TestCase):
             self.assertIn("opencode_go/anthropic/claude-opus-5.5", errors)
             self.assertEqual([], calls)
             self.assertFalse((root / "run-1.baseline.json").exists())
+
+    def test_a_lunate_pass_refuses_an_unpriced_baseline_model(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    },
+                    {
+                        "arm": "baseline",
+                        "tool": "mini-swe-agent",
+                        "tier": "budget",
+                        "id": "opencode-go/deepseek-v4.1-flash",
+                        "credential": "KEY",
+                    },
+                ],
+            )
+
+            code, errors, calls = self.run_with(root, config, arm="lunate")
+
+            # The baseline arm this pass does not run is still an arm the definition says the
+            # run cannot price, so the Lunate pass refuses it too (#1132).
+            self.assertEqual(1, code)
+            self.assertIn("arm 'baseline'", errors)
+            self.assertIn("'opencode-go/deepseek-v4.1-flash'", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.lunate.json").exists())
+            self.assertFalse((root / "summary.json").exists())
+
+    def test_a_baseline_pass_refuses_an_unpriced_lunate_model(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(
+                root,
+                [
+                    {
+                        "tier": "budget",
+                        "id": "opencode-go/unpriced-frontier",
+                        "credential": "KEY",
+                    },
+                    {
+                        "arm": "baseline",
+                        "tool": "mini-swe-agent",
+                        "tier": "budget",
+                        "id": "opencode-go/unpriced-frontier",
+                        "credential": "KEY",
+                    },
+                ],
+                baseline={
+                    "models": {
+                        "opencode-go/unpriced-frontier": "opencode_go/deepseek-v4.1-flash"
+                    }
+                },
+            )
+
+            code, errors, calls = self.run_with(root, config, arm="baseline")
+
+            self.assertEqual(1, code)
+            self.assertIn("arm 'budget'", errors)
+            self.assertIn("opencode-go/unpriced-frontier", errors)
+            self.assertEqual([], calls)
+            self.assertFalse(self.pricing_record(root).exists())
+            self.assertFalse((root / "run-1.baseline.json").exists())
+            self.assertFalse((root / "summary.json").exists())
 
     def test_the_pricing_record_is_written_before_the_sample(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

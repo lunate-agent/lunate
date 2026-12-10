@@ -3,9 +3,10 @@
 A published run has one cost cap, but the cap only means something when every model the harness
 charges has a price: run ``1044-frontier-baseline`` met a model its baseline's cost model did not
 carry, recorded the row as unpriced, and the summary reported the run as having reached its cap.
-This module resolves a price for each model of the arms a pass spends with — an explicit ``pricing``
-entry in the run definition first, the embedded catalog or the run's LiteLLM price registry second —
-so a model with no price refuses the run by name instead of surfacing as an accounting stop.
+This module resolves a price for every model the definition names, whatever ``--arm`` selects — an
+explicit ``pricing`` entry in the run definition first, the embedded catalog or the run's LiteLLM
+price registry second — so a model with no price refuses the run by name instead of surfacing as an
+accounting stop.
 
 The prices are the ones the harness already charges at: a Lunate arm's row is priced from the
 catalog's lane rates, and a baseline row from the registry LiteLLM bills from. A baseline alias a
@@ -43,7 +44,7 @@ TOKENS_PER_MILLION = 1_000_000.0
 
 
 class PricingError(ValueError):
-    """A model a pass prices carries no usable price, so the run cannot certify its spend."""
+    """A model the definition names carries no usable price, so the run cannot certify its spend."""
 
 
 def lane_rates(pricing: object, where: str) -> dict:
@@ -199,7 +200,7 @@ def baseline_registry_for(definition: dict, destination: Path) -> Path:
 
 
 def price_records(definition: dict, models: list[dict] | None = None) -> list[dict]:
-    """One record per model a pass prices: its rates, where they came from, and its role."""
+    """One record per model the definition names: its rates, where they came from, and its role."""
     registry = merged_registry(definition)
     records: list[dict] = []
     selected = (definition.get("models") or []) if models is None else models

@@ -86,10 +86,12 @@ def pricing_preflight_path(work_root: Path) -> Path:
 
 
 def preflight_pricing(definition: dict, models: list[dict], work_root: Path) -> list[dict]:
-    """Resolve every model this pass spends with to a price before the first instance (#1132).
+    """Resolve every model the definition names to a price before the first instance (#1132).
 
     The cap only bounds spend the harness can price, so a model with no price is refused here, by
-    name, instead of becoming a runtime unpriced row that once read as cap exhaustion. A model
+    name, instead of becoming a runtime unpriced row that once read as cap exhaustion. The check
+    covers the whole definition, not only the models ``--arm`` selects: an arm this pass leaves
+    unrun is still a model the same definition says the run cannot price. A model
     prices from an explicit ``pricing`` entry in the run definition first, then from the embedded
     catalog or the run's LiteLLM price registry. The check is offline and writes its record beside
     the other pre-flights, so a run tree says what every arm's model was charged at.
@@ -794,8 +796,7 @@ def main(argv: list[str] | None = None) -> int:
     failed = False
     infra_failure = None
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
-    # The balance guard runs before anything spends, and before the collector preflight pulls an
-    # image: a provider that cannot cover the cap is the cheapest thing to find out (#1131).
+    spends = args.arm in ("lunate", "baseline", "all") and bool(subset)
     spending_tool = {"baseline": "mini-swe-agent"}.get(args.arm)
     spending_models = (
         [
@@ -803,17 +804,23 @@ def main(argv: list[str] | None = None) -> int:
             for model in definition["models"]
             if spending_tool is None or arm_tool(model) == spending_tool
         ]
-        if args.arm in ("lunate", "baseline", "all") and subset
+        if spends
         else []
     )
-    if spending_models:
-        # The price check comes first: it is local, it names an unpriced model before the run
-        # contacts a provider, and the balance guard below compares a cap that can be priced.
+    if spends:
+        # The price check covers the whole definition, whatever --arm selects: a definition with
+        # an unpriceable arm is broken configuration, and a baseline-only pass over it would start
+        # against a model the same file says it cannot price (#1132). It is local and names an
+        # unpriced model before the balance guard contacts a provider.
         try:
-            preflight_pricing(definition, spending_models, work_root)
+            preflight_pricing(definition, definition["models"], work_root)
         except PreflightError as error:
             print(f"swebench-run: {error}", file=sys.stderr)
             return 1
+    if spending_models:
+        # The balance guard asks only the providers this pass spends with, and runs before the
+        # collector preflight pulls an image: a provider that cannot cover the cap is the cheapest
+        # thing to find out (#1131).
         try:
             definition["_balance"] = preflight_balance(definition, spending_models, work_root)
         except PreflightError as error:

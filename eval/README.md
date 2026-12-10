@@ -123,7 +123,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 | `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
-| `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the pass prices — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog` or `registry`; no record is written for a model the pre-flight refused). |
+| `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the definition names — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog` or `registry`; no record is written for a model the pre-flight refused). |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -381,10 +381,13 @@ The cap only means something for a model the harness can price. Run `1044-fronti
 (2026-12-09) named `openrouter/anthropic/claude-opus-5.5` for its mini-swe-agent arm without pricing
 it in the registry the arm bills from: every baseline row came back unpriced, and the orchestrator
 reported the accounting stop as `capReached: true` against `$1.3356` of priced rows. Before the first
-instance, `swebench_run.py` therefore resolves a price for every model the pass spends with — each
-Lunate arm's chat model, a decision arm's decision model, and each baseline arm's alias — and exits 1
-naming the arm and the model when one has no price. It is offline and writes
-`preflight/pricing/pricing.json`, so a run tree says what each model was charged at and from where.
+instance, `swebench_run.py` therefore resolves a price for every model the definition names — each
+Lunate arm's chat model, a decision arm's decision model, each baseline arm's alias, and a
+`semantic_search` on arm's embeddings model — and exits 1 naming the arm and the model when one has
+no price. It covers the whole definition whatever `--arm` selects: a baseline-only pass over a
+definition with an unpriceable Lunate arm is still broken configuration, and the merge pass spends
+nothing and skips the check. It is offline and writes `preflight/pricing/pricing.json`, so a run tree
+says what each model was charged at and from where.
 
 A model's price resolves in this order:
 
