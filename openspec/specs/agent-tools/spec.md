@@ -668,7 +668,7 @@ A tool call SHALL be high-risk when it runs `lunate trust`, `lunate install` or 
 
 ### Requirement: Ask the user for a decision
 
-The agent SHALL expose an `ask_user` tool for decisions that belong to the user. Its hand-authored schema SHALL accept 1–4 questions, each with a short header, 2–4 options whose labels have one-line descriptions, single- or multi-select mode, at most one optional recommended option, and a free-text response path. The question fields SHALL map to the MCP form-elicitation model (`message` plus a flat `requestedSchema` object of primitive fields and enum choices) without private protocol extensions, so both inputs use the same normalized question interaction. A recommended option SHALL be first and visibly marked, but SHALL NOT be treated as an answer until the user submits it. The result SHALL preserve each question's chosen option label or labels and any entered text; it SHALL distinguish an answered response from a skipped or unavailable one.
+The harness SHALL expose an `ask_user` tool for decisions that belong to the user wherever the mode can present a question — the interactive session and ACP — and SHALL withhold it from a print (`-p`) run, which has nobody to ask (`print-mode` owns that set). Its hand-authored schema SHALL accept 1–4 questions, each with a short header, 2–4 options whose labels have one-line descriptions, single- or multi-select mode, at most one optional recommended option, and a free-text response path. The question fields SHALL map to the MCP form-elicitation model (`message` plus a flat `requestedSchema` object of primitive fields and enum choices) without private protocol extensions, so both inputs use the same normalized question interaction. A recommended option SHALL be first and visibly marked, but SHALL NOT be treated as an answer until the user submits it. The result SHALL preserve each question's chosen option label or labels and any entered text; it SHALL distinguish an answered response from a skipped or unavailable one.
 
 #### Scenario: A user answers several questions with labels and text
 
@@ -693,6 +693,12 @@ The agent SHALL expose an `ask_user` tool for decisions that belong to the user.
 - **GIVEN** a request with no questions, more than four questions, fewer than two options, or more than four options
 - **WHEN** `ask_user` is called
 - **THEN** it returns an instructing tool error and presents no prompt
+
+#### Scenario: A print run has no question tool
+
+- **GIVEN** a print run
+- **WHEN** its registry is read and its model calls `ask_user`
+- **THEN** the registry holds no `ask_user` and the call is the loop's unknown-tool error, not a question
 
 ### Requirement: Question wording is for user-owned decisions
 
@@ -800,7 +806,7 @@ The loop SHALL keep one read ledger per harness, covering the history it carries
 
 ### Requirement: Todo planning tool
 
-The core tool set SHALL include a `todo` tool that lets the model record and replace one short plan for the current session. Its arguments SHALL be one object with an `items` array; each item SHALL carry a non-empty `text` and a `status` of `pending`, `in_progress` or `done`. A call SHALL replace the whole previous list, an empty array SHALL clear the list, and the list SHALL hold at most 20 items. At most one item SHALL be `in_progress`; a second one SHALL be refused with an actionable error telling the model to mark exactly one item in progress. An item with no text, an unknown status, more than 20 items, or an unknown argument SHALL be refused with an error naming what failed and what to send instead. A successful call SHALL return a short model-facing summary of the item counts and SHALL emit one `TodoUpdated` event carrying the complete new list. The tool SHALL be read-only, SHALL require no approval, and SHALL be registered beside the core file and bash tools in every frontend and child run.
+The core tool set SHALL include a `todo` tool that lets the model record and replace one short plan for the current session. Its arguments SHALL be one object with an `items` array; each item SHALL carry a non-empty `text` and a `status` of `pending`, `in_progress` or `done`. A call SHALL replace the whole previous list, an empty array SHALL clear the list, and the list SHALL hold at most 20 items. At most one item SHALL be `in_progress`; a second one SHALL be refused with an actionable error telling the model to mark exactly one item in progress. An item with no text, an unknown status, more than 20 items, or an unknown argument SHALL be refused with an error naming what failed and what to send instead. A successful call SHALL return a short model-facing summary of the item counts and SHALL emit one `TodoUpdated` event carrying the complete new list. The tool SHALL be read-only, SHALL require no approval, and SHALL be registered beside the core file and bash tools in every harness that offers the mode's interactive tool set — the interactive session and ACP — and in their child runs. A print (`-p`) run SHALL withhold it: the plan exists to be watched, and nobody watches a print run (`print-mode` owns that set).
 
 #### Scenario: A call creates the list
 
@@ -837,6 +843,12 @@ The core tool set SHALL include a `todo` tool that lets the model record and rep
 - **GIVEN** the default `ask` approval policy
 - **WHEN** the model calls `todo`
 - **THEN** the call runs without an approval prompt and changes no workspace file
+
+#### Scenario: A print run has no todo tool
+
+- **GIVEN** a print run and an interactive session composed from the same workspace and settings
+- **WHEN** each registry is read
+- **THEN** the interactive session holds `todo` and the print run's registry does not, so a print model's call to it is the loop's unknown-tool error
 
 ### Requirement: Remember project notes
 
@@ -883,15 +895,17 @@ The notes file SHALL hold at most 8,000 characters. An append that would exceed 
 ### Requirement: Core web tools
 
 `Lunate.Coding`'s core tool set SHALL include `web_search` and `web_fetch` beside `read`, `write`,
-`edit`, `bash` and `todo`: every harness built by the factory SHALL register both, both SHALL declare
-`ToolRisk.Execute`, their schemas SHALL be hand-written JSON like every other tool, and the run's
-tool filter SHALL select or drop them by name exactly as it does for `bash`. The optional
+`edit`, `bash` and `todo`: every harness built by the factory for the interactive session or ACP registers both,
+both SHALL declare `ToolRisk.Execute`, their schemas SHALL be hand-written JSON like every other tool,
+and the run's tool filter SHALL select or drop them by name exactly as it does for `bash`. A print
+(`-p`) run SHALL withhold both: a headless run has no person to approve an open-world call and no
+network budget to justify it (`print-mode` owns that set). The optional
 `tools.extra` list SHALL keep refusing a core name, now including the two web names, so an optional
 entry can never shadow a web tool.
 
 #### Scenario: The core set includes the web tools
 
-- **GIVEN** a harness built without optional tools
+- **GIVEN** a harness built without optional tools for an interactive session or ACP
 - **WHEN** its registry is read
 - **THEN** it holds `read`, `write`, `edit`, `bash`, `todo`, `web_search` and `web_fetch`, in that
   order, and both web tools declare `Execute` risk
@@ -907,6 +921,12 @@ entry can never shadow a web tool.
 - **GIVEN** `tools.extra` set to `["web_search"]`
 - **WHEN** the settings are validated or the harness is built
 - **THEN** the entry is refused as a core tool name and no duplicate is registered
+
+#### Scenario: A print run has no web tools
+
+- **GIVEN** a print run built from the same workspace and settings as an interactive session
+- **WHEN** each registry is read
+- **THEN** the print run holds neither `web_search` nor `web_fetch` and the interactive session holds both
 
 ### Requirement: Background bash jobs
 
