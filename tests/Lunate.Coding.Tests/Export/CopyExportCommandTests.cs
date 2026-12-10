@@ -345,6 +345,7 @@ public sealed class CopyExportCommandTests
             "/export html",
             client
                 .Requests[0]
+                .WithoutMeter()
                 .Last(message => message.Role == Microsoft.Extensions.AI.ChatRole.User)
                 .Text
         );
@@ -375,6 +376,7 @@ public sealed class CopyExportCommandTests
             "/copy",
             client
                 .Requests[0]
+                .WithoutMeter()
                 .Last(message => message.Role == Microsoft.Extensions.AI.ChatRole.User)
                 .Text
         );

@@ -52,8 +52,12 @@ public sealed class InteractiveSessionBashConversationTests
         await host.Client.WaitForCallAsync(1);
         await host.WaitUntilAsync(() => !host.Session.IsRunning);
 
-        string baseline = JsonSerializer.Serialize(host.Client.Requests[0], SessionJson.Options);
-        int baselineCount = host.Client.Requests[0].Count;
+        // The meter is transient, so the comparison is the conversation itself: the next request
+        // repeats these messages byte for byte and adds the completed turn, the new prompt and its
+        // own meter, but nothing from the silent form.
+        IReadOnlyList<ChatMessage> baselineRequest = host.Client.Requests[0].WithoutMeter();
+        string baseline = JsonSerializer.Serialize(baselineRequest, SessionJson.Options);
+        int baselineCount = baselineRequest.Count;
 
         await RunBashLineAsync(host, "!!echo secret");
         await host.WaitForScrollbackAsync(
@@ -69,10 +73,13 @@ public sealed class InteractiveSessionBashConversationTests
         await host.Client.WaitForCallAsync(2);
 
         IReadOnlyList<ChatMessage> messages = host.Client.Requests[1];
-        Assert.Equal(baselineCount + 2, messages.Count);
+        Assert.Equal(baselineCount + 3, messages.Count);
         Assert.Equal(
             baseline,
-            JsonSerializer.Serialize(messages.Take(baselineCount), SessionJson.Options)
+            JsonSerializer.Serialize(
+                messages.WithoutMeter().Take(baselineCount),
+                SessionJson.Options
+            )
         );
         Assert.DoesNotContain(messages, message =>
             Text(message).Contains("secret", StringComparison.Ordinal)

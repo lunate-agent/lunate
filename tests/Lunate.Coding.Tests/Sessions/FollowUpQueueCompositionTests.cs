@@ -38,18 +38,18 @@ public sealed class FollowUpQueueCompositionTests
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
         Assert.Equal(2, host.Client.Requests.Count);
-        Assert.Equal("first follow-up", host.Client.Requests[1][^1].Text);
+        Assert.Equal("first follow-up", host.Client.Requests[1].WithoutMeter()[^1].Text);
         Assert.Equal(1, host.Session.QueuedFollowUpCount);
 
         host.Client.Release(2);
         await host.Client.WaitForCallAsync(3);
         Assert.Equal(3, host.Client.Requests.Count);
-        Assert.Equal("second follow-up", host.Client.Requests[2][^1].Text);
+        Assert.Equal("second follow-up", host.Client.Requests[2].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => !host.Session.IsRunning);
 
         Assert.Equal(
             ["start the slow turn", "first follow-up", "second follow-up"],
-            host.Client.Requests.Select(request => request[^1].Text)
+            host.Client.Requests.Select(request => request.WithoutMeter()[^1].Text)
         );
         Assert.Equal(0, host.Session.QueuedFollowUpCount);
 

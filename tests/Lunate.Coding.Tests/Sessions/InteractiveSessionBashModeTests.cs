@@ -41,7 +41,7 @@ public sealed class InteractiveSessionBashModeTests
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(1);
 
-        ChatMessage prompt = host.Client.Requests[0][^1];
+        ChatMessage prompt = host.Client.Requests[0].WithoutMeter()[^1];
         Assert.Equal(text, Assert.Single(prompt.Contents.OfType<TextContent>()).Text);
         Assert.DoesNotContain(host.Events, agentEvent => agentEvent is ToolCallStart);
 

@@ -59,7 +59,7 @@ public sealed class FollowUpQueueSessionTests
 
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("run the tests", host.Client.Requests[1][^1].Text);
+        Assert.Equal("run the tests", host.Client.Requests[1].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => host.Session.QueuedFollowUpCount == 0);
 
         host.Console.Complete();
@@ -130,7 +130,7 @@ public sealed class FollowUpQueueSessionTests
         host.Client.Release(1);
 
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("run the tests", host.Client.Requests[1][^1].Text);
+        Assert.Equal("run the tests", host.Client.Requests[1].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => host.Session.QueuedFollowUpCount == 0);
 
         host.Console.Complete();
@@ -157,14 +157,14 @@ public sealed class FollowUpQueueSessionTests
         host.Client.Release(1);
 
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("second message", host.Client.Requests[1][^1].Text);
+        Assert.Equal("second message", host.Client.Requests[1].WithoutMeter()[^1].Text);
         Assert.Equal(2, host.Client.Requests.Count);
         Assert.Equal(1, host.Session.QueuedFollowUpCount);
         Assert.True(host.Session.IsRunning);
 
         host.Client.Release(2);
         await host.Client.WaitForCallAsync(3);
-        Assert.Equal("third message", host.Client.Requests[2][^1].Text);
+        Assert.Equal("third message", host.Client.Requests[2].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => host.Session.QueuedFollowUpCount == 0);
 
         host.Console.Complete();
@@ -188,7 +188,7 @@ public sealed class FollowUpQueueSessionTests
         host.Client.Release(1);
 
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("after the failure", host.Client.Requests[1][^1].Text);
+        Assert.Equal("after the failure", host.Client.Requests[1].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => !host.Session.IsRunning);
         Assert.Equal(0, host.Session.QueuedFollowUpCount);
 
@@ -216,13 +216,13 @@ public sealed class FollowUpQueueSessionTests
         host.Console.SendEscape();
 
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("first queued", host.Client.Requests[1][^1].Text);
+        Assert.Equal("first queued", host.Client.Requests[1].WithoutMeter()[^1].Text);
         Assert.Equal(2, host.Client.Requests.Count);
         Assert.True(host.Session.IsRunning);
 
         host.Client.Release(2);
         await host.Client.WaitForCallAsync(3);
-        Assert.Equal("second queued", host.Client.Requests[2][^1].Text);
+        Assert.Equal("second queued", host.Client.Requests[2].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => !host.Session.IsRunning);
         Assert.Equal(0, host.Session.QueuedFollowUpCount);
 
@@ -253,7 +253,7 @@ public sealed class FollowUpQueueSessionTests
 
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("secret follow-up", host.Client.Requests[1][^1].Text);
+        Assert.Equal("secret follow-up", host.Client.Requests[1].WithoutMeter()[^1].Text);
         await host.WaitUntilAsync(() => !host.Session.IsRunning);
 
         host.Console.Complete();
@@ -370,7 +370,7 @@ public sealed class FollowUpQueueSessionTests
 
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
-        ChatMessage user = host.Client.Requests[1][^1];
+        ChatMessage user = host.Client.Requests[1].WithoutMeter()[^1];
         Assert.Contains(user.Contents, content => content is DataContent);
 
         host.Console.Complete();
@@ -502,7 +502,7 @@ public sealed class FollowUpQueueSessionTests
         );
 
         await host.Client.WaitForCallAsync(2);
-        Assert.Equal("late", host.Client.Requests[1][^1].Text);
+        Assert.Equal("late", host.Client.Requests[1].WithoutMeter()[^1].Text);
 
         host.Console.Complete();
         await run;

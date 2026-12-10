@@ -244,7 +244,7 @@ public sealed class InteractiveSessionStreamingTests
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(1);
 
-        Assert.Equal("HI", host.Client.Requests[0][^1].Text);
+        Assert.Equal("HI", host.Client.Requests[0].WithoutMeter()[^1].Text);
         host.Console.Complete();
         await run;
     }

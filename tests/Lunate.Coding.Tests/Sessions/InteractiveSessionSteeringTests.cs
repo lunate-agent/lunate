@@ -13,8 +13,8 @@ public sealed class InteractiveSessionSteeringTests
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(1);
 
-        Assert.Equal("hi", host.Client.Requests[0][^1].Text);
-        Assert.Equal("user", host.Client.Requests[0][^1].Role.Value);
+        Assert.Equal("hi", host.Client.Requests[0].WithoutMeter()[^1].Text);
+        Assert.Equal("user", host.Client.Requests[0].WithoutMeter()[^1].Role.Value);
 
         host.Console.Complete();
         await run;
@@ -120,7 +120,9 @@ public sealed class InteractiveSessionSteeringTests
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
 
-        IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> second = host.Client.Requests[1];
+        IReadOnlyList<Microsoft.Extensions.AI.ChatMessage> second = host
+            .Client.Requests[1]
+            .WithoutMeter();
         Assert.Equal("steer", second[^1].Text);
         Assert.Equal("user", second[^1].Role.Value);
         Assert.Equal("tool", second[^2].Role.Value);

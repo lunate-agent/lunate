@@ -42,7 +42,9 @@ public sealed class InteractiveSessionApprovalTests
 
         Assert.False(File.Exists(host.Temp.File("note.txt")));
         string result = Assert
-            .Single(host.Client.Requests[1][^1].Contents.OfType<FunctionResultContent>())
+            .Single(
+                host.Client.Requests[1].WithoutMeter()[^1].Contents.OfType<FunctionResultContent>()
+            )
             .Result!.ToString()!;
         Assert.Contains("Denied", result, StringComparison.Ordinal);
         host.Console.Complete();
@@ -206,7 +208,9 @@ public sealed class InteractiveSessionApprovalTests
         await host.Client.WaitForCallAsync(3);
 
         string result = Assert
-            .Single(host.Client.Requests[2][^1].Contents.OfType<FunctionResultContent>())
+            .Single(
+                host.Client.Requests[2].WithoutMeter()[^1].Contents.OfType<FunctionResultContent>()
+            )
             .Result!.ToString()!;
         Assert.Contains("Denied", result, StringComparison.Ordinal);
         host.Console.Complete();

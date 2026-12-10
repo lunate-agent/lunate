@@ -83,7 +83,7 @@ public sealed class WebToolApprovalTests
             errors
         );
         FunctionResultContent result = Assert.Single(
-            client.Requests[1][^1].Contents.OfType<FunctionResultContent>()
+            client.Requests[1].WithoutMeter()[^1].Contents.OfType<FunctionResultContent>()
         );
         Assert.StartsWith(
             "Denied: 'web_fetch' was not run.",
@@ -115,7 +115,7 @@ public sealed class WebToolApprovalTests
         Assert.Equal(0, exitCode);
         Assert.Contains("tool 'web_search' denied", errors, StringComparison.Ordinal);
         FunctionResultContent result = Assert.Single(
-            client.Requests[1][^1].Contents.OfType<FunctionResultContent>()
+            client.Requests[1].WithoutMeter()[^1].Contents.OfType<FunctionResultContent>()
         );
         Assert.StartsWith(
             "Denied: 'web_search' was not run.",

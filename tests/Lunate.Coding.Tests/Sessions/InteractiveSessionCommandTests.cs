@@ -319,6 +319,7 @@ public sealed class InteractiveSessionCommandTests
         [
             .. host
                 .Client.Requests[2]
+                .WithoutMeter()
                 .Where(message =>
                     message.Role != Microsoft.Extensions.AI.ChatRole.System
                     && !string.IsNullOrEmpty(message.Text)
