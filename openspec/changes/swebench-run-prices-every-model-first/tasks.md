@@ -1,0 +1,45 @@
+## 1. Tests first
+
+- [ ] 1.1 Add `tests/scripts/test_swebench_pricing.py`: a Lunate model resolves from an explicit
+      `pricing` entry before the catalog; a catalog price resolves when the entry declares none; a model
+      in neither raises with the arm and the model named; a baseline alias resolves from the registry the
+      definition names; `baseline.pricing` pins an alias the committed registry omits and the merged
+      registry carries LiteLLM's per-token lanes; an embeddings model is recorded as priced by its
+      records rather than refused.
+- [ ] 1.2 Add an orchestrator test: a config naming a model with no price fails the pre-flight with the
+      model and arm named, exits nonzero, writes no instance row, no summary and no baseline registry.
+- [ ] 1.3 Change the two unpriced-row `run_arm` tests (`test_an_unpriced_instance_stops_the_run_and_leaves_the_total_unknown`,
+      `test_an_unpriced_baseline_instance_stops_the_baseline_arm`) to assert `capReached` is false,
+      `pricedSpendUsd` is the priced sum, `unpricedInstances` names the row and `capBasis` is
+      `priced rows only`.
+- [ ] 1.4 Add a `summarize_arm`/`render_markdown` test: a summary with one unpriced row and priced spend
+      below the cap renders the unpriced instance and the cap basis beside the cap line and does not
+      print the cap-reached sentence.
+- [ ] 1.5 Add a `merge` test: the merged summary carries `pricedSpendUsd`, `unpricedInstances` and
+      `capBasis`, and an arm file written before `pricedSpendUsd` falls back to its `totalSpendUsd`.
+
+## 2. Price resolution
+
+- [ ] 2.1 Add `scripts/eval/swebench_pricing.py` with the lane constants, the explicit-entry reader, the
+      catalog lookup, the registry lookup, the per-model price records and the merged baseline registry.
+- [ ] 2.2 Validate `pricing` entries in the definition loader (`load_definition`), naming the arm and
+      the lane when one is not a non-negative number.
+
+## 3. Pre-flight and the cap
+
+- [ ] 3.1 Add `preflight_pricing` to `swebench_run.py`, call it from `main` before the balance pre-flight
+      for every pass except `merge`, and write `preflight/pricing/pricing.json`.
+- [ ] 3.2 Price a Lunate row through the resolved arm price so an explicit `pricing` entry is what the
+      harness actually charges.
+- [ ] 3.3 Stop an unpriced row from setting `capReached`; add `pricedSpendUsd`, `unpricedInstances` and
+      `capBasis` to the arm file, the arm summary and the merged summary.
+- [ ] 3.4 Pass the pinned registry to `baseline_command` and render the unpriced instances and the cap
+      basis beside the cap line in `summary.md`.
+
+## 4. Docs and gates
+
+- [ ] 4.1 Document the price pre-flight, the `pricing` and `baseline.pricing` entries, and the cap basis
+      in `eval/README.md`.
+- [ ] 4.2 Run the touched test classes, `openspec validate swebench-run-prices-every-model-first
+      --strict`, and `dotnet csharpier check .`.
+- [ ] 4.3 Add the change line to `changes/<pr>.md` and archive the change as the last commit.
