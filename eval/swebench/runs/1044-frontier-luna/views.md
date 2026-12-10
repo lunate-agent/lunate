@@ -31,9 +31,5 @@ django__django-16145                           R20         R10
 django__django-16502                           .41         .10
 django__django-16667                           .19          .7
 django__django-17087                           R30          .0
-matplotlib__matplotlib-22719                   R20           .-
+matplotlib__matplotlib-22719                   R20       .None
 ```
-
-`R` resolved, `.` unresolved, then the step count; `-` is an instance the arm has no row for
-(mini-swe-agent never ran `matplotlib__matplotlib-22719`). `django__django-17087`'s baseline `.0` is the
-zero-step row the arm recorded without a patch or a spend.
