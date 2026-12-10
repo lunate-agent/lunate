@@ -29,8 +29,8 @@ host and a provider credential, not runnable in this lane).
 
 ### D1 — The mode layer is one embedded section appended after the base
 
-`src/Lunate.Coding/overlays/print.md` is a new embedded resource with logical name
-`Lunate.Coding.overlays.print.md`, composed after the substituted base (so after the `AGENTS.md` chain
+`src/Lunate.Coding/SystemPrompt/print.md` is a new embedded resource with logical name
+`Lunate.Coding.SystemPrompt.print.md`, composed after the substituted base (so after the `AGENTS.md` chain
 and the notes), which is the fixed order ADR-0048 decision 1 states. It is a section as a whole — no
 token rewriting — and it is embedded, so a release changes it and nothing is fetched at runtime.
 `SystemPrompt` gains an internal `PromptMode` parameter on its internal directive overload; the

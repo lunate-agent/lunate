@@ -21,7 +21,7 @@
 
 ## 2. The mode layer
 
-- [x] 2.1 Add `src/Lunate.Coding/overlays/print.md` and embed it in `Lunate.Coding.csproj`.
+- [x] 2.1 Add `src/Lunate.Coding/SystemPrompt/print.md` and embed it in `Lunate.Coding.csproj`.
 - [x] 2.2 Add `PrintOverlay` (section text, withheld names, `Withholds`) and `PromptMode`.
 - [x] 2.3 Add the internal mode-aware `SystemPrompt.Compose` overloads; interactive and ACP pass the
       interactive mode (unchanged entry points), print passes print.

@@ -25,7 +25,7 @@ internal static class PrintOverlay
     internal const string Name = "print";
 
     /// <summary>The logical name of the embedded section resource.</summary>
-    internal const string EmbeddedResourceName = "Lunate.Coding.overlays.print.md";
+    internal const string EmbeddedResourceName = "Lunate.Coding.SystemPrompt.print.md";
 
     /// <summary>
     /// The core names a print run never offers: a question nobody can answer, a plan nobody can
