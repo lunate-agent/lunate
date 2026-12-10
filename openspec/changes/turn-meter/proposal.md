@@ -21,9 +21,12 @@ the run's monotonic clock) but never shows them.
   `[meter] steps {steps}/{max} · {remaining} left · {spend} · {elapsed}`), resolved through a
   **meter-overlay table** in ADR-0048's composition order: the shipped default, then a class
   overlay, then a mode overlay, then the user's settings. A class or mode overlay can therefore
-  switch the meter off and change its text; the shipped table carries the `interactive` and `print`
+  switch the meter off and change its text. The shipped table carries the `interactive` and `print`
   rows (identical for now, because a differing mode text is a prompt change that owes #1110's
-  measured comparison), and the prompt-composition card adds its rows to the same table.
+  measured comparison) and the prompt-composition card adds its rows to it; the person's own rows
+  come from `meter.overlays` in the settings file, a layer name to the class or mode it applies to
+  and the on/off and text it changes, so production configuration can switch the meter by class or
+  mode without a release.
 - An unpriced turn reads `unpriced`, never `$0`; a spend that is below `$0.0001` reads `<$0.0001`,
   the cost footer's existing formats.
 - `adr/0048-prompt-overlays.md`'s Context sentence is corrected: decision 7 scopes the 1,000-token
@@ -46,8 +49,9 @@ None.
   prefix), and that it is absent when disabled.
 - `tui`: the status footer gains the meter segment carrying the harness's own meter string, with
   its place in the narrow-width drop order.
-- `agent-config`: the settings file gains `meter.enabled` and `meter.text` with their defaults,
-  validation (unknown placeholder, empty text) and the overlay resolution order.
+- `agent-config`: the settings file gains `meter.enabled`, `meter.text` and the person's
+  `meter.overlays` rows with their defaults, validation (unknown placeholder, empty text, an unknown
+  class or mode, a row that names neither axis) and the overlay resolution order.
 
 ## Impact
 

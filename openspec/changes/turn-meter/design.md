@@ -43,14 +43,16 @@ container: Lunate CLI
   request of a run.
 - The person watching sees the identical string in the footer, not a second computation.
 - The meter's on/off and text are settings, resolved through the overlay table so a class or mode
-  overlay controls them, and the shipped default never changes the session format or the prefix.
+  overlay controls them — the person's own rows from `meter.overlays` as well as the shipped table —
+  and the shipped default never changes the session format or the prefix.
 
 **Non-Goals:**
 
 - No `AgentEvent` case, no JSON-event field, no remote-wire change, no session entry.
 - No shipped class overlay and no shipped mode overlay that differs from the default: a differing
   text is a prompt change that owes #1110's paired measurement (ADR-0048 decision 6). This card
-  ships the table and the resolution order; the prompt-composition card fills its rows.
+  ships the table and the resolution order, and the person's own rows supply the differences now;
+  the prompt-composition card fills the shipped rows.
 - No `promptClass` in the profile schema: class selection lands with the layer composer, not here.
 - No eval arm definition change: the `framed` arm in `eval/swebench/run.json` already runs the
   product default, and the meter is on by default.
@@ -91,6 +93,19 @@ container: Lunate CLI
   existed, and — because `meter.text` is a user setting — any template change would invalidate a
   recording. The meter is display context, not conversation: history, session and system prefix
   keep their bytes, and a recording made with the meter on or off replays under either.
+- **The person's rows are settings, not a test seam.** `meter.overlays` maps a layer name to a row
+  naming `class`, `mode` or both and the `enabled`/`text` fields it changes, and `Resolve` applies
+  the shipped table, then `meter.enabled`/`meter.text`, then the person's rows in file order. The
+  alternatives were shipping a differing class or mode row here — a prompt change owing decision 6's
+  measured comparison, and the print-mode text is #1110's — or leaving the resolver's only
+  non-shipped rows test-injected, where nothing a person configures can switch the meter by class or
+  mode, which is what the card asks for. A row's axes are validated against `frontier`/`standard`/
+  `small` and `interactive`/`print`, so a typo is refused at load instead of silently never
+  applying; a row that names neither axis, or changes neither field, is refused too, because the
+  plain keys already say what every run gets. The row composes after the plain keys so a narrower
+  correction wins, mirroring the ADR's rule that a user layer composes after the shipped ones. A
+  mode row is live in every build; a class row applies as soon as the layer composer resolves
+  `promptClass`, which this card does not add.
 - **Overlay order is ADR-0048's: base, class, mode, user.** `MeterSettings.Resolve` starts from the
   shipped default and applies each matching shipped row, then the user's settings — the ADR's
   decision 4 rule that a user layer composes after the shipped layers so a correction wins. A row
@@ -118,5 +133,9 @@ python3 scripts/eval/swebench.py \
 Read the result the way #1094 was read: the number of instances whose `predictions.jsonl` carries an
 empty `model_patch`, and the step distribution of the instances that stopped at the 50-step ceiling,
 against the card's 12 and the committed `framed` rows. This needs a reachable container engine,
-`python3 -m pip install swebench`, a provider credential and roughly $3 of spend, so this session
-commits the implementation and records the run as owed; the command above is the one to run.
+`python3 -m pip install swebench`, a provider credential and roughly $3 of spend. The rework session
+still could not run it: the sandbox has no container engine (its `docker` is podman with no machine,
+and creating one is refused), so the run stays owed and the command above is the one to run. What the
+run has to show is the card's number: fewer than #1094's 12 arm-instances whose patch is empty, with
+the step distribution of the instances that stop at the 50-step ceiling read against the committed
+`framed` rows. The `-p` arm reads the same two numbers under the print-mode overlay.

@@ -10,6 +10,8 @@
 - [x] 2.1 Add `meter.enabled` and `meter.text` to `AgentSettings`, `SettingsStore` (parse, validate the placeholders and the non-empty text) and `settings-schema.json`.
 - [x] 2.2 Add the meter overlay table and `MeterSettings.Resolve` (base, class, mode, user) with the shipped `interactive`/`print` rows.
 - [x] 2.3 Wire the resolved meter into the interactive session (with the observer into `StatusFooterModel.Meter`), print mode and ACP mode.
+- [x] 2.4 Add the person's overlay rows: `meter.overlays` (a layer name to `class`/`mode` and the `enabled`/`text` it changes), validated at load and composed after the shipped table and the plain keys, so production configuration can switch the meter and change its text by class or mode.
+- [x] 2.5 Add `meter.overlays.<id>.class`, `.enabled`, `.mode` and `.text` to `settings-schema.json` and regenerate `docs/settings.md`; document the rows in `docs/usage.md`.
 
 ## 3. The TUI segment
 
@@ -21,6 +23,7 @@
 - [x] 4.2 Settings: defaults, the overlay rows switching it off and changing the text, the user value winning, independent enabled/text, an unknown placeholder refused with the accepted set, empty text refused, project scope refused.
 - [x] 4.3 Footer: the segment after cost verbatim, absent when disabled, and the updated narrow-width drop order.
 - [x] 4.4 Session wiring: the interactive session hands the harness's meter string to the footer.
+- [x] 4.5 Overlay rows from a settings file: a mode row changes the text the harness receives, a class row switches the meter off for its class, a row composes after the plain keys, file order decides, a lone brace stays literal, and each malformed row (unknown axis, an axis that names nothing, an empty change, an unknown key, a bad flag, a bad placeholder, an empty text) is refused naming its key; the settings row reaches the footer through the session.
 
 ## 5. Documentation
 
