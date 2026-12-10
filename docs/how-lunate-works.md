@@ -21,7 +21,8 @@ Writes, edits, `bash` and a tool that opts out with sequential concurrency keep 
 ## The tools are the only way it acts
 
 Ten built-in tools do the work: `read`, `write`, `edit`, `bash`, `bash_output`, `bash_kill`, `todo`,
-`remember`, `web_search` and `web_fetch`. The bash family can start a long command in the background,
+`remember`, `web_search` and `web_fetch` — a print run is offered the seven a headless run can use,
+withholding `todo` and the two web tools ([print mode](print.md#what-a-headless-run-is-offered)). The bash family can start a long command in the background,
 poll only the output written since the last poll, and stop the whole process tree. The model uses
 `remember` to append one durable fact to the project's `LUNATE.md`, and `todo` to keep
 one short plan — each item is `pending`, `in_progress` or `done` — and the live area shows it above
@@ -48,8 +49,13 @@ refuses what it may not approve. [Run Lunate safely](security.md) owns the trust
 
 The model sees the composed system prompt, your `AGENTS.md` chain, the project notes from
 `LUNATE.md` when it exists, the session's messages and the tool declarations — trimmed to fit the
-selected model's context window. Lunate keeps a long session
-inside it without losing the transcript:
+selected model's context window. The prompt is a base plus the layer for the mode the run is in: a
+`-p` run can append an unattended section — the `print` overlay, off by default and selected by the
+`printOverlay` row in the user settings file — and always withholds the tools that need a person,
+while the interactive session composes the base alone
+([print mode](print.md#what-a-headless-run-is-offered)).
+A `-p` run's session records the layers it composed, in order, as a `layers` prompt-section entry.
+Lunate keeps a long session inside it without losing the transcript:
 
 - A large tool result is spilled to a file, and the model gets a short stub with a pointer it can page
   back through.

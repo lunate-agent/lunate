@@ -144,6 +144,14 @@ public sealed record AgentSettings
     internal bool BashGuard { get; init; } = true;
 
     /// <summary>
+    /// Whether a print (<c>-p</c>) run composes the <c>print</c> mode overlay; off by default, so
+    /// the composition is the base bytes unless a settings row turns the layer on (#1110 decision
+    /// 1). Internal like the other file-only switches, so the layer is selected by name and adds
+    /// no public type.
+    /// </summary>
+    internal bool PrintOverlay { get; init; }
+
+    /// <summary>
     /// The user-scope container environment selection (the <c>environment</c> key); null keeps host
     /// execution. Internal so no public type or member is added.
     /// </summary>
@@ -495,17 +503,25 @@ public static partial class SettingsStore
         }
     }
 
-    private static AgentSettings ParseFile(string path, List<string> problems)
+    private static AgentSettings ParseFile(
+        string path,
+        List<string> problems,
+        bool projectScope = false
+    )
     {
         if (!File.Exists(path))
         {
             return new AgentSettings();
         }
 
-        return ParseJson(StoreFile.ReadAllText(path), problems);
+        return ParseJson(StoreFile.ReadAllText(path), problems, projectScope);
     }
 
-    private static AgentSettings ParseJson(string json, List<string> problems)
+    private static AgentSettings ParseJson(
+        string json,
+        List<string> problems,
+        bool projectScope = false
+    )
     {
         var settings = new AgentSettings();
         JsonDocument document;
@@ -640,6 +656,18 @@ public static partial class SettingsStore
                         settings = settings with
                         {
                             BashGuard = ReadBashGuard(property.Value, problems),
+                        };
+                        break;
+                    case "printOverlay" when projectScope:
+                        // The switch is user-settings only (#1110 decision 5): a project row is
+                        // ignored, whatever its value, so a cloned repository cannot change the
+                        // prompt the run composes and cannot refuse the run either. A print run
+                        // reports the ignored row as a warning (ResolvePrintOverlay).
+                        break;
+                    case "printOverlay":
+                        settings = settings with
+                        {
+                            PrintOverlay = ReadPrintOverlay(property.Value, problems),
                         };
                         break;
                     case "environment":

@@ -10,10 +10,11 @@ the rest of the file — is in [configuration](configuration.md).
 The store reads user settings from `~/.lunate/settings.json`. A project may carry settings in
 `.lunate/settings.json` at the workspace root, where a different scope applies: user settings
 accept every key, while a project file may carry only the keys scoped `user, project` below —
-model profiles, their usage assignments and the limits it may *lower*, never raise. Project
-settings may reference user providers and define profiles on them, but they can never define
-providers, endpoints or credential references: credentials and endpoints are user-owned, so a
-repository cannot redirect them. Decision consumers are enabled by the user only.
+model profiles, their usage assignments, the limits it may *lower*, never raise, and the print
+overlay's explicit selection. Project settings may reference user providers and define profiles on
+them, but they can never define providers, endpoints or credential references: credentials and
+endpoints are user-owned, so a repository cannot redirect them. Decision consumers are enabled by
+the user only.
 
 `*` in a key stands for a chosen id — a provider id, a profile name or a binding id. Defaults
 shown are the documented defaults the store applies when a key is missing.
@@ -41,6 +42,7 @@ shown are the documented defaults the store applies when a key is missing.
 | `notifyMinSeconds` | integer | 10 | user | The minimum turn duration in seconds before a desktop notification is sent; 0 removes the threshold. Has no effect unless `notify` or `--notify` enables notifications. |
 | `output.spillThresholdTokens` | integer | 2000 | user, project | The estimated-token threshold (UTF-8 bytes / 4) above which a tool result is spilled. A project file may lower it, never raise it. `LUNATE_TOOL_SPILL_THRESHOLD` overrides it. |
 | `output.toolResultLimit` | integer | 30000 | user, project | Characters of one tool result before truncation. A project file may lower it, never raise it. `LUNATE_TOOL_OUTPUT_LIMIT` overrides it. |
+| `printOverlay` | boolean | false | user | Composes the `print` mode overlay into a `-p` run's system prompt: the run is unattended and stops when the fix is verified. Off by default, so a print run composes the base bytes until this row turns the layer on; an interactive session and ACP never compose it. The layer changes prompt text only — the withheld tool set is the mode's own. User scope only: a cloned repository must not change the prompt the run composes, so a present project settings row is ignored with a warning and never selects the layer. There is no environment-variable override. |
 | `profiles.<id>.apiFamily` | string | unset | user | The API family the model must resolve to (`openai-chat`, `openai-responses`, `anthropic-messages`, `google` or `systemone`); it wins over discovery and the catalog and selects one of the provider's own URLs. User scope only. |
 | `profiles.<id>.capabilities.apis` | string array | unset | user | API identifiers the profile declares itself able to speak; open strings, unknown facts stay allowed. User scope only. |
 | `profiles.<id>.capabilities.features` | string array | unset | user | Feature names the profile declares supported; open strings, unknown facts stay allowed. User scope only. |

@@ -10,26 +10,28 @@ namespace Lunate.Coding;
 /// a configured name whose usage does not resolve is reported as not offered with the reason, never
 /// as offered. The embedding and image bindings also resolve their credential while they build, so
 /// their offered check includes it; the decision client defers that resolution and registers without
-/// it. Both frontends add <c>ask_user</c>. Extension- and MCP-provided tools exist only after
-/// their host or server starts, which an offline report must not start, so they are not part of this
-/// list.
+/// it. The print mode overlay withholds <c>ask_user</c>, <c>todo</c>, <c>web_search</c> and
+/// <c>web_fetch</c>, so this list is the print path's and carries none of them. Extension- and
+/// MCP-provided tools exist only after their host or server starts, which an offline report must not
+/// start, so they are not part of this list.
 /// </summary>
 internal static class DoctorTools
 {
-    internal const string AskUser = "ask_user";
     internal const string GenerateImage = "generate_image";
     internal const string Decide = "decide";
 
     /// <summary>
-    /// The names <see cref="HarnessFactory.CreateTools"/> registers for a bare workspace, in its
-    /// registration order; a test pins the factory and this table together.
+    /// The names <see cref="HarnessFactory.CreateTools"/> registers for a bare print-mode workspace,
+    /// in its registration order — the core names minus what the print overlay withholds; a test pins
+    /// the factory and this table together.
     /// </summary>
-    internal static IReadOnlyList<string> Core => OptionalTools.CoreNames;
+    internal static IReadOnlyList<string> Core =>
+        [.. OptionalTools.CoreNames.Where(name => !PrintOverlay.Withholds(name))];
 
     /// <summary>
     /// The offered names in composition order — core, the usage-backed image tool, the configured
-    /// optional tools, <c>ask_user</c> and the decision tool — plus every configured name this
-    /// environment cannot register.
+    /// optional tools and the decision tool — plus every configured name this environment cannot
+    /// register.
     /// </summary>
     internal static DoctorToolPlan Plan(AgentSettings? settings, DoctorModelSources sources)
     {
@@ -75,7 +77,6 @@ internal static class DoctorTools
             }
         }
 
-        offered.Add(AskUser);
         if (settings?.Decisions.Tool == true)
         {
             Add(Decide, DecisionReason(settings, sources), offered, notOffered);

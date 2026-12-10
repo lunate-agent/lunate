@@ -164,6 +164,19 @@ internal static class PrintMode
             try
             {
                 workspace = new Workspace(options.WorkingDirectory ?? Environment.CurrentDirectory);
+                // The print overlay switch is user-settings only (#1110 decision 5): a cloned
+                // repository must not change the prompt the run composes, so a present project
+                // row is ignored and reported here, beside the other startup warnings.
+                (bool printOverlay, string? overlayWarning) = SettingsStore.ResolvePrintOverlay(
+                    settings.PrintOverlay,
+                    workspace.WorktreeRoot
+                );
+                if (overlayWarning is not null)
+                {
+                    interaction.Notify(new UserNotice(NoticeLevel.Warning, overlayWarning));
+                }
+
+                settings = settings with { PrintOverlay = printOverlay };
                 environment = ContainerExecutionEnvironment.Create(
                     settings.Environment,
                     workspace.WorktreeRoot,
@@ -859,6 +872,9 @@ internal static class PrintMode
     )
     {
         ModelInfo model = chat.Model;
+        // One resolution of the launch directives for this build: the layer record and the
+        // composition must agree on whether a replacement directive owns the whole prompt.
+        LaunchOptions directives = SystemPrompt.Directives(options.Launch, session);
         var refusalTracker = new WriteVerificationRefusalTracker();
         CredentialRedactor redaction = HarnessFactory.CollectRedaction(
             options.AuthPath,
@@ -874,6 +890,10 @@ internal static class PrintMode
             auth,
             options.Environment ?? Environment.GetEnvironmentVariable
         );
+        // The print overlay withholds the tools a headless run cannot use (ADR-0048's mode layer):
+        // a question nobody answers, a plan nobody watches and open-world calls nobody grants. The
+        // same predicate narrows the extension and MCP tools below and the child workspace factory,
+        // so no source can hand a print model a tool the mode removed.
         ToolRegistry tools = HarnessFactory.CreateTools(
             workspace,
             skillReadAllowance: new SkillReadAllowance(skills.ReadRoots),
@@ -899,14 +919,18 @@ internal static class PrintMode
                     message => warn(new UserNotice(NoticeLevel.Warning, message))
                 ),
             webSearch: webSearch,
-            semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks
+            semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks,
+            withheld: PrintOverlay.Withholds
         );
-        tools.Add(new AskUserTool());
         foreach (ITool tool in mcpTools)
         {
-            tools.Add(tool);
+            if (!PrintOverlay.Withholds(tool.Name))
+            {
+                tools.Add(tool);
+            }
         }
 
+        inheritedTools.RemoveAll(tool => PrintOverlay.Withholds(tool.Name));
         if (
             !HarnessFactory.TryFilterTools(tools, inheritedTools, options.Launch, out string? error)
         )
@@ -921,6 +945,11 @@ internal static class PrintMode
         if (session is { } active)
         {
             HarnessFactory.AttachRedaction(active, redaction);
+
+            // The layer record (ADR-0048 decision 5): the session names the layers this run
+            // composed, in order — the base, then `print` when the printOverlay row selected it.
+            // It is instruction's record, not instruction: a resume recomposes from the binary.
+            SystemPrompt.RecordLayers(active, directives, PromptMode.Print, settings.PrintOverlay);
             if (skills.Index.Text.Length > 0)
             {
                 RecordSkillsSection(active, skills.Index.Text);
@@ -986,7 +1015,9 @@ internal static class PrintMode
             SystemPrompt = SystemPrompt.Compose(
                 workspace,
                 ToolNames(),
-                SystemPrompt.Directives(options.Launch, session)
+                PromptMode.Print,
+                directives,
+                printOverlay: settings.PrintOverlay
             ),
             PromptSections =
                 skills.Index.Text.Length > 0
@@ -1042,7 +1073,8 @@ internal static class PrintMode
                         message => warn(new UserNotice(NoticeLevel.Warning, message))
                     ),
                 webSearch: webSearch,
-                semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks
+                semanticSearchMaxChunks: settings.Tools.SemanticSearch.MaxChunks,
+                withheld: PrintOverlay.Withholds
             ),
         };
 
