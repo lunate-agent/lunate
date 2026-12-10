@@ -1,0 +1,67 @@
+## Why
+
+A run's step budget, spend and elapsed time are invisible to the model and to the person watching
+until a limit stops it. #1094's framed arms show the cost: 12 arm-instances produced no patch at
+all while spending every step of 21–50 in `read`/`grep`, because nothing told the model how many
+steps it had left or what they were costing. Microsoft's Freehand harness puts that meter in front
+of the model after every turn; Lunate has the numbers (the step ceiling, the turn's priced usage,
+the run's monotonic clock) but never shows them.
+
+## What Changes
+
+- The harness composes a **turn meter** before every model request — steps used, steps remaining,
+  the turn's spend and the run's elapsed time — and appends it to the request as one transient
+  user-role context message. The message is never persisted: no history, session or golden-session
+  change, and the cache-stable system prefix keeps its bytes.
+- The TUI shows **the same meter string** as one status-footer segment, fed by the harness through a
+  small observer seam, so a person reads exactly the numbers the model was given. It degrades in the
+  footer's documented narrow-width order.
+- The meter's **on/off and text are settings**, `meter.enabled` (default `true`) and `meter.text`
+  (a template over `{steps}`, `{max}`, `{remaining}`, `{spend}`, `{elapsed}`; default
+  `[meter] steps {steps}/{max} · {remaining} left · ${spend} · {elapsed}`), resolved through a
+  **meter-overlay table** in ADR-0048's composition order: the shipped default, then a class
+  overlay, then a mode overlay, then the user's settings. A class or mode overlay can therefore
+  switch the meter off and change its text; the shipped table carries the `interactive` and `print`
+  rows (identical for now, because a differing mode text is a prompt change that owes #1110's
+  measured comparison), and the prompt-composition card adds its rows to the same table.
+- An unpriced turn reads `unpriced`, never `$0`; a spend that is below `$0.0001` reads `<$0.0001`,
+  the cost footer's existing formats.
+- `adr/0048-prompt-overlays.md`'s Context sentence is corrected: decision 7 scopes the 1,000-token
+  budget to Lunate's own text (base plus layers), with the `AGENTS.md` chain and the project notes
+  substituted into the base and measured separately.
+
+No session-format, protocol, `AgentEvent` or tool-contract change: the meter rides the request and a
+host callback, not the event union.
+
+## Capabilities
+
+### New Capabilities
+
+None.
+
+### Modified Capabilities
+
+- `agent-loop`: the request carries the turn meter before every model call, the meter's shape and
+  culture-invariant formatting, that it is transient (not history, not the session, not the system
+  prefix), and that it is absent when disabled.
+- `tui`: the status footer gains the meter segment carrying the harness's own meter string, with
+  its place in the narrow-width drop order.
+- `agent-config`: the settings file gains `meter.enabled` and `meter.text` with their defaults,
+  validation (unknown placeholder, empty text) and the overlay resolution order.
+
+## Impact
+
+- `src/Lunate.Agent/Loop/TurnMeter.cs` (new), `AgentHarnessOptions.cs`, `AgentHarness.cs`,
+  `AgentHarness.Retries.cs`, `PublicAPI.Unshipped.txt`.
+- `src/Lunate.Coding/Settings/SettingsStore*.cs`, `settings-schema.json`,
+  `src/Lunate.Coding/Settings/MeterSettings.cs` (new), `Sessions/InteractiveSession.cs`,
+  `Sessions/InteractiveSession.Events.cs`, `Print/PrintMode.cs`, `Acp/AcpMode.cs`,
+  `src/Lunate.Tui/Interaction/StatusFooter.cs`, `StatusFooterRenderer.cs`.
+- Docs: `docs/settings.md` (generated region), `docs/json-events.md` is untouched, `docs/usage.md`
+  or `docs/how-lunate-works.md` for the on-screen segment, `adr/0048-prompt-overlays.md` (the
+  Context correction), `changes/<pr>.md`.
+- Tests: `Lunate.Agent.Tests` (request composition, template), `Lunate.Tui.Tests` (footer segment),
+  `Lunate.Coding.Tests` (settings parse/validation, overlay resolution, session wiring).
+- The card's measured outcome (the 12 no-patch arm-instances of #1094 must drop) is a SWE-bench run
+  of the framed arm with the meter on, against those committed rows; see the design's measurement
+  section for the command and the committed baseline.
