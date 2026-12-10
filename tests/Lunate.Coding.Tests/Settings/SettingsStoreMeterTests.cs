@@ -259,6 +259,70 @@ public sealed class SettingsStoreMeterTests
     }
 
     [Fact]
+    public void An_unknown_prompt_class_is_refused_by_its_key()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "main": { "provider": "openai", "model": "gpt-4o", "promptClass": "huge" }
+              }
+            }
+            """
+        );
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            SettingsStore.Resolve(temp.File("settings.json"), _ => null)
+        );
+
+        Assert.Contains("'profiles.main.promptClass' names 'huge'", exception.Message);
+        Assert.Contains("frontier", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("standard", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("small", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_project_profile_overrides_the_prompt_class()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("user-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "main": { "provider": "gateway", "model": "gpt-5", "promptClass": "frontier" }
+              },
+              "usages": { "chat": "main" }
+            }
+            """
+        );
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "main": { "provider": "gateway", "model": "gpt-5", "promptClass": "small" }
+              }
+            }
+            """
+        );
+
+        AgentSettings settings = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [ChatUsageProfileTestSupport.GatewayProvider()],
+            _ => null
+        );
+
+        Assert.Equal("small", MeterSettings.ResolvePromptClass(settings));
+    }
+
+    [Fact]
     public void A_project_meter_text_is_validated_like_the_users()
     {
         using var temp = new TempDirectory();
