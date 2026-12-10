@@ -25,10 +25,10 @@ effect ADR-0048 decision 2 names, so a project layer may set it. A project's `me
 after the user's rows, so a project correction wins for the run it names.
 
 The meter's effective value SHALL be resolved in ADR-0048's composition order: the shipped default,
-then a shipped class overlay, then a shipped mode overlay, then the user's settings — first
-`meter.enabled` and `meter.text`, then the user's overlay rows in file order — then the project's
-settings in the same shape, its plain keys first and its rows after the user's. A layer that names a
-field replaces the earlier value of that field, and a layer that names none leaves it unchanged. A
+then a shipped class overlay, then a shipped mode overlay, then the plain keys — the project's
+`meter.enabled` and `meter.text` where the project names them, otherwise the user's — then the
+user's overlay rows in file order, then the project's overlay rows in file order. A layer that names
+a field replaces the earlier value of that field, and a layer that names none leaves it unchanged. A
 row's class axis SHALL match only when the run's class is known and equal, so a class row does not
 apply before the run's class resolves; its mode axis SHALL match the mode the run launched in. When
 the resolved `enabled` is false no meter is composed for the model and no meter segment is shown in

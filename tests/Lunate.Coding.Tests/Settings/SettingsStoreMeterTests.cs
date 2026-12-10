@@ -207,6 +207,56 @@ public sealed class SettingsStoreMeterTests
     }
 
     [Fact]
+    public void A_user_row_composes_after_the_projects_plain_keys()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("user-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": {
+                "overlays": { "mode/interactive": { "mode": "interactive", "text": "user row" } }
+              }
+            }
+            """
+        );
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "meter": { "text": "project plain {steps}/{max}" }
+            }
+            """
+        );
+
+        AgentSettings settings = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [],
+            _ => null
+        );
+
+        // The plain keys are the default for every run and the rows narrow them, so the user's row
+        // still wins for the mode it names; the project's plain text is what the other mode gets.
+        Assert.Equal(
+            "user row",
+            Assert
+                .IsType<TurnMeterOptions>(
+                    MeterSettings.Options(settings, MeterSettings.InteractiveMode)
+                )
+                .Text
+        );
+        Assert.Equal(
+            "project plain {steps}/{max}",
+            Assert
+                .IsType<TurnMeterOptions>(MeterSettings.Options(settings, MeterSettings.PrintMode))
+                .Text
+        );
+    }
+
+    [Fact]
     public void A_project_meter_text_is_validated_like_the_users()
     {
         using var temp = new TempDirectory();
