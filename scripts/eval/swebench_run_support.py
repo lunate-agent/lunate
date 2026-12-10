@@ -60,6 +60,9 @@ def evidence_path(run_dir: Path, work_root: Path) -> str:
 
 def load_definition(path: Path) -> dict:
     definition = json.loads(path.read_text(encoding="utf-8"))
+    # The definition's own directory: a path it names — its framing file, its price registry — is
+    # relative to it, whether the orchestrator or a test read the file (#1132).
+    definition["_config_dir"] = str(path.parent.resolve())
     models = definition.get("models") or []
     if not definition.get("dataset") or not definition.get("split"):
         raise ValueError("run.json must record the dataset name and split")
@@ -745,6 +748,8 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     priced_rows = [row for row in rows if row.get("spendUsd") is not None]
     resolved = sum(1 for row in rows if row.get("resolved"))
     spend = round(sum(spend_values), 6) if len(priced_rows) == len(rows) else None
+    # The priced rows alone: an unknown arm total still says what the cap can be compared with.
+    priced_spend = round(sum(spend_values), 6) if spend_values else None
     seconds = [row.get("seconds") for row in rows]
     timed = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in seconds)
     return {
@@ -758,6 +763,7 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         "attempted": len(rows),
         "total": len(rows),
         "spendUsd": spend,
+        "pricedSpendUsd": priced_spend,
         "steps": sum(int(row.get("steps") or 0) for row in rows),
         "decisionSteps": sum(int(row.get("decisionSteps") or 0) for row in rows),
         "semanticSearchCalls": sum(int(row.get("semanticSearchCalls") or 0) for row in rows),
@@ -851,7 +857,23 @@ def render_markdown(summary: dict) -> str:
             reason = record.get("reason") or "no reason recorded"
             lines += ["", f"Provider balance for '{provider}' was not checked: {reason}."]
     if summary.get("capReached"):
-        lines += ["", "The run reached its cost cap; later instances were not started."]
+        lines += [
+            "",
+            "The run reached its cost cap on its priced rows; later instances were not started.",
+        ]
+    unpriced = summary.get("unpricedInstances") or []
+    if unpriced:
+        # An unpriced row stops the run like the cap does, so the report must say which stop it was:
+        # the cap flag alone would read as spend that was never reached by any priced measure.
+        priced = summary.get("pricedSpendUsd")
+        amount = "unknown" if priced is None else f"${priced:.4f}"
+        names = ", ".join(f"`{instance}`" for instance in unpriced)
+        lines += [
+            "",
+            f"Unpriced instances ({len(unpriced)}): {names}. The cap counts "
+            f"{summary.get('capBasis') or 'priced rows only'}, so an unpriced row is not cap "
+            f"exhaustion: priced spend is {amount} of the ${summary['maxCostUsd']:.2f} cap.",
+        ]
     lines.append("")
     return "\n".join(lines)
 

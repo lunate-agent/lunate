@@ -60,15 +60,16 @@ eval/swebench/litellm-models.json (+ run.json overrides) ┘
 
 2. **An explicit entry uses the catalog's lane shape, not LiteLLM's.** `pricing` on an arm entry (and on
    a decision arm's nested `main`/`decision`) is `{input, output, cacheRead, cacheWrite}` in US dollars
-   per million tokens, the shape `src/Lunate.Ai/models.json` and `priced_spend` already use. The same
-   shape in `baseline.pricing` is converted to LiteLLM's per-token keys when the registry is written, so
-   the operator writes one shape and the harness converts at the boundary the baseline bills at.
+   per million tokens, the shape `src/Lunate.Ai/models.json` and `priced_spend` already use. A baseline
+   arm's entry is converted to LiteLLM's per-token keys under the alias the arm runs as when the registry
+   is written, so the operator writes one shape and the harness converts at the boundary the baseline
+   bills at.
 
-3. **The baseline registry is materialized only when the definition pins a price.** With no
-   `baseline.pricing`, `baseline_command` keeps pointing LiteLLM at the committed registry — no new file
-   and no copy that could drift. With pins, the orchestrator writes the merged registry under the run
-   tree (`preflight/pricing/litellm-models.json`) and the arm is billed from it, so the pin is effective
-   rather than advisory.
+3. **The baseline registry is materialized only when an arm pins a price.** With no pinned entry,
+   `baseline_command` keeps pointing LiteLLM at the committed registry — no new file and no copy that
+   could drift. With a pin, the arm writes the merged registry beside its own trajectory
+   (`<run tree>/baseline/litellm-models.json`) and is billed from it, so the pin is effective rather
+   than advisory, including in a test that calls the arm directly.
 
 4. **The pre-flight covers the models the harness's cost model charges.** That is each Lunate chat
    model, a decision arm's decision model, and each baseline alias. An embeddings model is recorded as

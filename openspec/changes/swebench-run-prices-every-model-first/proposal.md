@@ -19,9 +19,10 @@ registry does not carry becomes an unpriced row, and an unpriced row becomes a f
   LiteLLM alias from the registry the definition names — and refuses to start, naming the arm and the
   model, when one has no price. The refusal says which entry to add. `Unpriced model` becomes a
   pre-flight failure, never a runtime surprise.
-- **A baseline price can be pinned in the run definition.** `baseline.pricing` names per-token rates for
-  an alias, and the orchestrator writes the registry LiteLLM reads from the committed registry plus those
-  entries, so the opencode-go route is priced by configuration instead of by luck.
+- **A baseline price can be pinned in the run definition.** A baseline arm's `pricing` entry states the
+  per-token rates for the alias it runs as, and the orchestrator writes the registry LiteLLM reads from
+  the committed registry plus those entries, so the opencode-go route is priced by configuration instead
+  of by luck.
 - **An unpriced row never reads as cap exhaustion.** The arm still stops before the next instance and the
   run total is still reported as unknown, but `capReached` is set only when priced spend actually reached
   the cap. The summary carries `pricedSpendUsd`, `unpricedInstances` and `capBasis: "priced rows only"`,

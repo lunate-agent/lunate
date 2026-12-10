@@ -51,10 +51,10 @@ model's price SHALL come from an explicit `pricing` entry in the run definition 
 shape: `input`, `output`, `cacheRead`, `cacheWrite` as US dollars per million tokens) or, when the
 entry declares none, from the embedded catalog `src/Lunate.Ai/models.json`. A baseline alias's price
 SHALL come from the LiteLLM price registry the definition names (`baseline.priceRegistry`, relative
-to the definition, defaulting to `eval/swebench/litellm-models.json`), and a `baseline.pricing` entry
-in the run definition SHALL pin or override that alias's per-token rates; the orchestrator SHALL
-write the registry the baseline arm is billed from as the committed registry merged with those
-entries, so a pinned price reaches LiteLLM instead of only the pre-flight. An arm the run prices
+to the definition, defaulting to `eval/swebench/litellm-models.json`), and a `pricing` entry on the
+baseline arm SHALL pin or override the rates of the alias it runs as; the orchestrator SHALL write
+the registry the baseline arm is billed from as the committed registry merged with those entries, so
+a pinned price reaches LiteLLM instead of only the pre-flight. An arm the run prices
 from the per-record prices its trajectory carries — a semantic-search-on arm's embeddings model —
 SHALL be recorded as priced by its records, and a record without a price keeps the unpriced-row
 rule. The refusal SHALL name the arm and the model, SHALL say which entry would price it, and SHALL
@@ -89,7 +89,7 @@ SHALL spend nothing and therefore SHALL NOT need the check.
 
 #### Scenario: A pinned baseline price reaches the registry LiteLLM bills from
 
-- **GIVEN** a run definition whose `baseline.pricing` entry states per-token rates for an alias the committed registry omits
+- **GIVEN** a run definition whose baseline arm states a `pricing` entry for an alias the committed registry omits
 - **WHEN** the orchestrator prepares the baseline arm
 - **THEN** the pre-flight resolves that alias from the definition, the registry the arm is given carries the entry, and the arm is billed at the pinned rate
 

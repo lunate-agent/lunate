@@ -123,6 +123,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 | `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
+| `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the pass prices — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog`, `registry`, or `record` for a model the product prices per usage record). |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -374,6 +375,33 @@ the one pinned sample under the definition's one cap; reaching it stops the run 
 reports the spend and the limit stop. For the pinned definition the same run is `--arm lunate`
 followed by `--arm merge`:
 
+### Every price is resolved before the run spends
+
+The cap only means something for a model the harness can price. Run `1044-frontier-baseline`
+(2026-12-09) named `openrouter/anthropic/claude-opus-5.5` for its mini-swe-agent arm without pricing
+it in the registry the arm bills from: every baseline row came back unpriced, and the orchestrator
+reported the accounting stop as `capReached: true` against `$1.3356` of priced rows. Before the first
+instance, `swebench_run.py` therefore resolves a price for every model the pass spends with — each
+Lunate arm's chat model, a decision arm's decision model, and each baseline arm's alias — and exits 1
+naming the arm and the model when one has no price. It is offline and writes
+`preflight/pricing/pricing.json`, so a run tree says what each model was charged at and from where.
+
+A model's price resolves in this order:
+
+1. A `pricing` entry on the arm in `run.json` (the lane shape the catalog uses — US dollars per
+   million `input`, `output`, `cacheRead` and `cacheWrite` tokens; `input` and `output` required).
+2. The embedded catalog `src/Lunate.Ai/models.json` for a Lunate model, or the registry the
+   definition names for a baseline alias (`baseline.priceRegistry`, relative to `run.json`,
+   defaulting to `eval/swebench/litellm-models.json`).
+
+A baseline arm's `pricing` entry is its alias's pin: the orchestrator writes the registry LiteLLM
+reads as the committed registry plus that entry, beside the arm's trajectory
+(`<run-id>/baseline/litellm-models.json`), so a route the committed registry does not carry — the
+opencode-go route a frontier run takes — is priced by the definition instead of by luck. An arm the
+run prices from the per-record prices on its usage events (a `semantic_search` on arm's embeddings
+model) is recorded as priced by its records; one record without a price still makes that instance
+unpriced.
+
 ### The provider's balance and a billing wall
 
 The run's cap bounds what the harness spends; it says nothing about whether the provider can serve
@@ -456,7 +484,10 @@ count, spend, steps, wall time, framing and tool selection, and cost per resolve
 each instance row's own resolved
 verdict, spend, steps, tokens, search calls, framing, tools and `seconds`. When an instance's spend cannot be priced in either arm,
 the run stops and the summary reports that instance as unpriced and the run total as unknown —
-never the cap or a number above it. A mini-swe-agent trajectory whose `instance_cost` is missing or
+never the cap or a number above it. An unpriced row is never cap exhaustion: `capReached` is true only
+when priced spend actually reached the cap, and the summary carries `pricedSpendUsd`, the
+`unpricedInstances` and `capBasis` (`priced rows only` or `all rows priced`), which `summary.md` prints
+beside the cap line. A mini-swe-agent trajectory whose `instance_cost` is missing or
 non-positive is unpriced, not zero spend. Every arm's total is the number of instances it
 attempted — one summary row per attempt — and the runner compares each arm's attempt count with the
 sample it selected. mini-swe-agent runs one instance per invocation, so the official harness writes

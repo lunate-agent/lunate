@@ -41,6 +41,9 @@ def definition(arms: list[dict], cap: float = 4.0) -> dict:
         "limits": {"maxCostUsd": cap, "maxTimeSeconds": 60},
         "instanceTimeoutSeconds": 60,
         "models": arms,
+        # The baseline arm runs the Lunate arm's model under the alias the committed registry
+        # prices, so the run's price pre-flight resolves every arm of the definition (#1132).
+        "baseline": {"models": {MODEL: "opencode_go/deepseek-v4.1-flash"}},
     }
 
 
