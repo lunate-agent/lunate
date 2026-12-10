@@ -53,6 +53,30 @@ harness or the account, not a run of the instance. Here that is **n = 25**.
 - Lunate: **18/27** resolved, 860 steps, $0.2349
 - mini-swe-agent: **16/26** resolved, 293 steps, $0.0841
 
+## Cost and churn
+
+Every benchmark report carries these beside the resolves: tokens in / out / cached from each arm's own trajectory,
+wall time, model calls (the steps) and tool calls. Steps alone is not a report.
+
+| arm | instances | resolved | tokens in | tokens out | cached | wall | model calls | tool calls | tool calls/step | spend |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Lunate | 27 | 18 | 6,066,823 | 101,371 | 4,693,537 | 29 min | 860 | 975 | 1.13 | $0.2349 |
+| mini-swe-agent | 26 (one never ran) | 16 | 2,044,621 | 67,344 | 1,790,504 | 19 min | 293 | 339 | 1.16 | $0.0841 |
+
+Lunate / mini-swe-agent: **tokens in 2.97x, tokens out 1.51x,
+cached 2.62x, wall 1.52x, model calls
+2.94x, tool calls 2.88x**.
+
+The shape of the gap: **per model call the two arms send almost the same context** (7054
+tokens against 6978) and issue almost the same number of tool calls per step
+(1.13 against 1.16). Lunate does not send more per
+turn or use tools more per turn - it takes **2.94x more turns**. Its cache hit rate is
+lower (77% of input against 88%), which is
+where the $0.23 against $0.08 comes from.
+
+Source: `scripts/lunate_run_metrics.py` over the two summaries and each instance's `trajectory.jsonl` (Lunate) or
+`baseline-<instance>.traj.json` (mini-swe-agent). No trajectory, no number: a row without one reads `n/a`.
+
 ## What is missing, and why
 
 - **Lunate, main run (`1044-frontier-luna`):** as run it was 13/27, with **10 rows at
