@@ -127,9 +127,16 @@ function Get-FailedModules {
         if ($stripped -notmatch '\.dll \([^)]*\) failed with ') {
             continue
         }
-        $module = $stripped.Substring($stripped.LastIndexOfAny([char[]]@('/', '\')) + 1)
-        if ($module -and -not $modules.Contains($module)) {
-            $modules.Add($module)
+        # The directory part ends at the last separator before the `.dll`, never at one of the
+        # counters after it (`failed with 1 error(s) [+0/x1/?0]`), which carry slashes of their own.
+        $name = $stripped
+        $dll = $stripped.IndexOf('.dll (', [System.StringComparison]::Ordinal)
+        if ($dll -gt 0) {
+            $directory = $stripped.Substring(0, $dll)
+            $name = $stripped.Substring($directory.LastIndexOfAny([char[]]@('/', '\')) + 1)
+        }
+        if ($name -and -not $modules.Contains($name)) {
+            $modules.Add($name)
         }
     }
     return $modules

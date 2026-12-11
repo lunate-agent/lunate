@@ -90,14 +90,14 @@ exit 0
     # pins the bash gate.
     $stepSummary = Join-Path $temp 'step-summary.md'
     $env:GITHUB_STEP_SUMMARY = $stepSummary
-    $stepReport = Write-FailedStep -Step 'self-test step' -Status 1 -ElapsedSeconds 7 6>&1 | Out-String
+    $stepReport = Write-FailedStep -Step 'self-test' -Status 1 -ElapsedSeconds 7 6>&1 | Out-String
     if ($stepReport -notmatch [regex]::Escape('::error::verify: the self-test step failed (exit 1, 7s)')) {
         throw "verify test runner self-test: a failed step was not annotated: $stepReport"
     }
-    if ((Get-Content $stepSummary -Raw) -notmatch [regex]::Escape('- failed step: self-test step (exit 1, 7s)')) {
+    if ((Get-Content $stepSummary -Raw) -notmatch [regex]::Escape('- failed step: self-test (exit 1, 7s)')) {
         throw 'verify test runner self-test: a failed step was not summarized'
     }
-    $greenReport = Write-FailedStep -Step 'self-test step' -Status 0 -ElapsedSeconds 7 6>&1 | Out-String
+    $greenReport = Write-FailedStep -Step 'self-test' -Status 0 -ElapsedSeconds 7 6>&1 | Out-String
     if ($greenReport.Trim()) {
         throw 'verify test runner self-test: a green run must not report a failed step'
     }
