@@ -356,8 +356,9 @@ XML
   echo "self-test: OK (${cases} cases)"
 }
 
-# A missing reader is its own failure, never a package that looks like it has no metadata: the
-# misattribution is what made the twins of run 48852427938 read as a broken package (#1143, #1147).
+# A missing reader is its own failure, never a package that looks like it has no metadata: that
+# misattribution is what made the PowerShell twin of run 48852427938 read a complete package as a
+# broken one (#1143, #1147).
 if ! command -v unzip >/dev/null 2>&1 &&
   ! command -v tar >/dev/null 2>&1 &&
   ! command -v python3 >/dev/null 2>&1; then
