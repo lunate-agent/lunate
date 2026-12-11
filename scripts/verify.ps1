@@ -3,9 +3,30 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version Latest
 
+. (Join-Path $PSScriptRoot 'verify-test-runner.ps1')
+
+# Every step reports its own duration, so the gate's wall time can be attributed without reading the
+# log line by line (parity with `step`/`report_step` in scripts/verify.sh). The last step's name and
+# start are also what the failed-step report in the finally block uses: an `exit` or a `throw` leaves
+# only that block still knowing which step the run was in.
+$script:StepName = ''
+$script:StepStart = Get-Date
+$script:GateStatus = 0
+
+function Start-Step {
+    param([string]$Name)
+
+    if ($script:StepName) {
+        $elapsed = [long]((Get-Date) - $script:StepStart).TotalSeconds
+        Write-Host ('--- {0}: {1}s' -f $script:StepName, $elapsed)
+    }
+    $script:StepName = $Name
+    $script:StepStart = Get-Date
+    Write-Host "`n==> $Name"
+}
+
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    . (Join-Path $PSScriptRoot 'verify-test-runner.ps1')
     $budgetMs = if ($env:BUDGET_MS) { [int]$env:BUDGET_MS } else { 150 }
     $configuration = if ($env:CONFIGURATION) { $env:CONFIGURATION } else { 'Release' }
     $publishDir = 'artifacts/publish'
@@ -118,7 +139,7 @@ try {
         $env:RID = "win-$arch"
     }
 
-    Write-Host "`n==> tools"
+    Start-Step 'tools'
     # CSharpier is pinned in .config/dotnet-tools.json; restore makes it available locally.
     dotnet tool restore
     if ($LASTEXITCODE -ne 0) {
@@ -127,11 +148,11 @@ try {
     dotnet csharpier --version | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'verify: csharpier not found; install it with: dotnet tool restore' }
 
-    Write-Host "`n==> build"
+    Start-Step 'build'
     dotnet build lunate.slnx -c $configuration --nologo
     if ($LASTEXITCODE -ne 0) { throw 'verify: build failed' }
 
-    Write-Host "`n==> provider runtime assets"
+    Start-Step 'provider runtime assets'
     # Providers are compile-private to Lunate.Ai, but their runtime assets must reach
     # the app output or provider construction fails at run time.
     foreach ($assembly in @('Anthropic', 'OpenAI', 'Microsoft.Extensions.AI')) {
@@ -148,7 +169,7 @@ try {
     # ADR-0008: release builds are single file + ReadyToRun WITHOUT compression
     # (compression crashed on macOS and costs startup time; archives are
     # compressed instead). Kept aligned with scripts/verify.sh and release.yml.
-    Write-Host "`n==> publish ($env:RID)"
+    Start-Step "publish ($env:RID)"
     dotnet publish src/Lunate.Coding/Lunate.Coding.csproj `
         -c $configuration `
         -r $env:RID `
@@ -159,7 +180,7 @@ try {
         --nologo
     if ($LASTEXITCODE -ne 0) { throw 'verify: publish failed' }
 
-    Write-Host "`n==> startup budget"
+    Start-Step 'startup budget'
     $resultsFile = 'artifacts/perf.json'
     New-Item -ItemType Directory -Force -Path (Split-Path $resultsFile) | Out-Null
     # hyperfine runs commands through cmd.exe on Windows, which cannot execute quoted
@@ -180,21 +201,22 @@ try {
     }
     if ($startup.Floor -gt $budgetMs) {
         Write-Error "startup budget exceeded: fastest of 20 runs $($startup.Floor) ms > $budgetMs ms (median $($startup.Median) ms)" -ErrorAction Continue
+        $script:GateStatus = 1
         exit 1
     }
 
-    Write-Host "`n==> test"
+    Start-Step 'test'
     # The Category=Perf budget check is excluded from the main pass and runs as
     # its own step below, so the pass stays fast and the budget is still enforced.
     Invoke-Tests -Label 'test' -TestArgs @('test', '--solution', 'lunate.slnx', '-c', $configuration, '--filter-not-trait', 'Category=Perf')
 
-    Write-Host "`n==> path index budget"
+    Start-Step 'path index budget'
     Invoke-Tests -Label 'path index budget' -TestArgs @('test', '--project', 'tests/Lunate.Coding.Tests/Lunate.Coding.Tests.csproj', '-c', $configuration, '--no-build', '--filter-trait', 'Category=Perf')
 
-    Write-Host "`n==> write verifier budget"
+    Start-Step 'write verifier budget'
     Invoke-Tests -Label 'write verifier budget' -TestArgs @('test', '--project', 'tests/Lunate.Roslyn.Tests/Lunate.Roslyn.Tests.csproj', '-c', $configuration, '--no-build', '--filter-trait', 'Category=Perf')
 
-    Write-Host "`n==> install script (fixture release)"
+    Start-Step 'install script (fixture release)'
     $version = [regex]::Match((Get-Content Directory.Build.props -Raw), '<Version>(.*?)</Version>').Groups[1].Value
     if (-not $version) { throw 'verify: cannot read <Version> from Directory.Build.props' }
 
@@ -309,7 +331,7 @@ try {
         Remove-Item -Recurse -Force -Path $installTmp -ErrorAction SilentlyContinue
     }
 
-    Write-Host "`n==> tool package roundtrip"
+    Start-Step 'tool package roundtrip'
     $toolTmp = Join-Path ([System.IO.Path]::GetTempPath()) ('lunate-verify-tool-' + [guid]::NewGuid().ToString('N'))
     $feed = Join-Path $toolTmp 'feed'
     $toolPath = Join-Path $toolTmp 'tools'
@@ -329,7 +351,7 @@ try {
         Remove-Item -Recurse -Force -Path $toolTmp -ErrorAction SilentlyContinue
     }
 
-    Write-Host "`n==> extension package roundtrip"
+    Start-Step 'extension package roundtrip'
     # The release ships an extension package beside the tool, so the bundle `dotnet pack` writes is a
     # product artifact, not a test fixture. Pack the sample, install it from a folder feed with the
     # published binary, verify the record and uninstall — the same cycle the release smoke runs
@@ -390,7 +412,7 @@ try {
         Remove-Item -Recurse -Force -Path $packageTmp -ErrorAction SilentlyContinue
     }
 
-    Write-Host "`n==> contract package roundtrip"
+    Start-Step 'contract package roundtrip'
     # The extension contract ships beside the tool (#237), on the same tag and no looser: the five
     # SDK packages are checked by the same metadata script (the preview pair under the prerelease
     # flag), then the template's NuGet shape is proven against this feed — the packages nuget.org
@@ -496,7 +518,7 @@ try {
     # them once in the `platform` job; an OS leg sets VERIFY_SKIP_PLATFORM_CHECKS=1 so it does not
     # pay for a second copy (#435). A local Windows run keeps the full gate.
     if ($env:VERIFY_SKIP_PLATFORM_CHECKS -ne '1') {
-        Write-Host "`n==> format"
+        Start-Step 'format'
         # CSharpier owns formatting; dotnet format keeps style and analyzer duties.
         dotnet csharpier check .
         if ($LASTEXITCODE -ne 0) { throw 'verify: format check failed (dotnet csharpier check .)' }
@@ -507,14 +529,14 @@ try {
         dotnet format analyzers lunate.slnx --verify-no-changes --no-restore
         if ($LASTEXITCODE -ne 0) { throw 'verify: analyzers check failed' }
 
-        Write-Host "`n==> docs lint"
+        Start-Step 'docs lint'
         if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
             throw 'verify: Node.js is required for the documentation lint step; install Node.js (npx runs the pinned markdownlint-cli2)'
         }
         npx --yes markdownlint-cli2@0.23.3
         if ($LASTEXITCODE -ne 0) { throw 'verify: documentation lint failed' }
 
-        Write-Host "`n==> public API"
+        Start-Step 'public API'
         # Compare against the merge base with origin/main, then main, then HEAD
         # (working tree only) when neither exists.
         $base = git merge-base HEAD origin/main 2>$null
@@ -533,6 +555,17 @@ try {
 
     Write-Host 'verify: OK'
 }
+catch {
+    # A throw everywhere else in the gate: the report below names the step it happened in, and the
+    # status is what pwsh returns for an uncaught error.
+    $script:GateStatus = 1
+    throw
+}
 finally {
+    # First, because the rest of this handler is bookkeeping: a red leg must name the step it stopped
+    # in before anything that could fail or be slow runs (see Write-FailedStep in
+    # scripts/verify-test-runner.ps1, the twin of report_failed_step in scripts/lib.sh).
+    $elapsed = [long]((Get-Date) - $script:StepStart).TotalSeconds
+    Write-FailedStep -Step $script:StepName -Status $script:GateStatus -ElapsedSeconds $elapsed
     Pop-Location
 }
