@@ -237,14 +237,14 @@ public sealed class AuthSecretContainmentTests
     /// <summary>Every file under the temp tree except the one secret store lacks the key.</summary>
     private static void AssertSecretOnlyInAuth(string root, string authPath)
     {
-        foreach (string file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories))
+        foreach ((string file, string text) in TempTree.Files(root))
         {
             if (string.Equals(file, authPath, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            Assert.DoesNotContain(Secret, File.ReadAllText(file), StringComparison.Ordinal);
+            Assert.DoesNotContain(Secret, text, StringComparison.Ordinal);
         }
     }
 

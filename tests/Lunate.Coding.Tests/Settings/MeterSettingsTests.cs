@@ -1,5 +1,6 @@
 using Lunate.Agent;
 using Lunate.Ai;
+using Microsoft.Extensions.AI;
 
 namespace Lunate.Coding.Tests;
 
@@ -311,5 +312,53 @@ public sealed class MeterSettingsTests
         Assert.DoesNotContain(session.Entries.OfType<SessionPromptSectionEntry>(), entry =>
             entry.Section == MeterSettings.LayerSection
         );
+    }
+
+    [Fact]
+    public void A_recomposition_with_the_same_layers_adds_no_duplicate()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
+        session.AppendMessage(new ChatMessage(ChatRole.User, "hi"));
+        MeterResolution meter = MeterSettings.Resolve(
+            new AgentSettings(),
+            MeterSettings.InteractiveMode
+        );
+
+        // A rewind rebuilds the harness without resolving anything new: appending the same record
+        // again would add a duplicate and make it the active leaf, moving it off the entry the
+        // person picked.
+        MeterSettings.Record(session, meter);
+        MeterSettings.Record(session, meter);
+
+        // The record hangs off the message once, and the recomposition moves neither the entries
+        // nor the leaf the person picked.
+        Assert.Equal(2, session.Entries.Count);
+        Assert.Single(session.Entries.OfType<SessionPromptSectionEntry>());
+        Assert.Equal("e_02", session.ActiveLeafId);
+    }
+
+    [Fact]
+    public void A_recomposition_that_resolves_a_different_record_appends_it()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
+
+        MeterSettings.Record(
+            session,
+            MeterSettings.Resolve(new AgentSettings(), MeterSettings.InteractiveMode)
+        );
+        MeterResolution changed = MeterSettings.Resolve(
+            new AgentSettings { MeterFooter = false },
+            MeterSettings.InteractiveMode
+        );
+        MeterSettings.Record(session, changed);
+
+        SessionPromptSectionEntry[] records =
+        [
+            .. session.Entries.OfType<SessionPromptSectionEntry>(),
+        ];
+        Assert.Equal(2, records.Length);
+        Assert.Equal(changed.LayerReport, records[^1].Text);
     }
 }

@@ -219,7 +219,10 @@ internal static class MeterSettings
     /// an interactive run's default-on footer is a layer that ran, so a run that configured nothing
     /// still records it and both layers' final on/off. Only a run in which no layer contributed at
     /// all records nothing, and that is print mode with no meter setting: it has no footer to show
-    /// and its model layer stays off, so its bytes are the unmetered ones.
+    /// and its model layer stays off, so its bytes are the unmetered ones. A recomposition that
+    /// resolves the same report appends nothing, exactly like the prompt-class record: a rewind
+    /// rebuilds the harness without resolving anything new, and an appended duplicate would become
+    /// the session's active leaf and move it off the entry the person picked.
     /// </summary>
     internal static void Record(Session? session, MeterResolution resolved)
     {
@@ -228,7 +231,16 @@ internal static class MeterSettings
             return;
         }
 
-        session.AppendPromptSection(LayerSection, resolved.LayerReport);
+        string report = resolved.LayerReport;
+        SessionPromptSectionEntry? last = session
+            .Entries.OfType<SessionPromptSectionEntry>()
+            .LastOrDefault(entry =>
+                string.Equals(entry.Section, LayerSection, StringComparison.Ordinal)
+            );
+        if (last is null || !string.Equals(last.Text, report, StringComparison.Ordinal))
+        {
+            session.AppendPromptSection(LayerSection, report);
+        }
     }
 
     /// <summary>
