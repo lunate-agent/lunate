@@ -226,7 +226,7 @@ def powershell_roundtrip() -> str:
     """The contract roundtrip step of verify.ps1, without its comments."""
     text = without_comments(VERIFY_POWERSHELL.read_text(encoding="utf-8"))
     start = text.index("contract package roundtrip")
-    return text[start : text.index('Write-Host "`n==> format"', start)]
+    return text[start : text.index("Start-Step 'format'", start)]
 
 
 TEMPLATE = (
