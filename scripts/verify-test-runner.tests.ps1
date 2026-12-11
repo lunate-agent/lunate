@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'verify-test-runner.ps1')
+. (Join-Path $PSScriptRoot 'package-metadata.ps1')
 
 $temp = Join-Path ([System.IO.Path]::GetTempPath()) ('lunate-verify-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $temp | Out-Null
@@ -144,6 +145,87 @@ exit 0
     $gate = Get-Content (Join-Path $PSScriptRoot 'verify.ps1') -Raw
     if ($gate -notmatch [regex]::Escape('Write-FailedStep -Step $script:StepName') -or $gate -notmatch [regex]::Escape("Start-Step 'test'")) {
         throw 'verify test runner self-test: scripts/verify.ps1 does not report the step it failed in'
+    }
+
+    # The package check the gate runs, and its archive read (#1143). `unzip` is not on the Windows
+    # runner's Git Bash, and the gate asked for it through scripts/check-package-metadata.sh: the
+    # package `dotnet pack` had just written came out as one that "does not carry the package metadata
+    # a feed page needs". The read is System.IO.Compression.ZipFile now, and a package nothing could
+    # open says so instead. The fixtures are real archives written by the same API, so the self-test
+    # needs no zip tool either.
+    $packages = Join-Path $temp 'packages'
+    $completeSource = Join-Path $temp 'complete-source'
+    $incompleteSource = Join-Path $temp 'incomplete-source'
+    New-Item -ItemType Directory -Force -Path $packages, $completeSource, $incompleteSource | Out-Null
+    @'
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+  <metadata>
+    <id>lunate</id>
+    <version>0.1.0</version>
+    <license type="expression">MIT</license>
+    <readme>README.md</readme>
+    <icon>lunate-logo-dark.png</icon>
+    <repository type="git" url="https://github.com/lunate-agent/lunate" commit="0123456" />
+  </metadata>
+</package>
+'@ | Set-Content -Path (Join-Path $completeSource 'lunate.nuspec') -Encoding utf8NoBOM
+    Set-Content -Path (Join-Path $completeSource 'README.md') -Value '# lunate' -Encoding utf8NoBOM
+    Set-Content -Path (Join-Path $completeSource 'lunate-logo-dark.png') -Value 'png' -Encoding utf8NoBOM
+    $complete = Join-Path $packages 'complete.nupkg'
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($completeSource, $complete)
+
+    # A complete package passes: the read found the nuspec and the check found nothing to report.
+    Assert-PackageMetadata -Package $complete -PackageId 'lunate'
+
+    # A declared readme that is not packed is the metadata failure, and its message says the archive
+    # was read -- that is the sentence the missing-tool misdiagnosis used to share.
+    Copy-Item -Path (Join-Path $completeSource 'lunate.nuspec') -Destination $incompleteSource
+    Copy-Item -Path (Join-Path $completeSource 'lunate-logo-dark.png') -Destination $incompleteSource
+    $incomplete = Join-Path $packages 'incomplete.nupkg'
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($incompleteSource, $incomplete)
+    $metadataFailure = ''
+    try {
+        Assert-PackageMetadata -Package $incomplete -PackageId 'lunate'
+    }
+    catch {
+        $metadataFailure = $_.Exception.Message
+    }
+    if ($metadataFailure -notmatch 'does not carry the package metadata') {
+        throw "verify package metadata self-test: a package without its readme passed or was not named: $metadataFailure"
+    }
+    if ($metadataFailure -match 'cannot read') {
+        throw "verify package metadata self-test: a package that was read was reported as unreadable: $metadataFailure"
+    }
+
+    # An archive nothing can open is a read failure that names the API, never "does not carry the
+    # package metadata a feed page needs" -- the misdiagnosis this card was filed on.
+    $unreadable = Join-Path $packages 'unreadable.nupkg'
+    Set-Content -Path $unreadable -Value 'not a package archive' -Encoding utf8NoBOM
+    $readFailure = ''
+    try {
+        Assert-PackageMetadata -Package $unreadable -PackageId 'lunate'
+    }
+    catch {
+        $readFailure = $_.Exception.Message
+    }
+    if ($readFailure -notmatch 'cannot read') {
+        throw "verify package metadata self-test: an unreadable archive did not name the read failure: $readFailure"
+    }
+    if ($readFailure -notmatch [regex]::Escape('System.IO.Compression.ZipFile')) {
+        throw "verify package metadata self-test: the read failure does not name the API that failed: $readFailure"
+    }
+    if ($readFailure -match 'does not carry the package metadata') {
+        throw "verify package metadata self-test: an unreadable archive was reported as bad metadata (#1143): $readFailure"
+    }
+
+    # The gate reads packages through that file; a second copy of the check in verify.ps1 is how the
+    # two halves drift apart.
+    if ($gate -notmatch [regex]::Escape("'package-metadata.ps1'")) {
+        throw 'verify package metadata self-test: scripts/verify.ps1 does not read packages through scripts/package-metadata.ps1'
+    }
+    if ($gate -match 'function Assert-PackageMetadata') {
+        throw 'verify package metadata self-test: scripts/verify.ps1 defines its own package-metadata check again'
     }
 
     Write-Host 'verify: PowerShell test-runner self-tests passed'

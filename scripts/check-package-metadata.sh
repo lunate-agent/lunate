@@ -7,14 +7,47 @@
 # complete). 0.1.0 shipped without a licence and without a readme; those are the two warnings NuGet
 # raised, and the archive is where both are decided.
 #
-# usage: check-package-metadata.sh <package.nupkg> [--id <package-id>]
+# usage: check-package-metadata.sh <package.nupkg|unpacked-dir> [--id <package-id>] [--prerelease]
 #        check-package-metadata.sh --self-test
+#
+# The operand is the package. A directory is a package the caller already unpacked from it: the
+# PowerShell gate reads the .nupkg itself with [System.IO.Compression.ZipFile], because the archive
+# reader it used to ask for -- `unzip` -- is not on a Windows runner's Git Bash, and a missing tool
+# came out of here as "does not carry the package metadata a feed page needs" (#1143, run
+# 48674555639). Otherwise this script reads the archive with the reader the host has, and an archive
+# it could not read says so, naming the reader, never that the metadata is incomplete.
 set -euo pipefail
 
 usage() {
-  echo "usage: check-package-metadata.sh <package.nupkg> [--id <package-id>] [--prerelease]" >&2
+  echo "usage: check-package-metadata.sh <package.nupkg|unpacked-dir> [--id <package-id>] [--prerelease]" >&2
   echo "       check-package-metadata.sh --self-test" >&2
   exit 2
+}
+
+# Unpacks <package> into the empty directory <dest>, with the reader this host has: `unzip` where it
+# is installed, else `tar -xf` (Windows 10+ ships a bsdtar as `tar`, and bsdtar reads a zip). Whichever
+# reader runs, a failure prints its name and its own output and returns 1: a failure to read is never
+# the caller's "incomplete metadata" verdict, which is only ever read off an unpacked package.
+extract_package() {
+  local package="$1" dest="$2" output reader
+  if command -v unzip >/dev/null 2>&1; then
+    reader='unzip -q'
+    if output="$(unzip -q "$package" -d "$dest" 2>&1)"; then
+      return 0
+    fi
+  elif command -v tar >/dev/null 2>&1; then
+    reader='tar -xf'
+    if output="$(tar -xf "$package" -C "$dest" 2>&1)"; then
+      return 0
+    fi
+  else
+    echo "check-package-metadata: cannot read ${package}: neither unzip nor tar is installed, so the archive was never opened" >&2
+    echo "check-package-metadata: install one of them (Windows 10+ ships tar, macOS and Linux ship unzip) -- this is not a metadata failure" >&2
+    return 1
+  fi
+  echo "check-package-metadata: cannot read ${package} as a package archive: '${reader}' failed: ${output}" >&2
+  echo "check-package-metadata: this is the archive, not its metadata -- repack it and read the pack log" >&2
+  return 1
 }
 
 # Prints the text of the first <name ...>…</name> element, empty when the element is absent.
@@ -29,19 +62,24 @@ element_attributes() {
 
 check_package() {
   local package="$1" expected_id="$2" requires_prerelease="$3" failures=0
-  local work nuspec package_id license readme icon repository version
+  local work remove_work nuspec package_id license readme icon repository version
 
-  if [ ! -f "$package" ]; then
-    echo "check-package-metadata: no package at ${package}" >&2
-    echo "check-package-metadata: pack the project first — dotnet pack writes <id>.<version>.nupkg to its -o directory" >&2
-    return 1
-  fi
-
-  work="$(mktemp -d "${TMPDIR:-/tmp}/lunate-package-metadata.XXXXXX")"
-  if ! unzip -q "$package" -d "$work"; then
-    echo "check-package-metadata: ${package} is not a readable package archive" >&2
-    rm -rf "$work"
-    return 1
+  if [ -d "$package" ]; then
+    # Already unpacked by the caller: read it where it is, and leave it behind (it is not ours).
+    work="$package"
+    remove_work=""
+  else
+    if [ ! -f "$package" ]; then
+      echo "check-package-metadata: no package at ${package}" >&2
+      echo "check-package-metadata: pack the project first — dotnet pack writes <id>.<version>.nupkg to its -o directory" >&2
+      return 1
+    fi
+    work="$(mktemp -d "${TMPDIR:-/tmp}/lunate-package-metadata.XXXXXX")"
+    remove_work='yes'
+    if ! extract_package "$package" "$work"; then
+      rm -rf "$work"
+      return 1
+    fi
   fi
 
   # A package carries exactly one nuspec, beside the content it describes. The intermediate in
@@ -56,7 +94,7 @@ check_package() {
   if [ -z "$nuspec" ]; then
     echo "check-package-metadata: ${package} carries no nuspec at its root" >&2
     echo "check-package-metadata: a package without a nuspec is not installable — repack it and read the pack log" >&2
-    rm -rf "$work"
+    [ -z "$remove_work" ] || rm -rf "$work"
     return 1
   fi
 
@@ -126,7 +164,7 @@ check_package() {
     esac
   fi
 
-  rm -rf "$work"
+  [ -z "$remove_work" ] || rm -rf "$work"
   if [ "$failures" -ne 0 ]; then
     return 1
   fi
@@ -296,6 +334,10 @@ XML
   build_package no-repository-url "${dir}/fixtures/no-repository-url.nuspec" README.md
   build_package no-nuspec "" README.md
 
+  # An archive no reader can open is the failure #1143 was misdiagnosed as: the message names the
+  # reader and says the archive is what could not be read.
+  printf 'not a package archive\n' >"${dir}/unreadable.nupkg"
+
   for package in complete license-file; do
     if ! bash "${BASH_SOURCE[0]}" "${dir}/${package}.nupkg" --id lunate >/dev/null; then
       echo "self-test: FAIL: rejected the ${package} package" >&2
@@ -316,15 +358,11 @@ XML
   expect_rejected complete "a stable version under the prerelease flag" "is stable" --prerelease
   expect_rejected no-repository-url "no repository url" "no repository url and type"
   expect_rejected no-nuspec "no nuspec" "carries no nuspec at its root"
+  expect_rejected unreadable "an unreadable archive" "cannot read"
   expect_rejected complete "the wrong package id" "expected 'other'" --id other
 
   echo "self-test: OK (${cases} cases)"
 }
-
-if ! command -v unzip >/dev/null 2>&1; then
-  echo "check-package-metadata: unzip is required to read a package; install it (Git Bash ships it)" >&2
-  exit 1
-fi
 
 if [ $# -eq 0 ]; then
   usage

@@ -4,6 +4,9 @@ $PSNativeCommandUseErrorActionPreference = $false
 Set-StrictMode -Version Latest
 
 . (Join-Path $PSScriptRoot 'verify-test-runner.ps1')
+# The package-metadata check has a file of its own so the self-test can exercise its archive read
+# (scripts/package-metadata.ps1); it is not part of the test runner's reporting.
+. (Join-Path $PSScriptRoot 'package-metadata.ps1')
 
 # Every step reports its own duration, so the gate's wall time can be attributed without reading the
 # log line by line (parity with `step`/`report_step` in scripts/verify.sh). The last step's name and
@@ -85,20 +88,6 @@ try {
         }
     }
 
-    # Git Bash is the bash Windows has, and the runner does not always put it on PATH: its own
-    # `shell: bash` resolves the executable from the Git installation, so do the same.
-    function Resolve-Bash {
-        $onPath = Get-Command bash -CommandType Application -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-        if ($onPath) { return $onPath.Source }
-        foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
-            if (-not $root) { continue }
-            $candidate = Join-Path $root 'Git/bin/bash.exe'
-            if (Test-Path $candidate) { return $candidate }
-        }
-        throw 'verify: bash is required to run scripts/check-package-metadata.sh; install Git Bash (Windows) or run the bash gate'
-    }
-
     # A feed path is written into an XML attribute of the nuget.config files the roundtrips hand
     # `dotnet restore`, and a temp path may carry `&` (Windows allows it in a profile path) or `<`
     # (valid on Unix): raw, the file is malformed XML and the restore fails before it can prove
@@ -108,26 +97,6 @@ try {
     function ConvertTo-XmlAttribute {
         param([string]$Value)
         return $Value.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;').Replace("'", '&apos;')
-    }
-
-    # Fails when the packed .nupkg cannot render a complete feed page (licence, readme,
-    # repository). The rule lives in one script so bash and PowerShell cannot disagree about what
-    # "complete metadata" means: 0.1.0 shipped with "License missing" and "Readme missing", and an
-    # inline copy here read the intermediate nuspec in obj/, which pack writes differently on
-    # Windows — the Windows legs went red for a package that was fine (PR #235).
-    function Assert-PackageMetadata {
-        param([string]$Package, [string]$PackageId, [switch]$Prerelease)
-        if (-not (Test-Path $Package)) {
-            throw "verify: no package at $Package (dotnet pack writes <id>.<version>.nupkg to the -o directory)"
-        }
-        # Git Bash reads a native path in its own dialect best.
-        $native = ($Package -replace '\\', '/')
-        $checkArgs = @($native, '--id', $PackageId)
-        if ($Prerelease) { $checkArgs += '--prerelease' }
-        & (Resolve-Bash) (Join-Path $PSScriptRoot 'check-package-metadata.sh') @checkArgs
-        if ($LASTEXITCODE -ne 0) {
-            throw "verify: $Package does not carry the package metadata a feed page needs"
-        }
     }
 
     if (-not $env:RID) {
