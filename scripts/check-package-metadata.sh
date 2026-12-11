@@ -27,6 +27,29 @@ element_attributes() {
   sed -n "s:.*<$1 \(.*\)/>.*:\1:p" "$2" | head -n 1
 }
 
+# A .nupkg is a zip archive, and the reader is picked from what the leg already carries: the classic
+# `unzip`, then bsdtar (`tar -xf`, which reads zip on Windows and macOS), then Python 3's stdlib
+# `zipfile` -- and scripts/verify.sh already needs Python 3 for its docs check. A leg that has
+# `unzip` reads a package exactly as it always did. The reader is not one every leg has: the
+# PowerShell twin's Git Bash never saw `unzip` (#1143), so the twin reported a complete package as
+# "not a readable package archive". The nightly's `shell: bash` leg failed the same step on the
+# same commit (#1147, run 48852427938) and the run's check run could not say more, so the packaging
+# step must not depend on one reader. Every reader's own error stays out of the log, because a
+# reader that cannot open a zip is expected here; the caller reports a package nothing can open and
+# names the readers.
+extract_package() {
+  local package="$1" destination="$2" reader
+  for reader in unzip tar python3; do
+    command -v "$reader" >/dev/null 2>&1 || continue
+    case "$reader" in
+      unzip) unzip -q "$package" -d "$destination" >/dev/null 2>&1 && return 0 ;;
+      tar) tar -xf "$package" -C "$destination" >/dev/null 2>&1 && return 0 ;;
+      python3) python3 -m zipfile -e "$package" "$destination" >/dev/null 2>&1 && return 0 ;;
+    esac
+  done
+  return 1
+}
+
 check_package() {
   local package="$1" expected_id="$2" requires_prerelease="$3" failures=0
   local work nuspec package_id license readme icon repository version
@@ -38,8 +61,9 @@ check_package() {
   fi
 
   work="$(mktemp -d "${TMPDIR:-/tmp}/lunate-package-metadata.XXXXXX")"
-  if ! unzip -q "$package" -d "$work"; then
+  if ! extract_package "$package" "$work"; then
     echo "check-package-metadata: ${package} is not a readable package archive" >&2
+    echo "check-package-metadata: a .nupkg is a zip archive; install unzip (or bsdtar, or Python 3) to read it, and repack if the archive itself is broken" >&2
     rm -rf "$work"
     return 1
   fi
@@ -146,10 +170,9 @@ self_test() {
   trap 'rm -rf "${SELF_TEST_DIR}"' EXIT
 
   # build_package <name> <nuspec> [root entries…] — the fixtures are real archives, because the
-  # archive is what this check reads. The gate runs where `unzip` is guaranteed (Git Bash ships
-  # it) but a zip writer is not, and git is always present: an index, write-tree and
-  # `git archive --format=zip` write the same root entries `dotnet pack` does. An empty nuspec
-  # name builds an archive with no nuspec at all.
+  # archive is what this check reads. No leg is guaranteed a zip *writer*, and git is always
+  # present: an index, write-tree and `git archive --format=zip` write the same root entries
+  # `dotnet pack` does. An empty nuspec name builds an archive with no nuspec at all.
   build_package() {
     local name="$1" nuspec="${2:-}" entry
     shift 2
@@ -303,6 +326,18 @@ XML
     fi
     cases=$((cases + 1))
   done
+  # The reader is not guaranteed to be `unzip` (#1143, #1147): a stub that always fails stands in
+  # for a leg without it, and the complete package must still be read by the next reader the
+  # platform carries. Before the fallback, this case failed as "not a readable package archive",
+  # which is how a packaging step with a working package looked like broken metadata.
+  mkdir -p "${dir}/stub-bin"
+  printf '#!/bin/sh\nexit 1\n' >"${dir}/stub-bin/unzip"
+  chmod +x "${dir}/stub-bin/unzip"
+  if ! PATH="${dir}/stub-bin:${PATH}" bash "${BASH_SOURCE[0]}" "${dir}/complete.nupkg" --id lunate >/dev/null; then
+    echo "self-test: FAIL: could not read a package with no working unzip (expected a fallback reader)" >&2
+    return 1
+  fi
+  cases=$((cases + 1))
   if ! bash "${BASH_SOURCE[0]}" "${dir}/preview-ok.nupkg" --prerelease --id lunate >/dev/null; then
     echo "self-test: FAIL: rejected the preview package the prerelease flag accepts" >&2
     return 1
@@ -321,8 +356,13 @@ XML
   echo "self-test: OK (${cases} cases)"
 }
 
-if ! command -v unzip >/dev/null 2>&1; then
-  echo "check-package-metadata: unzip is required to read a package; install it (Git Bash ships it)" >&2
+# A missing reader is its own failure, never a package that looks like it has no metadata: that
+# misattribution is what made the PowerShell twin of run 48852427938 read a complete package as a
+# broken one (#1143, #1147).
+if ! command -v unzip >/dev/null 2>&1 &&
+  ! command -v tar >/dev/null 2>&1 &&
+  ! command -v python3 >/dev/null 2>&1; then
+  echo "check-package-metadata: no zip reader is available to read a .nupkg; install unzip, bsdtar or Python 3" >&2
   exit 1
 fi
 
