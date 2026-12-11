@@ -185,8 +185,9 @@ public sealed class MeterSettingsTests
             },
         };
 
-        // The frontend hands the profile it actually selected: a run selected by --model or by a
-        // routing decision takes that profile's class, never the configured chat usage's.
+        // The frontend hands the profile it selected: a run selected by --model or by /model takes
+        // that profile's class, never the configured chat usage's. The meter is resolved once per
+        // run, so a routing decision does not re-resolve it.
         Assert.Equal("small", MeterSettings.ResolvePromptClass(settings, "work"));
         Assert.Equal("frontier", MeterSettings.ResolvePromptClass(settings, "everyday"));
         Assert.Equal("standard", MeterSettings.ResolvePromptClass(settings, "unknown"));

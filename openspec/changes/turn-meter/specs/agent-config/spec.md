@@ -72,7 +72,7 @@ limit, and it SHALL NOT change the session format.
 
 - **GIVEN** a settings file whose `usages.chat` names a `frontier` profile and whose second profile
   names `small`
-- **WHEN** a run selects the second profile by `--model` and resolves its meter
+- **WHEN** a run selects the second profile and resolves its meter
 - **THEN** a `meter.overlays` row naming `class: "small"` applies, and a row naming `frontier` does
   not
 
