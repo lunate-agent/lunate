@@ -31,11 +31,12 @@ element_attributes() {
 # `unzip`, then bsdtar (`tar -xf`, which reads zip on Windows and macOS), then Python 3's stdlib
 # `zipfile` -- and scripts/verify.sh already needs Python 3 for its docs check. A leg that has
 # `unzip` reads a package exactly as it always did. The reader is not one every leg has: the
-# PowerShell twin's Git Bash never saw `unzip` (#1143), and the nightly's `shell: bash` leg failed
-# reading the same tool package at the same point (#1147, run 48852427938), so a complete package
-# must not depend on it. Every reader's own error stays out of the log, because a reader that
-# cannot open a zip is expected here; the caller reports a package nothing can open and names the
-# readers.
+# PowerShell twin's Git Bash never saw `unzip` (#1143), so the twin reported a complete package as
+# "not a readable package archive". The nightly's `shell: bash` leg failed the same step on the
+# same commit (#1147, run 48852427938) and the run's check run could not say more, so the packaging
+# step must not depend on one reader. Every reader's own error stays out of the log, because a
+# reader that cannot open a zip is expected here; the caller reports a package nothing can open and
+# names the readers.
 extract_package() {
   local package="$1" destination="$2" reader
   for reader in unzip tar python3; do
