@@ -7,12 +7,19 @@
 # complete). 0.1.0 shipped without a licence and without a readme; those are the two warnings NuGet
 # raised, and the archive is where both are decided.
 #
-# usage: check-package-metadata.sh <package.nupkg> [--id <package-id>]
+# usage: check-package-metadata.sh <package.nupkg|unpacked-dir> [--id <package-id>] [--prerelease]
 #        check-package-metadata.sh --self-test
+#
+# The operand is the package. A directory is a package the caller already unpacked from it: the
+# PowerShell gate reads the .nupkg itself with [System.IO.Compression.ZipFile], because the archive
+# reader a Windows runner's Git Bash has is not `unzip` (#1143, run 48674555639), and a missing tool
+# came out of here as "does not carry the package metadata a feed page needs". Reading the archive
+# otherwise is this script's job, through the readers below, and a package nothing could open says
+# so, naming them -- never that the metadata is incomplete.
 set -euo pipefail
 
 usage() {
-  echo "usage: check-package-metadata.sh <package.nupkg> [--id <package-id>] [--prerelease]" >&2
+  echo "usage: check-package-metadata.sh <package.nupkg|unpacked-dir> [--id <package-id>] [--prerelease]" >&2
   echo "       check-package-metadata.sh --self-test" >&2
   exit 2
 }
@@ -35,37 +42,45 @@ element_attributes() {
 # "not a readable package archive". The nightly's `shell: bash` leg failed the same step on the
 # same commit (#1147, run 48852427938) and the run's check run could not say more, so the packaging
 # step must not depend on one reader. Every reader's own error stays out of the log, because a
-# reader that cannot open a zip is expected here; the caller reports a package nothing can open and
-# names the readers.
+# reader that cannot open a zip is expected here; on failure this prints the readers it tried, and
+# the caller reports a package nothing could open.
 extract_package() {
-  local package="$1" destination="$2" reader
+  local package="$1" destination="$2" reader tried=""
   for reader in unzip tar python3; do
     command -v "$reader" >/dev/null 2>&1 || continue
+    tried="${tried}${tried:+, }${reader}"
     case "$reader" in
       unzip) unzip -q "$package" -d "$destination" >/dev/null 2>&1 && return 0 ;;
       tar) tar -xf "$package" -C "$destination" >/dev/null 2>&1 && return 0 ;;
       python3) python3 -m zipfile -e "$package" "$destination" >/dev/null 2>&1 && return 0 ;;
     esac
   done
+  printf '%s\n' "${tried:-no reader is installed}"
   return 1
 }
 
 check_package() {
   local package="$1" expected_id="$2" requires_prerelease="$3" failures=0
-  local work nuspec package_id license readme icon repository version
+  local work remove_work nuspec package_id license readme icon repository version readers
 
-  if [ ! -f "$package" ]; then
-    echo "check-package-metadata: no package at ${package}" >&2
-    echo "check-package-metadata: pack the project first — dotnet pack writes <id>.<version>.nupkg to its -o directory" >&2
-    return 1
-  fi
-
-  work="$(mktemp -d "${TMPDIR:-/tmp}/lunate-package-metadata.XXXXXX")"
-  if ! extract_package "$package" "$work"; then
-    echo "check-package-metadata: ${package} is not a readable package archive" >&2
-    echo "check-package-metadata: a .nupkg is a zip archive; install unzip (or bsdtar, or Python 3) to read it, and repack if the archive itself is broken" >&2
-    rm -rf "$work"
-    return 1
+  if [ -d "$package" ]; then
+    # Already unpacked by the caller: read it where it is, and leave it behind (it is not ours).
+    work="$package"
+    remove_work=""
+  else
+    if [ ! -f "$package" ]; then
+      echo "check-package-metadata: no package at ${package}" >&2
+      echo "check-package-metadata: pack the project first — dotnet pack writes <id>.<version>.nupkg to its -o directory" >&2
+      return 1
+    fi
+    work="$(mktemp -d "${TMPDIR:-/tmp}/lunate-package-metadata.XXXXXX")"
+    remove_work='yes'
+    if ! readers="$(extract_package "$package" "$work")"; then
+      echo "check-package-metadata: ${package} is not a readable package archive: no reader could open it (tried: ${readers})" >&2
+      echo "check-package-metadata: a .nupkg is a zip archive; install unzip (or bsdtar, or Python 3) to read it, and repack if the archive itself is broken" >&2
+      rm -rf "$work"
+      return 1
+    fi
   fi
 
   # A package carries exactly one nuspec, beside the content it describes. The intermediate in
@@ -80,7 +95,7 @@ check_package() {
   if [ -z "$nuspec" ]; then
     echo "check-package-metadata: ${package} carries no nuspec at its root" >&2
     echo "check-package-metadata: a package without a nuspec is not installable — repack it and read the pack log" >&2
-    rm -rf "$work"
+    [ -z "$remove_work" ] || rm -rf "$work"
     return 1
   fi
 
@@ -150,7 +165,7 @@ check_package() {
     esac
   fi
 
-  rm -rf "$work"
+  [ -z "$remove_work" ] || rm -rf "$work"
   if [ "$failures" -ne 0 ]; then
     return 1
   fi
@@ -352,14 +367,19 @@ XML
   expect_rejected no-repository-url "no repository url" "no repository url and type"
   expect_rejected no-nuspec "no nuspec" "carries no nuspec at its root"
   expect_rejected complete "the wrong package id" "expected 'other'" --id other
+  # An archive no reader can open is the failure #1143 was misdiagnosed as: the message names the
+  # readers it tried and says the archive is what could not be read.
+  printf 'not a package archive\n' >"${dir}/unreadable.nupkg"
+  expect_rejected unreadable "an unreadable archive" "is not a readable package archive"
 
   echo "self-test: OK (${cases} cases)"
 }
 
 # A missing reader is its own failure, never a package that looks like it has no metadata: that
 # misattribution is what made the PowerShell twin of run 48852427938 read a complete package as a
-# broken one (#1143, #1147).
-if ! command -v unzip >/dev/null 2>&1 &&
+# broken one (#1143, #1147). A directory operand needs no reader here -- the caller unpacked it.
+if [ $# -gt 0 ] && [ ! -d "$1" ] &&
+  ! command -v unzip >/dev/null 2>&1 &&
   ! command -v tar >/dev/null 2>&1 &&
   ! command -v python3 >/dev/null 2>&1; then
   echo "check-package-metadata: no zip reader is available to read a .nupkg; install unzip, bsdtar or Python 3" >&2

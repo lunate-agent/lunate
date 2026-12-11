@@ -247,9 +247,10 @@ prose, the run was already rerun once before the card was filed (#1072), and the
 flake and comment what was seen is a section of its own, because a sandboxed worker can neither rerun a
 run nor comment on one (#1071). A card that names the job
 still needs the step inside it, and a job's log on a public run needs an account while its check run's
-annotations do not: `scripts/verify.sh` reports the step it stopped in, with its exit status and
-duration, as an `::error::` annotation and in the job summary, so a red leg can be triaged from the run
-instead of from a log nobody without a session can open (#942). A test step that failed also names the
+annotations do not: both gates — `scripts/verify.sh` and its PowerShell twin `scripts/verify.ps1` —
+report the step they stopped in, with its exit status and duration, as an `::error::` annotation and in
+the job summary, so a red leg can be triaged from the run instead of from a log nobody without a
+session can open (#942, #1143). A test step that failed also names the
 tests it failed on, up to five of them, in the same annotations and summary, because naming only the
 step still leaves the red to the log: `verify (macos-latest, 2/2)` of run 44189133429 could be located
 and not attributed (#948). A pass that failed without naming a test at all — an aborted session, a
