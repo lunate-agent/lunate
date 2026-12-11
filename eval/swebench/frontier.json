@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "dataset": "SWE-bench/SWE-bench_Verified",
+  "split": "test",
+  "selection": "The 27 instances the #860 baseline attempted, the sample the #1044 frontier comparison ran; the ids are the committed 1044-frontier-luna summary's 'subset'.",
+  "instancesFile": "runs/1044-frontier-luna/instances.txt",
+  "models": [
+    {
+      "arm": "semantic-search-off",
+      "tool": "lunate",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "note": "The #1044 comparison's Lunate arm on the opencode-go subscription route: no framing, all tools, no prepared home, at the 50-step default."
+    },
+    {
+      "arm": "baseline",
+      "tool": "mini-swe-agent",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "pricing": {"input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125},
+      "note": "The mini-swe-agent arm of the #1044 comparison on the same model and route. The committed registry does not carry the opencode-go alias, so the definition pins the rate the baseline's model bills at."
+    }
+  ],
+  "limits": {
+    "maxCostUsd": 7.5,
+    "maxTimeSeconds": 1800
+  },
+  "instanceTimeoutSeconds": 1800,
+  "evaluationWorkers": 2,
+  "providerBalance": {
+    "opencode-go": {"url": "https://opencode.ai/inference/go/v1/usage", "kind": "quota"}
+  },
+  "baseline": {
+    "tool": "mini-swe-agent",
+    "version": "2.4.6",
+    "priceRegistry": "litellm-models.json",
+    "command": "mini-extra",
+    "stepLimit": 50,
+    "costLimitUsd": 7.5,
+    "models": {
+      "opencode-go/gpt-6-luna": "opencode_go/gpt-6-luna"
+    },
+    "env": {
+      "opencode-go/gpt-6-luna": {
+        "OPENCODE_GO_API_KEY": "OPENCODE_GO_API_KEY",
+        "OPENAI_API_BASE": "https://opencode.ai/inference/go/openai/v1",
+        "OPENAI_API_KEY": "OPENCODE_GO_API_KEY"
+      }
+    },
+    "apiBase": {
+      "opencode-go/gpt-6-luna": "https://opencode.ai/inference/go/openai/v1"
+    }
+  }
+}
