@@ -249,7 +249,10 @@ repository and nothing to rotate. Both packages carry a licence, the readme at t
 repository link: [`scripts/check-package-metadata.sh`](../../scripts/check-package-metadata.sh)
 opens the packed `.nupkg` and fails the verify gate, and the pack job before the push, when either
 package loses one — the 0.1.0 pages rendered with no licence and no introduction because nothing
-checked it. The tag
+checked it. The Windows gate reads the archive itself, with `[System.IO.Compression.ZipFile]`
+([`scripts/package-metadata.ps1`](../../scripts/package-metadata.ps1)), and hands the script the
+unpacked package: Git Bash ships no `unzip`, and a check that asks for one reports missing tooling
+as missing metadata (#1143). The tag
 does it, so the only manual step is proving the result:
 
 ```sh
