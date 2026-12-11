@@ -55,6 +55,14 @@
 
     <ItemGroup>
         <EmbeddedResource Include="system-prompt.md" LogicalName="Lunate.Coding.system-prompt.md" />
+        <!-- The prompt classes' overlays travel in the binary (ADR-0048): a release changes them,
+             never a file on disk, a setting or a remote source. A class without a file composes
+             the base alone, so the list stays exactly the overlays that ship. Each overlay is a
+             support file at the project root beside the base, as the layout rule asks. -->
+        <EmbeddedResource
+            Include="*-overlay.md"
+            LogicalName="Lunate.Coding.overlays.%(Filename)%(Extension)"
+        />
         <!-- The mode layers travel in the binary: a release changes a prompt, never a fetch (ADR-0048).
              The file sits beside the composer that appends it, so the section and its code are one folder. -->
         <EmbeddedResource

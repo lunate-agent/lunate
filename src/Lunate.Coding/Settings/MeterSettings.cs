@@ -88,10 +88,10 @@ internal static class MeterSettings
     internal static readonly IReadOnlyList<string> Modes = [InteractiveMode, PrintMode];
 
     /// <summary>The prompt classes ADR-0048 names; a settings row naming any other is refused.</summary>
-    internal static readonly IReadOnlyList<string> Classes = ["frontier", "standard", "small"];
+    internal static IReadOnlyList<string> Classes => PromptClasses.All;
 
     /// <summary>ADR-0048 decision 3's class for a model whose family is unknown.</summary>
-    internal const string DefaultClass = "standard";
+    internal const string DefaultClass = PromptClasses.Standard;
 
     /// <summary>The prompt-section name the layer record rides; no replay reads it.</summary>
     internal const string LayerSection = "meter-layers";
@@ -111,16 +111,8 @@ internal static class MeterSettings
     /// not take its class from the configured chat usage. Every frontend resolves this one call and
     /// hands it to the meter, so a class overlay row reaches a real run instead of only a test.
     /// </summary>
-    internal static string ResolvePromptClass(AgentSettings settings, string? selectedProfile)
-    {
-        ArgumentNullException.ThrowIfNull(settings);
-        return
-            selectedProfile is not null
-            && settings.Profiles.TryGetValue(selectedProfile, out ModelProfile? profile)
-            && profile.PromptClass is { } promptClass
-            ? promptClass
-            : DefaultClass;
-    }
+    internal static string ResolvePromptClass(AgentSettings settings, string? selectedProfile) =>
+        PromptClasses.ForProfile(settings, selectedProfile);
 
     /// <summary>
     /// The harness option for one resolved meter: null when neither layer runs, otherwise the text

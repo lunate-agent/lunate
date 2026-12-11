@@ -1001,14 +1001,36 @@ internal static class PrintMode
         // error before this point, so a resolution failure is a run error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
-        // The meter's layers are resolved once for the run, with the class of the chat profile
-        // this frontend selected; the model-context layer is off unless settings or an overlay
-        // turn it on. The session record rides the existing prompt-section entry, so print mode's
-        // session carries the layers without changing the format.
+        // The class the selected chat profile carries is composed before the harness is built.
+        // With routing on, the profile is only known per model call, so the harness callback
+        // recomposes and records it there; otherwise this build owns the record (ADR-0048).
+        PromptClasses.Selection promptClass = PromptClasses.Select(
+            settings,
+            chat.Profile?.Profile.Name
+        );
+        bool routed = settings.Decisions.Routing != DecisionMode.Off;
+        if (!routed)
+        {
+            SystemPrompt.RecordLayer(session, directives, promptClass);
+        }
+
+        string systemPrompt = SystemPrompt.Compose(
+            workspace,
+            ToolNames(),
+            PromptMode.Print,
+            directives,
+            promptClass: promptClass.Class,
+            printOverlay: settings.PrintOverlay
+        );
+
+        // The meter's layers are resolved once for the run, with the class this run composes the
+        // prompt with; the model-context layer is off unless settings or an overlay turn it on.
+        // The session record rides the existing prompt-section entry, so print mode's session
+        // carries the layers without changing the format.
         MeterResolution meter = MeterSettings.Resolve(
             settings,
             MeterSettings.PrintMode,
-            MeterSettings.ResolvePromptClass(settings, chat.Profile?.Profile.Name)
+            promptClass.Class
         );
         MeterSettings.Record(session, meter);
         var harnessOptions = new AgentHarnessOptions
@@ -1022,13 +1044,8 @@ internal static class PrintMode
             ApprovalsThreshold = settings.Decisions.ApprovalsThreshold,
             DecideTool = settings.Decisions.Tool,
             UsageModels = resolvedUsageModels,
-            SystemPrompt = SystemPrompt.Compose(
-                workspace,
-                ToolNames(),
-                PromptMode.Print,
-                directives,
-                printOverlay: settings.PrintOverlay
-            ),
+            SystemPrompt = systemPrompt,
+            SystemPromptForProfile = routed ? ComposeForProfile : null,
             PromptSections =
                 skills.Index.Text.Length > 0
                     ? [new AgentPromptSection("skills", skills.Index.Text)]
@@ -1152,6 +1169,26 @@ internal static class PrintMode
             }
 
             return names;
+        }
+
+        // Routing selects the profile after the request is built; this composes the class layer
+        // for the profile the call actually uses (the configured chat profile when it keeps it)
+        // and records that layer on the session.
+        string ComposeForProfile(string? routedProfile)
+        {
+            PromptClasses.Selection selection = PromptClasses.Select(
+                settings,
+                routedProfile ?? chat.Profile?.Profile.Name
+            );
+            SystemPrompt.RecordLayer(session, directives, selection);
+            return SystemPrompt.Compose(
+                workspace,
+                ToolNames(),
+                PromptMode.Print,
+                directives,
+                promptClass: selection.Class,
+                printOverlay: settings.PrintOverlay
+            );
         }
     }
 

@@ -472,13 +472,27 @@ internal static class AcpMode
         // composition error, not a degraded gate.
         IReadOnlyDictionary<string, UsageModelClient>? routingProfiles = ResolveRoutingProfiles();
 
+        // The class the selected chat profile carries is composed before the harness is built.
+        // With routing on, the profile is only known per model call, so the harness callback
+        // recomposes and records it there; otherwise this build owns the record (ADR-0048).
+        LaunchOptions composed = SystemPrompt.Directives(directives, session);
+        PromptClasses.Selection promptClass = PromptClasses.Select(
+            effective,
+            chat.Profile?.Profile.Name
+        );
+        bool routed = effective.Decisions.Routing != DecisionMode.Off;
+        if (!routed)
+        {
+            SystemPrompt.RecordLayer(session, composed, promptClass);
+        }
+
         // The meter's layers are resolved once for the run: the model-context layer is off unless
-        // settings or an overlay select it, and the class of the chat profile this frontend
-        // selected is what a class row matches. The session records the layers it ran with.
+        // settings or an overlay select it, and the class this build composes the prompt with is
+        // what a class row matches. The session records the layers it ran with.
         MeterResolution meter = MeterSettings.Resolve(
             effective,
             MeterSettings.InteractiveMode,
-            MeterSettings.ResolvePromptClass(effective, chat.Profile?.Profile.Name)
+            promptClass.Class
         );
         MeterSettings.Record(session, meter);
         var options = new AgentHarnessOptions
@@ -486,8 +500,10 @@ internal static class AcpMode
             SystemPrompt = SystemPrompt.Compose(
                 workspace,
                 ToolNames(),
-                SystemPrompt.Directives(directives, session)
+                composed,
+                promptClass: promptClass.Class
             ),
+            SystemPromptForProfile = routed ? ComposeForProfile : null,
             WorkingDirectory = workspace.WorktreeRoot,
             ToolOutputLimit = effective.ToolOutputLimit,
             SpillThresholdTokens = effective.SpillThresholdTokens,
@@ -608,6 +624,24 @@ internal static class AcpMode
             }
 
             return names;
+        }
+
+        // Routing selects the profile after the request is built; this composes the class layer
+        // for the profile the call actually uses (the configured chat profile when it keeps it)
+        // and records that layer on the session.
+        string ComposeForProfile(string? routedProfile)
+        {
+            PromptClasses.Selection selection = PromptClasses.Select(
+                effective,
+                routedProfile ?? chat.Profile?.Profile.Name
+            );
+            SystemPrompt.RecordLayer(session, composed, selection);
+            return SystemPrompt.Compose(
+                workspace,
+                ToolNames(),
+                composed,
+                promptClass: selection.Class
+            );
         }
     }
 }

@@ -25,6 +25,15 @@
       "note": "The tool-off arm plus the same kind of hint the semantic arm gets, pointing at the locators every arm has. Without it a win for tool-on-hint cannot be attributed to semantic_search rather than to the instruction to locate first."
     },
     {
+      "arm": "tool-off-small-class",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "promptClass": "small",
+      "note": "The same budget model as tool-off, with a prepared home that only sets the chat profile's promptClass to small, so the product's own small-class overlay (the locator line) is in the composed prompt and nothing is added to the question. Pairs with tool-off (the base prompt) and with tool-off-grep-hint (the same instruction in the question) to show the line holds the hint's gain from the prompt instead of from a per-run hint."
+    },
+    {
       "arm": "tool-on",
       "tier": "budget",
       "id": "opencode-go/deepseek-v4.1-flash",

@@ -888,7 +888,7 @@ public sealed partial class AgentHarness
     private async Task<ModelStreamResult> StreamModelAsync(
         string runId,
         AgentEventChannel channel,
-        IReadOnlyList<AgentPromptSection> sections,
+        List<AgentPromptSection> sections,
         IReadOnlyList<string>? activeTools,
         TurnMeter? meter,
         CancellationToken ct,
@@ -1009,6 +1009,23 @@ public sealed partial class AgentHarness
                 channel,
                 ct
             );
+            // Routing resolves the profile per model call, so a prompt layer the routed profile
+            // selects composes now rather than from the profile configured before the run. The
+            // host callback owns both the composition and its session record.
+            if (
+                _options.SystemPromptForProfile is { } systemPromptForProfile
+                && sections.Any(section =>
+                    string.Equals(section.Name, "system", StringComparison.Ordinal)
+                )
+            )
+            {
+                string routedPrompt = systemPromptForProfile(usageModel?.ProfileName);
+                ReplaceSystemPrompt(sections, request, routedPrompt);
+                requestUtf8 = _historyUtf8 + SystemPromptUtf8(sections);
+            }
+
+            // The meter is appended after the request is otherwise final, so the routed system
+            // prompt is what the model reads above it and the transient message stays last.
             AppendMeter(request, meter);
             // Style `inline` models embed their reasoning in the text stream (design D4); every
             // other model's text flows straight through.
@@ -1371,6 +1388,33 @@ public sealed partial class AgentHarness
 
     private static string MappedStopReason(ChatFinishReason? finishReason) =>
         finishReason == ChatFinishReason.Length ? StopReasons.Length : StopReasons.Stop;
+
+    /// <summary>
+    /// Replaces the composed system section and the request's system message with the prompt that
+    /// follows the routed profile. The request is built from the sections first, and hooks may have
+    /// added messages after it, so both copies move together; the section list is the one the next
+    /// request and compaction read.
+    /// </summary>
+    private static void ReplaceSystemPrompt(
+        List<AgentPromptSection> sections,
+        List<ChatMessage> request,
+        string prompt
+    )
+    {
+        int section = sections.FindIndex(item =>
+            string.Equals(item.Name, "system", StringComparison.Ordinal)
+        );
+        if (section >= 0)
+        {
+            sections[section] = new AgentPromptSection("system", prompt);
+        }
+
+        int message = request.FindIndex(item => item.Role == ChatRole.System);
+        if (message >= 0)
+        {
+            request[message] = new ChatMessage(ChatRole.System, prompt);
+        }
+    }
 
     private List<AgentPromptSection> InitialSections()
     {

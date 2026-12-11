@@ -217,37 +217,6 @@ public static partial class SettingsStore
     /// The profile's API-family override. A value that does not name a known family is refused by
     /// name with the supported set, so a typo never silently resolves to another endpoint.
     /// </summary>
-    /// <summary>
-    /// Reads the profile's prompt class. It must be one of ADR-0048's three classes: a typo would
-    /// otherwise silently never match a class overlay row, so it is refused at load with the
-    /// accepted values. A profile without the key resolves the unknown-model default,
-    /// <c>standard</c>.
-    /// </summary>
-    private static string? ReadProfilePromptClass(
-        JsonElement value,
-        string profile,
-        List<string> problems
-    )
-    {
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            problems.Add($"'profiles.{profile}.promptClass' must be a string");
-            return null;
-        }
-
-        string promptClass = value.GetString() ?? string.Empty;
-        if (!MeterSettings.Classes.Contains(promptClass, StringComparer.Ordinal))
-        {
-            problems.Add(
-                $"'profiles.{profile}.promptClass' names '{promptClass}'; the accepted values are "
-                    + string.Join(", ", MeterSettings.Classes)
-            );
-            return null;
-        }
-
-        return promptClass;
-    }
-
     private static string? ReadProfileFamily(
         JsonElement value,
         string profile,
@@ -271,6 +240,37 @@ public static partial class SettingsStore
         }
 
         return family;
+    }
+
+    /// <summary>
+    /// Reads the profile's prompt class. It must be one of ADR-0048's three classes: a typo would
+    /// otherwise silently never match a class overlay row, so it is refused at load with the
+    /// accepted values. A profile without the key resolves the unknown-model default,
+    /// <c>standard</c>.
+    /// </summary>
+    private static string? ReadProfilePromptClass(
+        JsonElement value,
+        string profile,
+        List<string> problems
+    )
+    {
+        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            problems.Add("'profiles." + profile + ".promptClass' must be a non-empty string");
+            return null;
+        }
+
+        string promptClass = value.GetString()!;
+        if (!PromptClasses.IsKnown(promptClass))
+        {
+            problems.Add(
+                $"'profiles.{profile}.promptClass' is '{promptClass}'; supported classes: "
+                    + string.Join(", ", PromptClasses.All)
+            );
+            return null;
+        }
+
+        return promptClass;
     }
 
     private static int? ReadProfileInt(

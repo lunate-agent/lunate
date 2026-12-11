@@ -278,7 +278,7 @@ public sealed class SettingsStoreMeterTests
             SettingsStore.Resolve(temp.File("settings.json"), _ => null)
         );
 
-        Assert.Contains("'profiles.main.promptClass' names 'huge'", exception.Message);
+        Assert.Contains("'profiles.main.promptClass' is 'huge'", exception.Message);
         Assert.Contains("frontier", exception.Message, StringComparison.Ordinal);
         Assert.Contains("standard", exception.Message, StringComparison.Ordinal);
         Assert.Contains("small", exception.Message, StringComparison.Ordinal);

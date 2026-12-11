@@ -31,6 +31,56 @@ public sealed class ModelRoutingDecisionTests
     }
 
     [Fact]
+    public async Task Routing_recomposes_the_system_prompt_for_the_routed_profile()
+    {
+        var configured = new ScriptedChatClient();
+        var fast = new ScriptedChatClient().Enqueue(
+            LoopScripts.Text("fast response"),
+            LoopScripts.Stop()
+        );
+        var decision = new ScriptedChatClient().Enqueue(
+            LoopScripts.Text(
+                """{"results":{"routing":{"answer":"fast","probabilities":{"default":0.1,"fast":0.9}}}}"""
+            ),
+            LoopScripts.Stop()
+        );
+        List<string?> composedFor = [];
+        var harness = new AgentHarness(
+            configured,
+            new ToolRegistry(),
+            new AgentHarnessOptions
+            {
+                SystemPrompt = "configured prompt",
+                RoutingMode = DecisionMode.Enforce,
+                UsageModels = new Dictionary<string, UsageModelClient>(StringComparer.Ordinal)
+                {
+                    ["chat"] = Model(configured, "default"),
+                    ["decision"] = Model(decision, "decision"),
+                },
+                RoutingProfiles = new Dictionary<string, UsageModelClient>(StringComparer.Ordinal)
+                {
+                    ["default"] = Model(configured, "default") with
+                    {
+                        Description = "General chat",
+                    },
+                    ["fast"] = Model(fast, "fast") with { Description = "Short latency" },
+                },
+                SystemPromptForProfile = profile =>
+                {
+                    composedFor.Add(profile);
+                    return $"prompt for {profile ?? "configured"}";
+                },
+            }
+        );
+
+        await AgentTestSupport.Run(harness);
+
+        Assert.Empty(configured.Requests);
+        Assert.Equal("prompt for fast", fast.Requests[0].Messages[0].Text);
+        Assert.Equal(new string?[] { "fast" }, composedFor);
+    }
+
+    [Fact]
     public async Task Acting_decision_routes_to_the_most_probable_profile()
     {
         DecisionRun run = await RunAsync(

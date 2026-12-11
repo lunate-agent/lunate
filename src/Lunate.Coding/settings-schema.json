@@ -277,14 +277,10 @@
     {
       "name": "profiles.*.promptClass",
       "type": "string",
-      "default": "unset",
+      "default": "standard",
       "scope": "user, project",
-      "allowed": [
-        "frontier",
-        "standard",
-        "small"
-      ],
-      "description": "The profile's prompt class, ADR-0048 decision 3's class axis; an overlay row or layer can match it. A profile without one resolves as `standard`, the unknown-model default. A project profile may set or override it."
+      "allowed": ["frontier", "standard", "small"],
+      "description": "The system prompt class the profile composes: `frontier`, `standard` or `small`, selecting the shipped class overlay added on top of the base prompt. Absent resolves to `standard`, which ships no overlay. A class changes prompt text only, never the tool set, a limit or the session format. A `meter.overlays` row's `class` axis matches this class."
     },
     {
       "name": "profiles.*.provider",

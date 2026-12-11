@@ -11,27 +11,34 @@ namespace Lunate.Coding;
 /// notes. Plain <see cref="string.Replace(string, string, StringComparison)"/> is used deliberately
 /// - braces in prose or in user instruction files must never throw, so no formatting engine is
 /// involved. Both the <c>AGENTS.md</c> blocks and the notes enter as one substituted value, so
-/// neither user text is rescanned for tokens.
+/// neither user text is rescanned for tokens. The prompt class's shipped overlay, when there is
+/// one, follows the base as its own section, and a print run's mode overlay follows that
+/// (ADR-0048's composition order).
 /// </summary>
 public static class SystemPrompt
 {
     /// <summary>The logical name of the embedded template resource.</summary>
     public const string EmbeddedResourceName = "Lunate.Coding.system-prompt.md";
 
+    /// <summary>The prompt-section name that carries the composed class layer.</summary>
+    private const string LayerSection = "prompt-class";
+
     /// <summary>Composes the prompt for a workspace; <paramref name="toolNames"/> is in registration order.</summary>
     public static string Compose(
         Workspace workspace,
         IReadOnlyList<string> toolNames,
         ShellResolver? shellResolver = null,
-        DateTimeOffset? now = null
-    ) => Compose(workspace, toolNames, PromptMode.Interactive, shellResolver, now);
+        DateTimeOffset? now = null,
+        string? promptClass = null
+    ) => Compose(workspace, toolNames, PromptMode.Interactive, shellResolver, now, promptClass);
 
     /// <summary>
-    /// Composes the base for a mode: interactive and ACP runs get the base alone — the bytes they
-    /// compose today — and a print run appends the <c>print</c> overlay section after the base with
-    /// the <c>AGENTS.md</c> chain and the notes already substituted, which is ADR-0048's fixed order.
-    /// The section is the <c>printOverlay</c> setting's, off by default, so a print run without the
-    /// row composes the base byte for byte (#1110 decision 1).
+    /// Composes the prompt for a mode: interactive and ACP runs get the base plus the selected
+    /// class's shipped overlay, and a print run appends the <c>print</c> overlay section after that,
+    /// with the <c>AGENTS.md</c> chain and the notes already substituted — ADR-0048's fixed order,
+    /// base then class then mode. Both layers are opt-in: the class composes only when the selected
+    /// profile names one that ships an overlay, and the mode section is the <c>printOverlay</c>
+    /// setting's, so a run with neither composes the base byte for byte (#1110 decision 1).
     /// </summary>
     internal static string Compose(
         Workspace workspace,
@@ -39,6 +46,7 @@ public static class SystemPrompt
         PromptMode mode,
         ShellResolver? shellResolver = null,
         DateTimeOffset? now = null,
+        string? promptClass = null,
         bool printOverlay = false
     )
     {
@@ -68,6 +76,14 @@ public static class SystemPrompt
             .Replace("{date}", date, StringComparison.Ordinal)
             .Replace("{agents}", project, StringComparison.Ordinal)
             .TrimEnd();
+        // ADR-0048's composition order: the base, then the class's shipped overlay when the
+        // selected profile names one, then the mode overlay a print run with its row selects.
+        string classOverlay = ReadClassOverlay(promptClass).Trim();
+        if (classOverlay.Length > 0)
+        {
+            composed += "\n\n" + classOverlay;
+        }
+
         return mode == PromptMode.Print && printOverlay
             ? composed + "\n\n" + PrintOverlay.Text()
             : composed;
@@ -83,14 +99,25 @@ public static class SystemPrompt
         IReadOnlyList<string> toolNames,
         LaunchOptions directives,
         ShellResolver? shellResolver = null,
-        DateTimeOffset? now = null
-    ) => Compose(workspace, toolNames, PromptMode.Interactive, directives, shellResolver, now);
+        DateTimeOffset? now = null,
+        string? promptClass = null
+    ) =>
+        Compose(
+            workspace,
+            toolNames,
+            PromptMode.Interactive,
+            directives,
+            shellResolver,
+            now,
+            promptClass
+        );
 
     /// <summary>
     /// Composes the prompt for a mode with the launch directives (design D5): a replacement
-    /// <c>system</c> directive is the whole prompt — the mode overlay included — an <c>append</c>
-    /// directive is one section after that, and neither leaves the bytes unchanged. The
-    /// <c>printOverlay</c> row gates the overlay section, as on the plain overload.
+    /// <c>system</c> directive is the whole prompt — the class and mode overlays included — an
+    /// <c>append</c> directive is one section after that, and neither leaves the bytes unchanged.
+    /// The <c>printOverlay</c> row gates the mode section and the profile's class gates the class
+    /// section, as on the plain overload.
     /// </summary>
     internal static string Compose(
         Workspace workspace,
@@ -99,16 +126,17 @@ public static class SystemPrompt
         LaunchOptions directives,
         ShellResolver? shellResolver = null,
         DateTimeOffset? now = null,
+        string? promptClass = null,
         bool printOverlay = false
     )
     {
         ArgumentNullException.ThrowIfNull(directives);
 
         // The replacement is the caller's whole contract: no template, no tool conventions and no
-        // mode layer. An append still follows it, so both explicit flags are honoured.
+        // layer of either kind. An append still follows it, so both explicit flags are honoured.
         string composed = directives.SystemPrompt is { } replacement
             ? replacement
-            : Compose(workspace, toolNames, mode, shellResolver, now, printOverlay);
+            : Compose(workspace, toolNames, mode, shellResolver, now, promptClass, printOverlay);
         return directives.AppendSystemPrompt is { } appended
             ? composed + "\n\n" + appended
             : composed;
@@ -198,6 +226,45 @@ public static class SystemPrompt
     }
 
     /// <summary>
+    /// Records the prompt layers a composition ran with (ADR-0048 decision 5) as a
+    /// <c>prompt-class</c> prompt section: the class layer's resolved name and whether the profile
+    /// chose it or a default named it. Only a layer that contributed text is recorded — a class
+    /// that ships no overlay adds no section to the prompt, so it adds none to the session either,
+    /// and the composition of an unset class stays byte for byte what it was, session included. The
+    /// entry rides the existing prompt-section record, so the session format does not move, and it
+    /// is never replayed as instruction — a resume recomposes from the current binary and records
+    /// the layers it now runs with. A replacement directive composes no layer, so it records none.
+    /// The section is appended only when it differs from the last one, so a recomposition with the
+    /// same layer adds no duplicate and one that resolves a different record appends the new one.
+    /// </summary>
+    internal static void RecordLayer(
+        Session? session,
+        LaunchOptions directives,
+        PromptClasses.Selection selection
+    )
+    {
+        ArgumentNullException.ThrowIfNull(directives);
+        if (
+            session is null
+            || directives.SystemPrompt is not null
+            || !PromptClasses.ShipsOverlay(selection.Class)
+        )
+        {
+            return;
+        }
+
+        SessionPromptSectionEntry? last = session
+            .Entries.OfType<SessionPromptSectionEntry>()
+            .LastOrDefault(entry =>
+                string.Equals(entry.Section, LayerSection, StringComparison.Ordinal)
+            );
+        if (last is null || !string.Equals(last.Text, selection.Record, StringComparison.Ordinal))
+        {
+            session.AppendPromptSection(LayerSection, selection.Record);
+        }
+    }
+
+    /// <summary>
     /// The effective directives for a run: an explicit CLI directive wins over the latest recorded
     /// section, which wins over the composed prompt (design D5).
     /// </summary>
@@ -228,6 +295,31 @@ public static class SystemPrompt
             throw new InvalidOperationException(
                 $"The embedded resource '{EmbeddedResourceName}' was not found."
             );
+        }
+
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>
+    /// The class overlay a prompt class ships, or empty when that class ships none. Only a shipped
+    /// overlay adds text, so an unset, <c>standard</c> or unknown class composes the base alone; a
+    /// shipped overlay that is missing from the assembly fails loudly rather than silently
+    /// shipping a class without its text.
+    /// </summary>
+    private static string ReadClassOverlay(string? promptClass)
+    {
+        string resolved = PromptClasses.Resolve(promptClass);
+        if (!PromptClasses.ShipsOverlay(resolved))
+        {
+            return "";
+        }
+
+        string name = PromptClasses.ResourceName(resolved);
+        using Stream? stream = typeof(SystemPrompt).Assembly.GetManifestResourceStream(name);
+        if (stream is null)
+        {
+            throw new InvalidOperationException($"The embedded resource '{name}' was not found.");
         }
 
         using var reader = new StreamReader(stream);

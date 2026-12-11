@@ -141,12 +141,14 @@ container: Lunate CLI
 
 - **The run's class comes from the chat profile the run selected.** `profiles.<id>.promptClass`
   joins the profile schema (ADR-0048 decision 3), and `MeterSettings.ResolvePromptClass` reads the
-  profile the frontend actually selected for the run — the one resolved from `usages.chat`,
-  `--model` or the routing consumer — defaulting to `standard` for the profile that names none.
-  Every frontend passes that selected profile's name, never a usage read beside it, so a run that
-  selected another profile does not take the configured chat usage's class. The alternative was to
-  leave the class axis test-only until the layer composer lands, which the first review correctly
-  refused: production configuration could not switch the meter by class.
+  profile the frontend actually selected for the run — the one resolved from `usages.chat`, `--model`
+  or an interactive `/model` — defaulting to `standard` for the profile that names none. Every
+  frontend passes that selected profile's name, never a usage read beside it, so a run built on
+  another profile does not take the configured chat usage's class. A routing decision selects the
+  prompt's class layer per model call and does not re-resolve the meter the run was built with; the
+  meter is resolved once so the footer, the request layer and the session record agree on one text.
+  The alternative was to leave the class axis test-only until the layer composer lands, which the
+  first review correctly refused: production configuration could not switch the meter by class.
 - **The layer record rides the prompt-section entry.** When the model meter runs (or either meter
   layer was explicitly selected), the session appends a `meter-layers` prompt-section entry whose
   text names each contributing layer in order, marks it defaulted or chosen, and states both layers'

@@ -39,10 +39,12 @@ then a shipped class overlay, then a shipped mode overlay, then the plain keys �
 then the user's overlay rows in file order, then the project's overlay rows in file order. A layer
 that names a field replaces the earlier value of that field, and a layer that names none leaves it
 unchanged. A row's class axis SHALL match only when the run's class is equal, and the run's class
-SHALL be the `profiles.<id>.promptClass` of the chat profile the run actually selected — including
-a profile selected by `--model` or by the routing consumer — or `standard` when that profile names
-none, so a class row reaches a production run and a run that selected another profile does not take
-the configured chat usage's class. Its mode axis SHALL match the mode the run launched in.
+SHALL be the `profiles.<id>.promptClass` of the chat profile the run's frontend selected —
+including a profile chosen by `--model` or by an interactive `/model`, which rebuilds the run —
+or `standard` when that profile names none, resolved once when the run is built, so a class row
+reaches a production run and a run built on another profile does not take the configured chat
+usage's class. A routing decision selects the prompt's class layer per model call and SHALL NOT
+re-resolve a meter the run already resolved. Its mode axis SHALL match the mode the run launched in.
 The setting is display and context only: it SHALL NOT change tokens, budgets, approvals or the cost
 limit, and it SHALL NOT change the session format.
 
@@ -58,6 +60,21 @@ limit, and it SHALL NOT change the session format.
   `enabled` to false
 - **WHEN** the meter resolves for a run of class `small` and for a run of class `frontier`
 - **THEN** the `small` run's model layer is off and the `frontier` run's model layer is on
+
+#### Scenario: A profile's prompt class resolves the meter's class
+
+- **GIVEN** a settings file whose selected chat profile names `promptClass` `small`
+- **WHEN** a run on that profile resolves its meter
+- **THEN** a `meter.overlays` row naming `class: "small"` applies, and a row naming `frontier` does
+  not
+
+#### Scenario: Another selected profile's class wins over the chat usage
+
+- **GIVEN** a settings file whose `usages.chat` names a `frontier` profile and whose second profile
+  names `small`
+- **WHEN** a run selects the second profile by `--model` and resolves its meter
+- **THEN** a `meter.overlays` row naming `class: "small"` applies, and a row naming `frontier` does
+  not
 
 #### Scenario: A mode overlay changes the text
 
@@ -146,55 +163,3 @@ limit, and it SHALL NOT change the session format.
 - **WHEN** settings resolve with that project file
 - **THEN** the project's text replaces the user's and the project's row composes after the user's,
   so the project's correction wins for the mode it names
-
-### Requirement: Prompt class selection
-
-A model profile SHALL accept `profiles.<id>.promptClass`, whose value SHALL be one of `frontier`,
-`standard` and `small`; any other value SHALL be rejected at load naming the key and the three
-accepted values. The key SHALL be accepted at both the user and the project scope, so a project
-layer may set or override the class for its profiles. A profile without the key SHALL resolve as
-`standard`, ADR-0048 decision 3's unknown-model default, and the settings reference SHALL list the
-key with that default.
-
-The run's prompt class SHALL be the `promptClass` of the chat profile the run actually selected —
-the profile the frontend resolved for the run, including a profile selected by `--model` or by the
-routing consumer — and `standard` when that profile names none or when no selected profile carries
-one. Every frontend SHALL resolve that class from the profile it selected and hand it to the meter,
-never from a usage read beside the selection, so a `meter.overlays` row whose `class` axis matches
-the run's class applies to a real run rather than only to an injected test table, and a run that
-selected another profile does not take the configured `usages.chat` profile's class.
-
-#### Scenario: A profile's prompt class resolves the meter's class
-
-- **GIVEN** a settings file whose selected chat profile names `promptClass` `small`
-- **WHEN** a run on that profile resolves its meter
-- **THEN** a `meter.overlays` row naming `class: "small"` applies, and a row naming `frontier` does
-  not
-
-#### Scenario: Another selected profile's class wins over the chat usage
-
-- **GIVEN** a settings file whose `usages.chat` names a `frontier` profile and whose second profile
-  names `small`
-- **WHEN** a run selects the second profile (by `--model` or by a routing selection) and resolves
-  its meter
-- **THEN** a `meter.overlays` row naming `class: "small"` applies, and a row naming `frontier` does
-  not
-
-#### Scenario: A profile without a class is standard
-
-- **GIVEN** a settings file whose selected chat profile has no `promptClass`
-- **WHEN** the run's class is resolved
-- **THEN** it is `standard`
-
-#### Scenario: An unknown prompt class is refused by its key
-
-- **GIVEN** a settings file with `"profiles": { "main": { "promptClass": "huge" } }`
-- **WHEN** settings are resolved
-- **THEN** one error names `profiles.main.promptClass` and the accepted values, and no settings are
-  applied
-
-#### Scenario: A project profile may override the class
-
-- **GIVEN** a project settings file whose profile sets `promptClass` over a user profile
-- **WHEN** settings resolve with that project file
-- **THEN** the project's class is the profile's effective class

@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
-"""Run the four prose doc-search arms on the fixed question set.
+"""Run the five prose doc-search arms on the fixed question set.
 
 The SWE-bench orchestrator (``scripts/eval/swebench_run.py``) decides the code case; this harness
 decides the prose case: questions whose answers are a requirement, a decision or a doc section in
-this repository. It runs one question set under four arms — ``semantic_search`` off, off with an
-explicit hint to locate with ``grep``/``find`` first, on, and on with an explicit hint to locate
-with the tool first — and records, per question and per arm, whether the expected file and section
-were found, the steps, the input and output tokens, the spend and the ``semantic_search`` call
-count.
+this repository. It runs one question set under five arms — ``semantic_search`` off, off with an
+explicit hint to locate with ``grep``/``find`` first, off with the product's ``small`` prompt class
+carrying that instruction in the composed prompt, on, and on with an explicit hint to locate with
+the tool first — and records, per question and per arm, whether the expected file and section were
+found, the steps, the input and output tokens, the spend and the ``semantic_search`` call count.
 
 The configuration is data in ``eval/doc-search/run.json``, and the summary embeds it, so the numbers
-travel with the arms, model ids, embeddings model, hint and cap that produced them. A hint is read
-by what it points at: an off arm may carry a grep hint, a hint that points at ``semantic_search``
-needs the tool on, and the summary records the locator each arm's hint names.
+travel with the arms, model ids, embeddings model, hint, prompt class and cap that produced them. A
+hint is read by what it points at: an off arm may carry a grep hint, a hint that points at
+``semantic_search`` needs the tool on, and the summary records the locator each arm's hint names.
+The class arm's prepared home sets a prompt class and nothing else, so its instruction is the one
+the product ships rather than one the harness writes into the question.
 
 Examples:
   python3 scripts/eval/doc_search.py --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
@@ -34,9 +36,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from swebench_run_support import (  # noqa: E402
     arm_chat_model,
+    arm_credential_for,
     arm_credentials,
     arm_id,
     embeddings_model_id,
+    load_presets,
+    preset_entry_fields,
+    provider_preset,
     semantic_search_home_files,
     semantic_search_preflight_command,
     semantic_search_probe_command,
@@ -61,9 +67,14 @@ GREP_LOCATOR = "grep"
 ARM_HINTS: dict[str, str | None] = {
     "tool-off": None,
     "tool-off-grep-hint": GREP_LOCATOR,
+    "tool-off-small-class": None,
     "tool-on": None,
     "tool-on-hint": SEMANTIC_LOCATOR,
 }
+# The arms whose prepared home sets a prompt class instead of a tool: the locator instruction then
+# travels in the product's composed system prompt, not in the question text (#1111).
+ARM_CLASSES: dict[str, str] = {"tool-off-small-class": "small"}
+PROMPT_CLASSES = ("frontier", "standard", "small")
 ARM_NAMES = tuple(ARM_HINTS)
 REQUIRED_ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
 HINT_ARM_NAMES = tuple(name for name, locator in ARM_HINTS.items() if locator)
@@ -129,8 +140,8 @@ def validate_definition(definition: dict) -> None:
     missing = [name for name in REQUIRED_ARM_NAMES if name not in ids]
     if missing:
         raise ValueError(
-            "run.json must name exactly the arms tool-off, tool-on and tool-on-hint and may add "
-            "tool-off-grep-hint; missing " + ", ".join(missing)
+            "run.json must name the arms tool-off, tool-on and tool-on-hint and may add "
+            "tool-off-grep-hint and tool-off-small-class; missing " + ", ".join(missing)
         )
     if len(set(ids)) != len(ids):
         raise ValueError("run.json names an arm twice")
@@ -159,6 +170,7 @@ def validate_definition(definition: dict) -> None:
             if not embeddings.get("credential"):
                 raise ValueError(f"arm '{name}' must name the embeddings credential variable")
         validate_hint(name, hint)
+        validate_prompt_class(name, model.get("promptClass"))
     on = {
         name: embeddings_model_id(model)
         for name, model in by_arm.items()
@@ -219,6 +231,83 @@ def validate_hint(name: str, hint: str) -> None:
         raise ValueError(
             f"arm '{name}' carries a hint that points at {named[0]}; its hint must name {expected}"
         )
+
+
+def prompt_class(model: dict) -> str | None:
+    """The prompt class an arm's prepared home sets, or None when the arm carries none."""
+    value = model.get("promptClass")
+    return value if isinstance(value, str) and value else None
+
+
+def validate_prompt_class(name: str, value: object) -> None:
+    """Only the class arm carries a class, and it must name one the product ships.
+
+    The class lives on the profile the arm's prepared home configures, so an arm without a home
+    for it would run with the base prompt and quietly measure nothing.
+    """
+    expected = ARM_CLASSES.get(name)
+    if expected is None:
+        if value is not None:
+            raise ValueError(
+                f"arm '{name}' names a promptClass but is not a class arm; only "
+                + ", ".join(f"'{arm}'" for arm in ARM_CLASSES)
+                + " do"
+            )
+        return
+    if value not in PROMPT_CLASSES:
+        raise ValueError(
+            f"arm '{name}' must name its promptClass, one of "
+            + ", ".join(PROMPT_CLASSES)
+            + f"; got {value!r}"
+        )
+
+
+def class_home_files(model: dict, presets: dict[str, dict] | None = None) -> dict[str, dict]:
+    """The prepared home a class arm runs with: the chat profile's class and nothing else.
+
+    The home configures the chat usage, so the arm is launched **without** ``--model`` and the
+    product runs the profile the home names — the only way a class reaches the composed prompt,
+    because a profile name may not contain ``/`` and so cannot be the model id. The home names no
+    ``tools.extra`` and no ``usages.embeddings``, so the arm runs with the same tool set as
+    ``tool-off``; the provider entry is the preset's own endpoints with the arm's credential as an
+    ``env:`` reference, and the model is the definition's own chat model.
+    """
+    prompt_class_value = prompt_class(model)
+    if prompt_class_value is None:
+        raise ValueError("only a class arm carries a prepared home")
+    chat = arm_chat_model(model)
+    kind = provider_preset(chat)
+    presets = load_presets() if presets is None else presets
+    preset = presets.get(kind)
+    if preset is None:
+        raise ValueError(f"model '{chat}' names provider '{kind}', which is not a preset")
+    entry: dict = {
+        "name": f"bench-{kind}",
+        "kind": kind,
+        "credentialReference": f"env:{arm_credential_for(model, 'chat')}",
+    }
+    entry.update(preset_entry_fields(preset))
+    return {
+        "settings.json": {
+            "schemaVersion": 2,
+            "profiles": {
+                "bench-chat": {
+                    "provider": entry["name"],
+                    "model": chat,
+                    "promptClass": prompt_class_value,
+                }
+            },
+            "usages": {"chat": "bench-chat"},
+        },
+        "providers.json": {"schemaVersion": 1, "providers": [entry]},
+    }
+
+
+def arm_home_files(model: dict) -> dict[str, dict] | None:
+    """The prepared home an arm runs with, or None when it runs with no home at all."""
+    if model.get("semanticSearch") == "on":
+        return semantic_search_home_files(model)
+    return class_home_files(model) if prompt_class(model) else None
 
 
 def load_questions(definition: dict, path: Path | None = None) -> list[dict]:
@@ -296,7 +385,11 @@ def run_question(
 ) -> dict:
     question_dir.mkdir(parents=True, exist_ok=True)
     prompt = prompt_for(definition, model, question)
-    command = [*lunate, "--model", arm_chat_model(model), "-p", "--json", "--yolo"]
+    command = [*lunate, "-p", "--json", "--yolo"]
+    if not prompt_class(model):
+        # A class arm's home configures the chat usage, so its model comes from the profile the
+        # home names; every other arm names the definition's model on the command line.
+        command += ["--model", arm_chat_model(model)]
     if remaining > 0:
         command += ["--max-cost", format(remaining, ".6f")]
     command.append(prompt)
@@ -346,6 +439,7 @@ def run_question(
         "arm": arm_id(model),
         "hint": model.get("hint"),
         "hintLocator": hint_locator(model.get("hint") or ""),
+        "promptClass": prompt_class(model),
         "fileFound": file_found,
         "sectionFound": section_found,
         "resolved": file_found and section_found,
@@ -582,8 +676,9 @@ def run_arm(
     home = run_dir / "lunate-home" / arm_id(model)
     arm_env = dict(environ)
     arm_env.pop("LUNATE_HOME", None)
-    if model.get("semanticSearch") == "on":
-        for name, contents in semantic_search_home_files(model).items():
+    home_files = arm_home_files(model)
+    if home_files is not None:
+        for name, contents in home_files.items():
             write_text_lf(home / name, json.dumps(contents, indent=2) + "\n")
         arm_env["LUNATE_HOME"] = str(home)
 
@@ -622,6 +717,7 @@ def summarize_arm(model: dict, rows: list[dict]) -> dict:
         "embeddings": embeddings_model_id(model),
         "hint": model.get("hint"),
         "hintLocator": hint_locator(model.get("hint") or ""),
+        "promptClass": prompt_class(model),
         "questions": len(rows),
         "resolved": resolved,
         "spendUsd": spend,
@@ -645,27 +741,30 @@ def render_markdown(summary: dict) -> str:
         + (f"${summary['totalSpendUsd']:.4f}." if summary["totalSpendUsd"] is not None else "unknown.")
         + (" The cap stopped the run." if summary["capReached"] else ""),
         "",
-        "| Arm | Model | Tool | Hint | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Arm | Model | Tool | Hint | Class | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unknown" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
         per = "unknown" if arm["costPerResolvedUsd"] is None else f"${arm['costPerResolvedUsd']:.4f}"
         lines.append(
             f"| `{arm['armId']}` | `{arm['model']}` | {arm['semanticSearch']} | "
-            f"{arm['hintLocator'] or 'none'} | "
+            f"{arm['hintLocator'] or 'none'} | {arm['promptClass'] or 'default'} | "
             f"{arm['resolved']}/{arm['questions']} | {spend} | {arm['steps']} | "
             f"{arm['inputTokens']} / {arm['outputTokens']} | {arm['semanticSearchCalls']} | {per} |"
         )
     lines += ["", "## Per question", ""]
-    lines.append("| Question | Arm | Hint | File | Section | Steps | In / out | Spend | Search |")
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append(
+        "| Question | Arm | Hint | Class | File | Section | Steps | In / out | Spend | Search |"
+    )
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for arm in summary["arms"]:
         for row in arm["instances"]:
             found = f"{row['file']} / {row['section']}" if row["resolved"] else "not found"
             spend = "unknown" if row["spendUsd"] is None else f"${row['spendUsd']:.4f}"
             lines.append(
-                f"| `{row['id']}` | `{row['arm']}` | {row['hintLocator'] or 'none'} | {found} | "
+                f"| `{row['id']}` | `{row['arm']}` | {row['hintLocator'] or 'none'} | "
+                f"{row['promptClass'] or 'default'} | {found} | "
                 f"{row['steps']} | {row['inputTokens']} / {row['outputTokens']} | {spend} | "
                 f"{row['semanticSearchCalls']} |"
             )

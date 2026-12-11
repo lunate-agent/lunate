@@ -35,9 +35,10 @@ the run's monotonic clock) but never shows them.
   the meter runs is a layer effect ADR-0048 decision 2 names — with the project's fields replacing
   the user's and its rows composing after the user's.
 - The **run's class** is the `profiles.<id>.promptClass` (`frontier`, `standard` or `small`) of the
-  chat profile the run actually selected — including a profile selected by `--model` or by the
-  routing consumer — defaulting to `standard` as ADR-0048 decision 3 says, so a class overlay row
-  applies to a real run rather than only to an injected table.
+  chat profile the run selected — including a profile selected by `--model` or by `/model` —
+  defaulting to `standard` as ADR-0048 decision 3 says, so a class overlay row applies to a real run
+  rather than only to an injected table. The meter resolves it once, when the run is built; a routed
+  selection changes the prompt's class layer per model call and not the meter's class.
 - The session **records the meter layers it ran with**: each contributing layer by name, in
   composition order, defaulted or chosen, both layers' final on/off (the model-context layer and
   the TUI layer), riding the existing prompt-section entry under `meter-layers`. An explicitly set

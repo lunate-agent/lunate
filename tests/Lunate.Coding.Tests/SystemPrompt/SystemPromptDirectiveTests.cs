@@ -67,4 +67,49 @@ public sealed class SystemPromptDirectiveTests
 
         Assert.Equal("Replace everything.\n\nAppend after the replacement.", prompt);
     }
+
+    [Fact]
+    public void A_replacement_directive_drops_the_class_overlay()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+        var directives = new LaunchOptions { SystemPrompt = "Use only the caller's contract." };
+
+        string prompt = SystemPrompt.Compose(
+            workspace,
+            Tools,
+            directives,
+            Shell,
+            Now,
+            promptClass: PromptClasses.Small
+        );
+
+        Assert.Equal("Use only the caller's contract.", prompt);
+    }
+
+    [Fact]
+    public void The_class_overlay_precedes_an_appended_directive()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+        var directives = new LaunchOptions { AppendSystemPrompt = "Keep answers short." };
+
+        string prompt = SystemPrompt.Compose(
+            workspace,
+            Tools,
+            directives,
+            Shell,
+            Now,
+            promptClass: PromptClasses.Small
+        );
+
+        int overlay = prompt.IndexOf(
+            "find the file that owns it first",
+            StringComparison.OrdinalIgnoreCase
+        );
+        int appended = prompt.IndexOf("Keep answers short.", StringComparison.Ordinal);
+        Assert.True(overlay > 0, "the class overlay was not composed");
+        Assert.True(appended > overlay, "the appended directive must stay last");
+        Assert.EndsWith("Keep answers short.", prompt, StringComparison.Ordinal);
+    }
 }

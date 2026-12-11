@@ -12,7 +12,7 @@ public sealed partial class AgentHarness
     private async Task<ModelStreamResult> StreamModelWithRetriesAsync(
         string runId,
         AgentEventChannel channel,
-        IReadOnlyList<AgentPromptSection> sections,
+        List<AgentPromptSection> sections,
         IReadOnlyList<string>? activeTools,
         TurnMeter? meter,
         CancellationToken ct
