@@ -149,15 +149,18 @@ container: Lunate CLI
   meter is resolved once so the footer, the request layer and the session record agree on one text.
   The alternative was to leave the class axis test-only until the layer composer lands, which the
   first review correctly refused: production configuration could not switch the meter by class.
-- **The layer record rides the prompt-section entry.** When the model meter runs (or either meter
-  layer was explicitly selected), the session appends a `meter-layers` prompt-section entry whose
-  text names each contributing layer in order, marks it defaulted or chosen, and states both layers'
-  final on/off — the model-context layer and the TUI layer. An explicitly set `meter.footer` is a
-  layer of its own, so a footer-only run records it and its resolved state. No new entry type, no
-  version bump, and the per-turn meter text and numbers never enter the session. An unconfigured run
-  records nothing, so golden sessions and unmetered session bytes are untouched. `/session` prints
-  the latest record without a model call; ADR-0048 decision 5 leaves the layer text out of the
-  record and has a resume recompose and record again.
+- **The layer record rides the prompt-section entry.** The session appends a `meter-layers`
+  prompt-section entry whose text names each contributing layer in order, marks it defaulted or
+  chosen, and states both layers' final on/off — the model-context layer and the TUI layer. A
+  shipped default that contributes is one of those layers: the TUI layer is on by default, so an
+  interactive run with no meter setting still records `meter.footer` as defaulted, because a run
+  that shows the meter did run with that layer (ADR-0048 decision 5). An explicitly set
+  `meter.footer` is a layer of its own, so a footer-only run records it and its resolved state. No
+  new entry type, no version bump, and the per-turn meter text and numbers never enter the session.
+  A print run with no meter setting records nothing: it has no footer to show and its model layer
+  stays off, so no layer ran and golden sessions and unmetered print session bytes are untouched.
+  `/session` prints the latest record without a model call; ADR-0048 decision 5 leaves the layer
+  text out of the record and has a resume recompose and record again.
 
 ## Measurement
 

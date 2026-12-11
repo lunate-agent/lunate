@@ -41,10 +41,12 @@ the run's monotonic clock) but never shows them.
   selection changes the prompt's class layer per model call and not the meter's class.
 - The session **records the meter layers it ran with**: each contributing layer by name, in
   composition order, defaulted or chosen, both layers' final on/off (the model-context layer and
-  the TUI layer), riding the existing prompt-section entry under `meter-layers`. An explicitly set
-  `meter.footer` is itself a recorded layer, so a footer-only run records it. `/session` prints the
-  record without a model call. An unconfigured run records nothing, so an unmetered session's
-  entries stay as they were.
+  the TUI layer), riding the existing prompt-section entry under `meter-layers`. A shipped default
+  that contributes is recorded as defaulted, so an unconfigured interactive run records its
+  default-on footer layer; an explicitly set `meter.footer` is itself a recorded layer, so a
+  footer-only run records it. `/session` prints the record without a model call. A print run with
+  no meter setting records nothing, because it shows no footer and its model layer stays off, so an
+  unmetered print session's entries stay as they were.
 - An unpriced turn reads `unpriced`, never `$0`; a spend that is below `$0.0001` reads `<$0.0001`,
   the cost footer's existing formats.
 - `adr/0048-prompt-overlays.md`'s Context sentence is corrected: decision 7 scopes the 1,000-token

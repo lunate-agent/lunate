@@ -171,6 +171,14 @@ internal static class MeterSettings
             Apply(overlay, mode, promptClass, chosen: false, ref modelEnabled, ref text, layers);
         }
 
+        // The shipped TUI layer is on, and an interactive run really does show it, so it is a layer
+        // that contributed and the record names it — defaulted, not silent (ADR-0048 decision 5).
+        // Print mode has no footer to show, so its default contributes nothing and records nothing.
+        if (mode == InteractiveMode && settings.MeterFooter is null)
+        {
+            layers.Add(new MeterLayer("meter.footer", Chosen: false));
+        }
+
         // The configured layers: the plain keys say the value for every run, the rows narrow it, so
         // a correction of a plain default composes last and wins for the class or mode it names. The
         // project's fields and rows were merged after the user's, so a project correction wins.
@@ -207,10 +215,11 @@ internal static class MeterSettings
 
     /// <summary>
     /// Records the resolved layers on the session, riding the existing prompt-section entry so the
-    /// session format does not change. A run that composed no meter layer (the shipped default,
-    /// unconfigured) records nothing, which keeps an unmetered session's bytes as they were; an
-    /// explicitly selected layer — the model layer or the footer — is recorded, because the run did
-    /// resolve that layer, and the record states both layers' final on/off either way.
+    /// session format does not change. It records the shipped defaults too when they contribute —
+    /// an interactive run's default-on footer is a layer that ran, so a run that configured nothing
+    /// still records it and both layers' final on/off. Only a run in which no layer contributed at
+    /// all records nothing, and that is print mode with no meter setting: it has no footer to show
+    /// and its model layer stays off, so its bytes are the unmetered ones.
     /// </summary>
     internal static void Record(Session? session, MeterResolution resolved)
     {

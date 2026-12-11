@@ -744,11 +744,35 @@ public sealed class InteractiveSessionCommandTests
 
         // The record rides the existing prompt-section entry and prints without a model call.
         Assert.Contains(
-            "meter layers: meter (chosen); model on; footer on",
+            "meter layers: meter.footer (defaulted), meter (chosen); model on; footer on",
             report,
             StringComparison.Ordinal
         );
         Assert.Single(host.Client.Requests);
+
+        host.Console.Complete();
+        await run;
+    }
+
+    [Fact]
+    public async Task Session_records_the_defaulted_footer_an_unconfigured_run_ran_with()
+    {
+        using var host = new InteractiveSessionHost();
+        host.Scrollback.Profile.Width = 400;
+        host.Client.Enqueue(Usage(1000, 500), Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+        await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+        await RunOneTurnAsync(host);
+
+        // Nothing configured the meter, yet the run did show the default-on footer: the session
+        // names that defaulted layer and both final states instead of dropping the record.
+        string path = Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl"));
+        Assert.Contains(
+            "meter layers: meter.footer (defaulted); model off; footer on",
+            File.ReadAllText(path),
+            StringComparison.Ordinal
+        );
 
         host.Console.Complete();
         await run;

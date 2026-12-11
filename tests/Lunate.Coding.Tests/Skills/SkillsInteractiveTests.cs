@@ -524,7 +524,8 @@ public sealed class SkillsInteractiveTests
 
         string path = Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl"));
         SessionPromptSectionEntry section = Assert.Single(
-            Session.Load(path).Entries.OfType<SessionPromptSectionEntry>()
+            Session.Load(path).Entries.OfType<SessionPromptSectionEntry>(),
+            entry => entry.Section == "skills"
         );
         Assert.Equal("skills", section.Section);
         Assert.Contains("- greek:", section.Text, StringComparison.Ordinal);

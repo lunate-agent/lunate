@@ -42,7 +42,7 @@
 - [x] 7.1 Split the meter into an independent model-context layer (`meter.enabled`, default `false`) and TUI layer (`meter.footer`, default `true`); a footer-only meter observes without appending, and `TurnMeterOptions.AppendToRequest` carries the model layer.
 - [x] 7.2 Update the settings parser, schema, project merge, docs and generated reference for `meter.footer`; update the delta specs to the corrected defaults.
 - [x] 7.3 Add `profiles.<id>.promptClass` (`frontier`, `standard`, `small`, default `standard`) and resolve the run's class from the chat profile in `MeterSettings.ResolvePromptClass`, passing it at the interactive, print and ACP call sites.
-- [x] 7.4 Record the contributing meter layers on the session as a `meter-layers` prompt-section entry (name, order, defaulted or chosen, model on/off), record nothing for an unconfigured run, and print the latest record from `/session`.
+- [x] 7.4 Record the contributing meter layers on the session as a `meter-layers` prompt-section entry (name, order, defaulted or chosen, model on/off), and print the latest record from `/session`.
 - [x] 7.5 Tests: the two independent layers, a footer-only observer, the default-off request unchanged, a real print-mode run receiving its profile's class row, the profile class default, the session layer record and its `/session` print.
 - [x] 7.6 Re-run CSharpier, the touched Release builds, the named test classes and `openspec validate turn-meter --strict`, then sync and re-archive as the last commit.
 
@@ -51,3 +51,9 @@
 - [x] 8.1 Record both resolved layer states on the session — the model-context layer and the TUI layer — and record an explicitly selected `meter.footer` as a contributing layer, so a footer-only configuration writes the record too.
 - [x] 8.2 Resolve the meter class from the chat profile each frontend actually selected (`chat.Profile` in print and ACP, `chatModel.ProfileName` in the interactive session), not from `usages.chat`; align the `agent-config` delta with the selected-profile rule.
 - [x] 8.3 Tests: the selected profile's class wins over the chat usage, a `/model` switch carries the class into the next request, and a footer-only configuration records both layers (unit, print-mode and interactive).
+
+## 9. Rework: the defaulted footer is a recorded layer
+
+- [x] 9.1 Record the shipped default-on TUI layer as a defaulted `meter.footer` layer in an interactive run, so a run that configured nothing still records the layer it ran with; a print run with no meter setting still records nothing, because it shows no footer.
+- [x] 9.2 Update the `agent-sessions` delta requirement and scenarios, the proposal, the design and `changes/1134.md` to say the defaulted layer is recorded.
+- [x] 9.3 Tests: an unconfigured interactive run records `meter.footer (defaulted)` with both final states, an unconfigured print run records nothing, and the existing record tests carry the defaulted footer in composition order.

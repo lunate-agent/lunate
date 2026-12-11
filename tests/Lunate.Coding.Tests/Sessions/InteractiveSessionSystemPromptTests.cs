@@ -27,7 +27,8 @@ public sealed class InteractiveSessionSystemPromptTests
 
         Assert.Equal("the interactive contract", host.Client.Requests[0][0].Text);
         SessionPromptSectionEntry section = Assert.Single(
-            LoadOnlySession(host).Entries.OfType<SessionPromptSectionEntry>()
+            LoadOnlySession(host).Entries.OfType<SessionPromptSectionEntry>(),
+            entry => entry.Section == "system"
         );
         Assert.Equal("system", section.Section);
         Assert.Equal("the interactive contract", section.Text);

@@ -223,7 +223,7 @@ public sealed class MeterSettingsTests
         );
 
         Assert.Equal(
-            "meter layers: meter (chosen), mode/interactive (chosen); model on; footer on",
+            "meter layers: meter.footer (defaulted), meter (chosen), mode/interactive (chosen); model on; footer on",
             meter.LayerReport
         );
     }
@@ -271,14 +271,41 @@ public sealed class MeterSettingsTests
     }
 
     [Fact]
-    public void An_unconfigured_off_meter_records_nothing()
+    public void An_unconfigured_interactive_run_records_the_defaulted_footer()
     {
         using var temp = new TempDirectory();
         Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
 
+        MeterResolution meter = MeterSettings.Resolve(
+            new AgentSettings(),
+            MeterSettings.InteractiveMode
+        );
+        MeterSettings.Record(session, meter);
+
+        // The footer is on because the binary ships it on: it is a layer that ran, so the session
+        // names it as defaulted (ADR-0048 decision 5) rather than dropping the record.
+        Assert.Equal(
+            "meter layers: meter.footer (defaulted); model off; footer on",
+            meter.LayerReport
+        );
+        SessionPromptSectionEntry entry = Assert.Single(
+            session.Entries.OfType<SessionPromptSectionEntry>()
+        );
+        Assert.Equal(MeterSettings.LayerSection, entry.Section);
+        Assert.Equal(meter.LayerReport, entry.Text);
+    }
+
+    [Fact]
+    public void An_unconfigured_print_run_records_nothing()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("s.jsonl"), temp.Root);
+
+        // Print mode has no footer to show, so with no meter setting no layer ran: recording a
+        // footer that never ran would misstate the layers, and the session keeps its bytes.
         MeterSettings.Record(
             session,
-            MeterSettings.Resolve(new AgentSettings(), MeterSettings.InteractiveMode)
+            MeterSettings.Resolve(new AgentSettings(), MeterSettings.PrintMode)
         );
 
         Assert.DoesNotContain(session.Entries.OfType<SessionPromptSectionEntry>(), entry =>
