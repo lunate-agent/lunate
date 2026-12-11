@@ -19,8 +19,11 @@ layers it now runs with rather than replaying a stored meter.
 
 A run in which no layer contributed SHALL record nothing: a print run with no meter setting has no
 footer to show and its model layer stays off, so its session's entries stay as they were. A resume
-or model change SHALL append the record for the layers it now resolves. A session SHALL print its
-latest meter layer record without a model call.
+or model change SHALL record the layers it now resolves, appending the record when it differs from
+the last one: a recomposition that resolves the same record SHALL NOT append a duplicate entry, so a
+rewind — which rebuilds the harness without resolving anything new — adds none, and the entry the
+person moved to stays the session's active leaf. One that resolves a different record SHALL append
+the new one after the old. A session SHALL print its latest meter layer record without a model call.
 
 #### Scenario: A run with the model meter on records its layers
 
@@ -57,6 +60,19 @@ latest meter layer record without a model call.
 - **WHEN** a print harness is composed
 - **THEN** no `meter-layers` entry is written, because print mode has no footer to show and its
   model layer stays off
+
+#### Scenario: A recomposition with the same layers adds no duplicate
+
+- **GIVEN** a session whose file already records its meter layers
+- **WHEN** the run recomposes the meter without resolving anything new, as a rewind does
+- **THEN** the session still carries exactly one `meter-layers` entry and the entry the person's
+  rewind moved to stays the active leaf
+
+#### Scenario: A recomposition that resolves another record appends it
+
+- **GIVEN** a session whose file records the layers of a run with the model meter off
+- **WHEN** the run recomposes with `meter.footer` changed and reads the session back
+- **THEN** the file carries two `meter-layers` entries and the latest one states the new layers
 
 #### Scenario: The session prints its layers without a model call
 
