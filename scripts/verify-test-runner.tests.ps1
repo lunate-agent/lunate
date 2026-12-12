@@ -228,7 +228,31 @@ exit 0
         throw 'verify package metadata self-test: scripts/verify.ps1 defines its own package-metadata check again'
     }
 
+    # The incomplete package above makes scripts/check-package-metadata.sh exit 1, which the assertion
+    # above expects, and a native command sets `$LASTEXITCODE` in the session, so that expected failure
+    # outlives the script.
+    # GitHub Actions' `pwsh` shell ends every step with `if ((Test-Path -LiteralPath
+    # variable:\LASTEXITCODE)) { exit $LASTEXITCODE }` (actions/runner, ScriptHandlerHelpers.cs), so a
+    # self-test that deliberately runs a failing check reddened the step with every assertion green and
+    # nothing naming one: the `PowerShell test-runner self-tests` step of run 48894070291, at attempt 1
+    # and again at attempt 2 (#1149). So assert the value the fixture leaves behind -- the exit code,
+    # not the metadata message, which is the assertion above -- then clear it, so a green run leaves the
+    # wrapper a zero exit code. A real failure still reports the shell's exit status, because its throw
+    # happens before the clear.
+    if (-not (Test-Path -LiteralPath variable:\LASTEXITCODE) -or $LASTEXITCODE -eq 0) {
+        throw 'verify test runner self-test: the incomplete-package fixture must leave the shell a failing exit code'
+    }
+    $global:LASTEXITCODE = 0
+
     Write-Host 'verify: PowerShell test-runner self-tests passed'
+}
+catch {
+    # The red this card was filed on was readable only as "Process completed with exit code 1": a
+    # step's log needs an account, its `::error::` annotations do not. The next red self-test names the
+    # assertion that failed, the way scripts/lib.sh's report_failed_step names a bash gate's step.
+    $detail = $_.Exception.Message -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+    Write-Host "::error::verify: the PowerShell test-runner self-test failed: $detail"
+    throw
 }
 finally {
     foreach ($name in $names) {
