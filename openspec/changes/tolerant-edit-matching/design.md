@@ -43,6 +43,15 @@ edit(args) ──> resolve ──> read raw text (mutation queue)
                                             └─ none ──> "not found; closest region" with line numbers
 ```
 
+**The licence is the excerpt, not the file.** A retry may apply only as an exact match inside the
+line range the last refusal handed out, from the same file version (the ledger keeps that version's
+digest beside the range and drops the licence on any read, write or further refusal). Alternatives:
+let any exact match apply under a stale read — rejected, because the ledger's guarantee is about the
+model's view, not the text: a file changed out of band and restored to its old bytes still has to be
+re-read, which `OwnWriteReadVersionTests.A_refused_write_does_not_refresh_an_invalidated_read` pins;
+let the refusal consume the guard for the whole file — rejected, because one refusal would then
+license every later edit from stale memory, fuzzy tiers included.
+
 **The target is located with the same tier machinery.** The excerpt is the window the tiers would
 have picked: the first exact match, else the first normalized match, else the first indent match, else
 the closest window by trimmed-equal lines. That keeps one definition of "where the edit is" and makes

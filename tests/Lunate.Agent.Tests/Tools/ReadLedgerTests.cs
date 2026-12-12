@@ -43,7 +43,7 @@ public sealed class ReadLedgerTests
         string? refusal = ledger.Check(path, "after", "src/file.txt");
 
         Assert.Contains("src/file.txt changed after your last read", refusal);
-        Assert.Contains("re-read", refusal, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("re-read", refusal, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("src/file.txt changed after this read", ledger.StaleReadNotices["read-1"]);
     }
 

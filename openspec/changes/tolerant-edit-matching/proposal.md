@@ -10,12 +10,14 @@ made of, Python.
 
 ## What Changes
 
-- **A stale-read edit refusal carries the current excerpt.** When `edit` refuses because the file
-  changed after the last read, the error names the lines the edit would touch as the file reads now,
-  with their line numbers, so the model rebases `old_text` on them and retries instead of spending a
-  `read` first. When nothing in the current file resembles `old_text`, the refusal keeps asking for a
-  re-read. `write`'s refusal is unchanged in substance: it has no `old_text` to rebase, so it still
-  tells the model to re-read.
+- **A stale-read edit refusal carries the current excerpt, and the retry may use it.** When `edit`
+  refuses because the file changed after the last read, the error names the lines the edit would
+  touch as the file reads now, with their line numbers, so the model rebases `old_text` on them and
+  retries instead of spending a `read` first. The retry applies when it is an exact match inside the
+  excerpt it was shown, of the same file version — the licence covers those lines and nothing else,
+  so an edit from stale memory elsewhere in the file is still refused. When nothing in the current
+  file resembles `old_text`, the refusal keeps asking for a re-read. `write`'s refusal is unchanged
+  in substance: it has no `old_text` to rebase, so it still tells the model to re-read.
 - **The indent tier applies to whitespace-significant files** (`.py`, `.yaml`, `.yml`, `.mk`,
   `Makefile`) instead of being refused there, because that refusal is 17 of the 30 failures. To keep
   such an edit from landing in a *different* block, the tier there accepts a window only when the

@@ -200,21 +200,49 @@ public sealed class EditMatchingTests
     [InlineData("Makefile")]
     [InlineData("makefile")]
     [InlineData("MAKEFILE")]
-    public async Task Whitespace_significant_files_refuse_the_indent_tier(string name)
+    public async Task Whitespace_significant_files_apply_a_uniformly_shifted_block_at_tier_3(
+        string name
+    )
     {
         using var temp = new TempDirectory();
         File.WriteAllText(temp.File(name), "def f():\n    return 1\n");
 
         var result = await EditAsync(temp, name, "return 1", "return 2");
 
+        Assert.False(result.IsError, result.Output);
+        Assert.Equal($"edited {name} lines 2\u20132 (match: indent)", result.Output);
+        Assert.Equal("def f():\n    return 2\n", File.ReadAllText(temp.File(name)));
+    }
+
+    [Fact]
+    public async Task A_whitespace_significant_block_that_is_not_uniformly_shifted_is_not_matched()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("script.py"),
+            "def f():\n    if ready:\n        run()\n\n    finish()\n"
+        );
+
+        // The trimmed lines exist, but the body is nested one level deeper than old_text says:
+        // re-indenting by the first line's offset would land the call beside `if ready:`.
+        var result = await EditAsync(
+            temp,
+            "script.py",
+            "if ready:\n        run()",
+            "if ready:\n        run_twice()"
+        );
+
         Assert.True(result.IsError);
         Assert.Equal(
-            "could not find old_text in "
-                + name
-                + "; the indent tier is disabled for whitespace-significant files \u2014 re-read the file and edit with the exact text",
+            "could not find old_text in script.py; closest region (lines 2-3):\n"
+                + "     2|    if ready:\n"
+                + "     3|        run()",
             result.Output
         );
-        Assert.Equal("def f():\n    return 1\n", File.ReadAllText(temp.File(name)));
+        Assert.Equal(
+            "def f():\n    if ready:\n        run()\n\n    finish()\n",
+            File.ReadAllText(temp.File("script.py"))
+        );
     }
 
     [Theory]
@@ -247,7 +275,7 @@ public sealed class EditMatchingTests
 
         Assert.True(result.IsError);
         Assert.Equal(
-            "could not find old_text in File.txt; closest region (lines 1-2):\na\nb",
+            "could not find old_text in File.txt; closest region (lines 1-2):\n     1|a\n     2|b",
             result.Output
         );
         Assert.Equal("a\nb\na\nb\n", File.ReadAllText(temp.File("File.txt")));

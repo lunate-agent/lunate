@@ -54,8 +54,29 @@ def empty_totals() -> dict:
 
 
 def new_step(input_tokens: int, output_tokens: int) -> dict:
-    """One counted model call, before its tool calls name its phase."""
-    return {"phase": None, "inputTokens": input_tokens, "outputTokens": output_tokens}
+    """One counted model call, before its tool calls name its phase.
+
+    ``editCalls`` and ``failedEditCalls`` carry what the step's ``edit``/``write`` calls did, which
+    is the arm's failed-edit rate: a step whose edit calls all failed is one failed edit step.
+    """
+    return {
+        "phase": None,
+        "inputTokens": input_tokens,
+        "outputTokens": output_tokens,
+        "editCalls": 0,
+        "failedEditCalls": 0,
+    }
+
+
+def count_edit_call(step: dict) -> None:
+    """One ``edit``/``write`` call the step issued, before its result is known."""
+    step["editCalls"] += 1
+
+
+def count_edit_result(step: dict, failed: bool) -> None:
+    """The outcome of one edit call: a failed step is one whose edit calls all failed."""
+    if failed:
+        step["failedEditCalls"] += 1
 
 
 def tool_phase(tool_name: str | None, arguments: object) -> str | None:
@@ -119,6 +140,28 @@ def phase_totals(steps: list[dict]) -> dict:
         totals[phase]["inputTokens"] += int(step["inputTokens"])
         totals[phase]["outputTokens"] += int(step["outputTokens"])
     return totals
+
+
+def is_edit_tool(tool_name: object) -> bool:
+    """Whether a tool call edits a file, so its step is an edit step and its failure is counted."""
+    return tool_name in EDIT_TOOLS
+
+
+def edit_totals(steps: list[dict], phases: dict) -> dict:
+    """The arm's edit steps and failed edit steps: the pair the failed-edit rate is read on.
+
+    The denominator is the ``edit`` phase's step count, so the numerator can never exceed it and the
+    rate is the card's "failed edit steps over edit steps". A step that issued a failed and a
+    successful edit is an edit step but not a failed edit step: an edit of it landed.
+    """
+    failed = sum(
+        1
+        for step in steps
+        if step["phase"] == "edit"
+        and step["editCalls"] > 0
+        and step["failedEditCalls"] == step["editCalls"]
+    )
+    return {"editSteps": int(phases["edit"]["steps"]), "failedEditSteps": failed}
 
 
 def sum_totals(rows: list[dict]) -> dict:

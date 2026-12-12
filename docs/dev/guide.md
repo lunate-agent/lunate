@@ -375,7 +375,7 @@ Tool results are written for the model: short, factual, and every error says wha
 | --- | --- | --- | --- |
 | `read` | `path`, `offset` (1-based line, default 1), `limit` (default 2,000) | Numbered lines; footer `[lines 1–2000 of 5400, use offset to continue]` | Not found; binary file (size given); directory (use `bash ls`); outside workspace |
 | `write` | `path`, `content` | `wrote 42 lines to src/X.cs (created)`; diff in `Details` | Outside workspace; path is a directory |
-| `edit` | `path`, `old_text`, `new_text`, optional `start_line` | `edited src/X.cs lines 40–48 (match: indent)`; diff in `Details` | Not found + closest region; ambiguous + line numbers of all matches; tier refused for whitespace-significant file; `old_text` equals `new_text` |
+| `edit` | `path`, `old_text`, `new_text`, optional `start_line` | `edited src/X.cs lines 40–48 (match: indent)`; diff in `Details` | Not found + closest region with line numbers; ambiguous + line numbers of all matches; stale read + the current excerpt with line numbers; `old_text` equals `new_text` |
 | `bash` | `command`; optional `background` (default false; the timeout is a session setting, not a tool argument; 120 s) | Exit code + combined stdout/stderr, cut in the middle when too long; with `background: true`, the job id immediately | Timeout (process tree killed); shell could not start. A non-zero exit code is reported, not treated as a tool error |
 | `bash_output` | `job_id` | The unread stdout/stderr since the last poll, then `running` or the exit code | Unknown job; a non-zero exit code is reported as an error |
 | `bash_kill` | `job_id` | `killed; process tree stopped`, or the exit code when the job had already ended | Unknown job; an ended job is reported, never treated as a failure |
@@ -418,10 +418,11 @@ Matching runs in tiers and stops at the first tier with exactly one match. A tie
 
 Guardrails:
 
-- Tier 3 is disabled for whitespace-significant files (`.py`, `.yaml`, `.yml`, `Makefile`, `.mk`); those get an error asking to re-read the file.
+- On a whitespace-significant file (`.py`, `.yaml`, `.yml`, `Makefile`, `.mk`) tier 3 matches only a block shifted by the same leading whitespace on every line, so the indentation inside it never changes nesting; a window whose trimmed lines match but whose offsets differ is not found, and the error shows the closest candidate lines.
 - The file keeps its line endings, encoding, BOM and trailing-newline state.
-- No similarity or Levenshtein matching in v1. On "not found", the tool shows the most similar region (by line overlap) as a hint only; it never applies it.
-- The result names the tier, and the TUI shows the diff. The eval records how often tiers 2 and 3 are used.
+- No similarity or Levenshtein matching in v1. On "not found", the tool shows the most similar region (by line overlap) with line numbers, as a hint only; it never applies it.
+- A stale read (the file changed after the model's last read) is refused with the current text around the target, numbered like `read` numbers lines, so the retry costs no read step: a retry over exactly those lines of that file version applies, and any other stale edit still asks for a re-read.
+- The result names the tier, and the TUI shows the diff. The eval records how often tiers 2 and 3 are used, and each arm's failed-edit rate.
 
 **Edit corpus (`tests/fixtures/edit-corpus/`)**
 
@@ -437,12 +438,13 @@ One folder per case: `input` file, `request.json`, and `expected` file or `expec
 | Trailing spaces differ | Applied, tier normalized |
 | C# block indented 4 more spaces than `old_text` | Applied, `new_text` re-indented, tier indent |
 | Tabs in file, spaces in `old_text` | Applied, tabs kept in untouched lines |
-| Python block with indentation difference | Error, tier 3 refused |
-| YAML block with indentation difference | Error, tier 3 refused |
+| Python block shifted uniformly | Applied, tier indent, the block's own indentation kept |
+| Python block whose body is nested differently | Error with the closest candidate lines, file unchanged |
+| YAML block shifted uniformly | Applied, tier indent |
 | `old_text` empty | Error |
 | `old_text` equals `new_text` | Error |
 | Match at first line and at last line without trailing newline | Applied, no newline added |
-| `old_text` not present, similar block exists | Error with closest region shown, file unchanged |
+| `old_text` not present, similar block exists | Error with the closest region and its line numbers, file unchanged |
 | Normalization makes two blocks identical | Error (ambiguous), file unchanged |
 | 5 MB file | Applied in under 200 ms |
 

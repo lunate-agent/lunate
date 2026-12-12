@@ -13,7 +13,11 @@ from pathlib import Path
 from swebench_budget import describe_balance
 from swebench_phases import (
     PHASES,
+    count_edit_call,
+    count_edit_result,
+    edit_totals,
     empty_totals,
+    is_edit_tool,
     mark_step,
     new_step,
     phase_totals,
@@ -721,7 +725,8 @@ def trajectory_totals(
     ``tool_call_start`` events that name the optional tool, so a tool call inside a step is measured
     without becoming a step. ``phases`` splits the same steps, and their token lanes, into the four
     phases ADR-0048's gate is read on (``swebench_phases``), so the four step counts sum to
-    ``steps``.
+    ``steps``. ``editSteps`` and ``failedEditSteps`` are that same stream's edit-call outcomes: the
+    failed-edit rate the tool's refusals are measured by (#1146).
     """
     totals = {
         "steps": 0,
@@ -738,9 +743,12 @@ def trajectory_totals(
         "recordCostUsd": 0.0,
         "byModel": {},
         "limit": None,
+        "editSteps": 0,
+        "failedEditSteps": 0,
     }
     steps: list[dict] = []
     calls: dict[str, str] = {}
+    edits: set[str] = set()
     if not path.is_file():
         totals["phases"] = empty_totals()
         return totals
@@ -794,12 +802,22 @@ def trajectory_totals(
                 totals["semanticSearchCalls"] += 1
             if event.get("callId"):
                 calls[event["callId"]] = str(event.get("toolName") or "")
+                if is_edit_tool(event.get("toolName")) and steps:
+                    # The result arrives still inside the step its call started, like the args.
+                    edits.add(str(event["callId"]))
+                    count_edit_call(steps[-1])
         elif kind == "tool_call_args":
             # A call's arguments arrive after its start event and name what the step did: the edit
             # it made, or the test command it ran.
             if steps:
                 tool_name = calls.pop(event.get("callId"), None)
                 mark_step(steps[-1], tool_phase(tool_name, event.get("args")))
+        elif kind == "tool_call_result":
+            # An edit call's error flag is what the failed-edit rate counts, matched to the call its
+            # start event named.
+            if str(event.get("callId")) in edits and steps:
+                edits.discard(str(event.get("callId")))
+                count_edit_result(steps[-1], event.get("isError") is True)
         elif kind == "cost_limit_reached":
             totals["limit"] = {
                 "kind": "cost",
@@ -809,6 +827,7 @@ def trajectory_totals(
         elif kind == "time_limit_reached":
             totals["limit"] = {"kind": "time", "maxTimeSeconds": event.get("maxTimeSeconds")}
     totals["phases"] = phase_totals(steps)
+    totals.update(edit_totals(steps, totals["phases"]))
     return totals
 
 
@@ -1011,6 +1030,15 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         and not isinstance(row.get("outputTokens"), bool)
         for row in rows
     )
+    # The failed-edit rate is a claim about a stream: a row that carries no stream counts as
+    # unknown, like its token lanes, never as zero.
+    edits_known = bool(rows) and all(
+        isinstance(row.get("editSteps"), int)
+        and not isinstance(row.get("editSteps"), bool)
+        and isinstance(row.get("failedEditSteps"), int)
+        and not isinstance(row.get("failedEditSteps"), bool)
+        for row in rows
+    )
     return {
         "arm": arm,
         "tier": tier,
@@ -1033,6 +1061,13 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
             sum_totals(rows)
             if rows and all(isinstance(row.get("phases"), dict) for row in rows)
             else None
+        ),
+        # Failed edit steps over edit steps: the tool's own refusals, measured per arm (#1146).
+        "editSteps": (
+            sum(int(row.get("editSteps") or 0) for row in rows) if edits_known else None
+        ),
+        "failedEditSteps": (
+            sum(int(row.get("failedEditSteps") or 0) for row in rows) if edits_known else None
         ),
         "seconds": round(sum(seconds), 3) if rows and timed else None,
         # A per-resolve cost needs both a price and a resolve; anything else is unknown, not zero.
@@ -1161,8 +1196,8 @@ def render_markdown(summary: dict) -> str:
         "",
         "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Resolved "
         "| Spend | Steps | In / out tokens | Explore / edit / verify / after-fix "
-        "| Search calls | Wall time | $/resolved | Failures | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Failed edits | Search calls | Wall time | $/resolved | Failures | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -1200,6 +1235,7 @@ def render_markdown(summary: dict) -> str:
             f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
             f"{format_token_pair(arm.get('inputTokens'), arm.get('outputTokens'))} | "
             f"{phase_steps_cell(arm.get('phases'))} | "
+            f"{edit_rate_cell(arm.get('failedEditSteps'), arm.get('editSteps'))} | "
             f"{arm.get('semanticSearchCalls', 0)} | "
             f"{format_seconds(arm.get('seconds'))} | "
             f"{format_usd(arm.get('costPerResolvedUsd'))} | {len(arm['failures'])} | {status} |"
@@ -1243,6 +1279,21 @@ def render_markdown(summary: dict) -> str:
     lines += gate_section(summary)
     lines.append("")
     return "\n".join(lines)
+
+
+def edit_rate_cell(failed: object, total: object) -> str:
+    """The arm's failed edit steps over its edit steps, or one unknown when it recorded none.
+
+    A rate over no edit steps has no percentage to print, so it reads ``0/0``: the arm had no edit
+    step to fail, which is a fact, not an unknown.
+    """
+    measured = isinstance(failed, int) and not isinstance(failed, bool)
+    measured = measured and isinstance(total, int) and not isinstance(total, bool)
+    if not measured:
+        return "unknown"
+    if total == 0:
+        return f"{failed}/0"
+    return f"{failed}/{total} ({100.0 * failed / total:.1f}%)"
 
 
 def phase_steps_cell(phases: dict | None) -> str:
