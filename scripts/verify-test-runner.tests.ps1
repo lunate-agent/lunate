@@ -234,12 +234,13 @@ exit 0
     # variable:\LASTEXITCODE)) { exit $LASTEXITCODE }` (actions/runner, ScriptHandlerHelpers.cs), so a
     # self-test that deliberately runs a failing check reddened the step with every assertion green and
     # nothing naming one: the `PowerShell test-runner self-tests` step of run 48894070291, at attempt 1
-    # and again at attempt 2 (#1149). A green run leaves the wrapper a zero exit code; a real failure
-    # still reports the shell's exit status, because its throw happens before this line.
-    $global:LASTEXITCODE = 0
-    if ((Test-Path -LiteralPath variable:\LASTEXITCODE) -and $LASTEXITCODE -ne 0) {
-        throw 'verify test runner self-test: a green run must leave the pwsh shell a zero exit code'
+    # and again at attempt 2 (#1149). The fixture must leave that failing value behind; assert it, then
+    # clear it, so a green run leaves the wrapper a zero exit code. A real failure still reports the
+    # shell's exit status, because its throw happens before the clear.
+    if (-not (Test-Path -LiteralPath variable:\LASTEXITCODE) -or $LASTEXITCODE -eq 0) {
+        throw 'verify test runner self-test: the incomplete-package fixture must leave the shell a failing exit code'
     }
+    $global:LASTEXITCODE = 0
 
     Write-Host 'verify: PowerShell test-runner self-tests passed'
 }
