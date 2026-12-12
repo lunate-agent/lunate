@@ -35,6 +35,7 @@ public sealed class PrintOverlayTests
             "semantic_search",
             "generate_image",
             "cs_outline",
+            "decide",
             "mcp__docs__search",
         ];
         foreach (string name in withheld)
