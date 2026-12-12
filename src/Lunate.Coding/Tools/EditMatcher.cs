@@ -168,6 +168,14 @@ internal static class EditMatcher
         );
     }
 
+    /// <summary>
+    /// The refusal a stale read returns when several places still match: the ambiguity stands, and
+    /// because one candidate's excerpt would licence an edit of a block the model never chose, no
+    /// excerpt is handed out — the model re-reads instead.
+    /// </summary>
+    public static string StaleAmbiguity(string refusal, string ambiguity) =>
+        $"{refusal}\n{ambiguity}\nRe-read it and base old_text on the current text.";
+
     /// <summary>Where the tiers would look for <paramref name="oldLines"/>, for an excerpt.</summary>
     public static int? LocateTarget(string[] fileLines, string[] oldLines)
     {

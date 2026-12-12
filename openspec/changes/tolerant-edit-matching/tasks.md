@@ -46,3 +46,15 @@
 - [x] 4.4 Add `changes/<pr>.md`, then archive the change as the last commit.
 - [x] 4.5 The next-run measurement and its rate are the maintainer's step, not this change's: the
       report prints the pair per arm, and no run data is committed here.
+
+## 5. Review rework
+
+- [x] 5.1 `EditStaleReadTests`: a stale, multiply-matching edit narrowed by `start_line` refuses
+      with that match's excerpt and the retry over it applies there; a stale edit that stays
+      ambiguous lists every match, hands out no excerpt and licenses nothing.
+- [x] 5.2 `EditTool.StaleRefusal` takes the located target instead of a fresh `LocateTarget`, so the
+      excerpt and the licence follow the match the edit selected; the ambiguity branch keeps the
+      ambiguity via `EditMatcher.StaleAmbiguity`.
+- [x] 5.3 The `Stale reads` delta carries both scenarios; the design records why `start_line`'s
+      selection wins and why an ambiguous stale edit shows no candidate.
+- [x] 5.4 Re-archive the change as the last commit after the rework.

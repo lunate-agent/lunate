@@ -234,15 +234,21 @@ public sealed class EditTool(
                     resolved.RelativePath
                 );
 
-                ToolResult StaleRefusal(string refusal)
+                // The excerpt is the block the edit was aimed at — the match `start_line` narrowed
+                // to, or the closest region when nothing matched — and it is the only block the
+                // retry is licensed to touch.
+                ToolResult StaleRefusal(string refusal, int? located)
                 {
-                    var located = EditMatcher.LocateTarget(fileLines, oldLines);
-                    reads?.RecordExcerpt(
-                        resolved.AbsolutePath,
-                        fileText,
-                        located,
-                        located is null ? 0 : oldLines.Length
-                    );
+                    if (located is int start)
+                    {
+                        reads?.RecordExcerpt(
+                            resolved.AbsolutePath,
+                            fileText,
+                            start,
+                            oldLines.Length
+                        );
+                    }
+
                     return Error(EditMatcher.StaleRead(refusal, fileLines, oldLines, located));
                 }
 
@@ -269,7 +275,7 @@ public sealed class EditTool(
                 if (matches.Count == 0)
                 {
                     return staleRead is { } stale
-                        ? StaleRefusal(stale)
+                        ? StaleRefusal(stale, EditMatcher.LocateTarget(fileLines, oldLines))
                         : Error(EditMatcher.NotFound(fileLines, oldLines, resolved.RelativePath));
                 }
 
@@ -287,9 +293,26 @@ public sealed class EditTool(
 
                 if (selected.Count > 1)
                 {
-                    return staleRead is { } stale
-                        ? StaleRefusal(stale)
-                        : Error(EditMatcher.Ambiguity(matches, resolved.RelativePath));
+                    // One candidate's excerpt would licence an edit of a block the model never
+                    // chose, so a stale read keeps the ambiguity and hands out - and licenses -
+                    // no excerpt.
+                    if (staleRead is { } stale)
+                    {
+                        reads?.RecordExcerpt(
+                            resolved.AbsolutePath,
+                            fileText,
+                            start: null,
+                            count: 0
+                        );
+                        return Error(
+                            EditMatcher.StaleAmbiguity(
+                                stale,
+                                EditMatcher.Ambiguity(matches, resolved.RelativePath)
+                            )
+                        );
+                    }
+
+                    return Error(EditMatcher.Ambiguity(matches, resolved.RelativePath));
                 }
 
                 if (staleRead is { } refusal)
@@ -306,7 +329,7 @@ public sealed class EditTool(
                         ) == true;
                     if (!licensed)
                     {
-                        return StaleRefusal(refusal);
+                        return StaleRefusal(refusal, selected[0]);
                     }
                 }
 

@@ -36,7 +36,7 @@ would put matching logic in `Lunate.Agent`, which owns no edit tiers.
 ```text
 edit(args) ──> resolve ──> read raw text (mutation queue)
                               │
-                              ├─ ledger.Check -> refusal ──> locate target (exact→normalized→indent→closest)
+                              ├─ ledger.Check -> refusal ──> locate target (the selected match, else closest)
                               │                              └─ excerpt with line numbers + "base old_text on it"
                               │                              └─ nothing resembles it ──> "re-read it"
                               └─ tiers 1..3 ──> one match ──> verification ──> write
@@ -55,9 +55,15 @@ license every later edit from stale memory, fuzzy tiers included.
 **The target is located with the same tier machinery.** The excerpt is the window the tiers would
 have picked: the first exact match, else the first normalized match, else the first indent match, else
 the closest window by trimmed-equal lines. That keeps one definition of "where the edit is" and makes
-the excerpt the retry text, not a guess about the model's intent. Alternative: use `start_line` when
-given — rejected as the only source, because the stale failure is usually an edit with no
-`start_line`; it is still used by the tiers on the retry.
+the excerpt the retry text, not a guess about the model's intent. When the tiers found several
+matches, `start_line` narrows them exactly as it does for the edit itself, and the excerpt is the
+match that survived the narrowing — the block the edit would have touched. A tier that still has
+several matches hands out no excerpt at all: one candidate's lines would licence an edit of a block
+the model never chose, so the refusal keeps the ambiguity, lists every match's start line, licenses
+nothing and asks for a re-read. Alternative: use `start_line` as the only source — rejected, because
+the stale failure is usually an edit with no `start_line`, and with no match at all the closest region
+is the only thing left to show. Alternative: show the first candidate when the edit stays ambiguous
+— rejected; a retry over that excerpt would edit the wrong block.
 
 **Whitespace-significant files accept only a uniform offset.** Tier 3 for `.py`, `.yaml`, `.yml`,
 `.mk` and `Makefile` requires the leading-whitespace offset to be identical on every non-blank line of
