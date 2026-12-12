@@ -228,15 +228,17 @@ exit 0
         throw 'verify package metadata self-test: scripts/verify.ps1 defines its own package-metadata check again'
     }
 
-    # The incomplete package above makes scripts/check-package-metadata.sh exit 1 -- that *is* the
-    # assertion -- and a native command sets `$LASTEXITCODE` in the session, so it outlives the script.
+    # The incomplete package above makes scripts/check-package-metadata.sh exit 1, which the assertion
+    # above expects, and a native command sets `$LASTEXITCODE` in the session, so that expected failure
+    # outlives the script.
     # GitHub Actions' `pwsh` shell ends every step with `if ((Test-Path -LiteralPath
     # variable:\LASTEXITCODE)) { exit $LASTEXITCODE }` (actions/runner, ScriptHandlerHelpers.cs), so a
     # self-test that deliberately runs a failing check reddened the step with every assertion green and
     # nothing naming one: the `PowerShell test-runner self-tests` step of run 48894070291, at attempt 1
-    # and again at attempt 2 (#1149). The fixture must leave that failing value behind; assert it, then
-    # clear it, so a green run leaves the wrapper a zero exit code. A real failure still reports the
-    # shell's exit status, because its throw happens before the clear.
+    # and again at attempt 2 (#1149). So assert the value the fixture leaves behind -- the exit code,
+    # not the metadata message, which is the assertion above -- then clear it, so a green run leaves the
+    # wrapper a zero exit code. A real failure still reports the shell's exit status, because its throw
+    # happens before the clear.
     if (-not (Test-Path -LiteralPath variable:\LASTEXITCODE) -or $LASTEXITCODE -eq 0) {
         throw 'verify test runner self-test: the incomplete-package fixture must leave the shell a failing exit code'
     }
