@@ -1,0 +1,8 @@
+lunate: --yolo disables the approval boundary: no tool call is shown before it runs, so the trust boundary goes with it.
+lunate: the bash guard is unavailable: bubblewrap was not found; setpriv's Landlock probe failed (/usr/bin/setpriv: unrecognized option '--landlock-access'); this command runs unconfined
+tool 'bash' failed: .tx
+tool 'bash' failed: 1082:    def get_prep_value(self, value):
+tool 'bash' failed: stderr:
+tool 'edit' failed: could not find old_text in django/contrib/contenttypes/fields.py; closest region (lines 205-206):
+tool 'bash' failed: Testing against Django installed in '/testbed/django' with up to 4 processes
+lunate: step limit reached (50 steps)

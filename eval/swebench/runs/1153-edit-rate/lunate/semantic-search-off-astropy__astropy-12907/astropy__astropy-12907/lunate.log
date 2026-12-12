@@ -1,0 +1,4 @@
+lunate: --yolo disables the approval boundary: no tool call is shown before it runs, so the trust boundary goes with it.
+lunate: the bash guard is unavailable: bubblewrap was not found; setpriv's Landlock probe failed (/usr/bin/setpriv: unrecognized option '--landlock-access'); this command runs unconfined
+tool 'bash' failed: stderr:
+tool 'bash' failed: precationWarning: Conversion of an array with ndim > 0 to a scalar is deprecated, and will error in future. Ensure you extract a single element from your array before performing this operation. (Deprecated NumPy 1.25.)

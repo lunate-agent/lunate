@@ -589,7 +589,9 @@ event stream as the phase split: a `tool_call_start` naming `edit`/`write` opens
 `tool_call_result` whose `isError` is set closes it as a failure. An arm whose rows carry no
 edit-step counts (mini-swe-agent) reports the rate as `unknown`, never as zero, exactly like its
 token lanes. A merge pass carries the arm's recorded counts through unchanged, so a run tree written
-before the column existed renders `unknown` (issue #1146).
+before the column existed renders `unknown` (issue #1146). The next-run measurement is committed at
+[`eval/swebench/runs/1153-edit-rate/`](swebench/runs/1153-edit-rate/README.md): four instances of
+the frontier sample, 4 failed edit steps over 20 edit steps (`4/20 (20.0%)`).
 
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
