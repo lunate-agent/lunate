@@ -21,9 +21,9 @@ it is where this text and this tool set live.
   inherited tools and the child workspace factory keep only those four, so `ask_user`, `todo`, the web
   tools, `bash_output`, `bash_kill`, `remember`, the optional search tools, `generate_image`, the
   Roslyn tools and every MCP tool are not declared and not callable. `--tools` still only narrows what
-  the mode offers. The decision layer's `decide` stays: it is the unattended route to a judgement
-  (`decision-layer` owns that requirement), is added by the harness rather than composed by the mode,
-  and is information only — it is not a tool the model uses to act.
+  the mode offers. The decision layer's `decide` is withheld the same way: a configured decision
+  profile still runs approvals and routing, but the information-only tool is outside the four and the
+  harness is not asked to add it, so `decisions.tool` has no effect in `-p`.
 - **The switch is unchanged.** The section still merges **off by default**, selected only by the
   `printOverlay` row in the **user** settings file; a project row is ignored with one warning
   (#1110's decision). The withheld tool set is the mode's own and needs no row.
@@ -60,8 +60,10 @@ None.
   tool is withheld whatever source contributes it.
 - `agent-loop`: the mode-overlay scenario states the workflow the `print` section carries, as part of
   what the section says about the run.
-- `doctor`: the tools a print run is offered are the four core names, and a configured optional or
-  usage-backed tool the mode withholds is not reported as offered.
+- `doctor`: the tools a print run is offered are the four core names, and a configured optional,
+  usage-backed or `decide` tool the mode withholds is not reported as offered.
+- `decision-layer`: the information-only `decide` tool is offered only when the mode offers it; a
+  print run never declares it, even with a resolved profile and `decisions.tool` on.
 - `benchmark-harness`: a run definition's Lunate arm may carry the print overlay's `printOverlay` row
   as data, the summary records it beside framing and tools, and the summary reports each arm's
   per-phase steps and token lanes and the paired gate verdict beside the definition's `reference`
@@ -72,8 +74,9 @@ None.
 - `src/Lunate.Coding/SystemPrompt/print.md` — the four steps.
 - `src/Lunate.Coding/SystemPrompt/PrintOverlay.cs` — the allowlist behind `Withholds`.
 - `src/Lunate.Coding/Commands/DoctorTools.cs` — the print-path list and the plan.
-- Tests: `PrintOverlayTests`, `PrintModeTests`, `SystemPromptTests`/`SystemPromptParityTests`,
-  `DoctorCommandTests`, `OptionalToolRegistrationTests`.
+- Tests: `PrintOverlayTests`, `PrintModeTests`, `PrintDecisionGateTests`,
+  `SystemPromptTests`/`SystemPromptParityTests`, `DoctorCommandTests`,
+  `DoctorToolOfferTests`, `OptionalToolRegistrationTests`.
 - Docs: `docs/print.md`, `docs/how-lunate-works.md`, `docs/ci.md`, `docs/security.md`.
 - Eval: `eval/swebench/print-overlay.json` and its runner support (`swebench_phases.py`, the arm
   summary, the gate and the rendered report), the arm definition that produces ADR-0048's gate
@@ -91,9 +94,11 @@ The grill-me interview answered on the card, the specs and the code (nobody else
    setting, and the card's second acceptance line asks for the set, not for a setting around it.
 3. **Allowlist or denylist?** Allowlist: "exactly `read`, `write`, `edit`, `bash`" is a closed set,
    and a denylist cannot promise that a future tool or an MCP server stays out.
-4. **What happens to `decide`?** It stays. `decision-layer`'s spec makes `decide` the unattended
-   run's route to a judgement, it is information only, and the harness adds it rather than the mode's
-   registry — so it is not part of the work tool set the card limits.
+4. **What happens to `decide`?** It is withheld. The card's second acceptance line gives no exception
+   and asks for exactly four tools, so `decide` — an information tool the harness would otherwise
+   add — is outside the set; the decision layer's approvals and routing still run. This change
+   amends `decision-layer`'s requirement to say a print run never declares it. The reviewer's first
+   rework requested exactly this, and a composition test with a resolved profile now pins it.
 5. **Does `--tools` still work?** Yes, as a narrowing only: a name outside the four is the usual
    usage error naming the tools the mode offers.
 6. **Does the tool set change the startup refusal for a configured optional tool?** No. The run still

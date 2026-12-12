@@ -35,10 +35,10 @@ gate asks for — resolved, gained and lost, per-phase steps and token lanes bes
 with `1044-frontier-framed` named as the reference line — so the verdict of ADR-0048 decision 6 is
 read from one `--arm lunate` run.
 
-**Non-goals.** The class overlays and the family tweak (their own cards). The decision layer's
-`decide`, which the harness adds and which stays. Every measurement result: this change commits the
-run definition, it does not observe it (the session has no provider credentials and no container
-runtime). A new tool table for the interactive modes — they keep the full set.
+**Non-goals.** The class overlays and the family tweak (their own cards). Every measurement result:
+this change commits the run definition, it does not observe it (the session has no container runtime
+that can hold the official instance images, and the four-arm run is hours on the eval host). A new
+tool table for the interactive modes — they keep the full set, including `decide`.
 
 ## Decisions
 
@@ -53,8 +53,8 @@ withholding needs no source-specific knowledge.
 The table is read at every existing seam, unchanged: the composed core registry (which removes the
 optional search tools, the image tool, the bash job controls, memory and the web tools), the
 extension and inherited lists, the child workspace factory, and `doctor`. `decide` is outside the
-table because `AgentHarness` adds it after composition, not the mode's registry; the decision layer's
-requirement is the reason it stays, and it is information only.
+table too: `AgentHarness` would add it after composition when the decision profile resolves, so the
+print harness sets `DecideTool` off; a configured profile still gates approvals and route selection.
 
 ### D2 — The workflow is four numbered steps, after the unattended framing
 
@@ -84,7 +84,8 @@ setting. `--tools` still narrows the four and still refuses a name outside them.
 model, so reporting them as offered would be a lie a bug report carries. Each configured name is
 reported under `tools not offered:` with the mode's reason; a `semantic_search` whose embeddings
 binding does not resolve keeps the run's own startup-refusal reason, because the run fails before
-the mode withholds it. `decide` stays offered when its profile resolves.
+the mode withholds it. A configured `decide` is reported not offered with the mode's reason whether
+or not its profile resolves, because the mode never declares it.
 
 ### D5 — The gate is committed as data, its result is not claimed
 
@@ -97,7 +98,8 @@ off arms differ in exactly that row. The reference line is `1044-frontier-framed
 card asks for at least 3 more resolved with no more than 1 lost against the unframed arm.
 
 No result is recorded here: running it needs live provider credentials and the official SWE-bench
-container images. The pull request reports that acceptance check as not met and says what it needs.
+container images, and this session has no container runtime that can hold them. The pull request
+reports that acceptance check as not met and says what it needs.
 
 ### D6 — The report carries the gate, per phase
 

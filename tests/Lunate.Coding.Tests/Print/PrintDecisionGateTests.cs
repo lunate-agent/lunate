@@ -87,7 +87,7 @@ public sealed class PrintDecisionGateTests
     }
 
     [Fact]
-    public async Task A_resolved_decision_profile_with_the_tool_enabled_declares_decide()
+    public async Task A_resolved_decision_profile_with_the_tool_enabled_still_offers_exactly_four()
     {
         using var temp = new TempDirectory();
         string settingsJson = """
@@ -113,10 +113,17 @@ public sealed class PrintDecisionGateTests
         Assert.Equal(0, exitCode);
         Assert.Equal("ok", output);
         Assert.Empty(errors);
-        Assert.Contains("decide", client.Requests[0][0].Text, StringComparison.Ordinal);
-        Assert.Contains(client.RequestOptions[0]!.Tools!, declaration =>
-            declaration.Name == "decide"
-        );
+        // The decision profile resolves for the gate, but the tool is outside the mode's four:
+        // neither the declaration nor the prompt carries it, even with decisions.tool on.
+        string[] offered =
+        [
+            .. client.RequestOptions[0]!.Tools!.Select(tool => tool.Name ?? string.Empty),
+        ];
+        Assert.Equal(["read", "write", "edit", "bash"], offered);
+        Assert.DoesNotContain("decide", offered, StringComparer.Ordinal);
+        string system = client.Requests[0][0].Text;
+        Assert.Contains("Tools: read, write, edit, bash.", system, StringComparison.Ordinal);
+        Assert.DoesNotContain("decide", system, StringComparison.Ordinal);
     }
 
     private static void WriteFixture(

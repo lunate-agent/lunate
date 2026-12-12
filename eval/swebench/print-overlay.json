@@ -25,7 +25,7 @@
       "id": "opencode-go/deepseek-v4.1-flash",
       "credential": "OPENCODE_GO_API_KEY",
       "semanticSearch": "off",
-      "note": "The budget model as the unframed control: the product's full tool set, no framing, no prepared home, the print overlay off. The arm the on arm is paired against."
+      "note": "The budget model as the unframed control: the product's print mode, the four work tools, no print overlay section, no prepared home. The arm the on arm is paired against."
     },
     {
       "arm": "budget-overlay-on",
@@ -35,7 +35,7 @@
       "credential": "OPENCODE_GO_API_KEY",
       "semanticSearch": "off",
       "printOverlay": true,
-      "note": "The same model and route with the product's `printOverlay` row on in the prepared home: the four-step workflow and the read/write/edit/bash allowlist in `-p`. Paired with budget-overlay-off; the #1044 `1044-frontier-framed` line (16/24 at 479 steps) is the template reference, not the base."
+      "note": "The same model and route with the product's `printOverlay` row on in the prepared home: the four-step workflow composes on top of the same four work tools the mode always offers. Paired with budget-overlay-off; the #1044 `1044-frontier-framed` line (16/24 at 479 steps) is the template reference, not the base."
     },
     {
       "arm": "frontier-overlay-off",
@@ -44,7 +44,7 @@
       "id": "opencode-go/gpt-6-luna",
       "credential": "OPENCODE_GO_API_KEY",
       "semanticSearch": "off",
-      "note": "The frontier model as the unframed control: the product's full tool set, no framing, no prepared home, the print overlay off. The arm the on arm is paired against."
+      "note": "The frontier model as the unframed control: the product's print mode, the four work tools, no print overlay section, no prepared home. The arm the on arm is paired against."
     },
     {
       "arm": "frontier-overlay-on",
@@ -54,7 +54,7 @@
       "credential": "OPENCODE_GO_API_KEY",
       "semanticSearch": "off",
       "printOverlay": true,
-      "note": "The same model and route with the product's `printOverlay` row on in the prepared home: the four-step workflow and the read/write/edit/bash allowlist in `-p`. Paired with frontier-overlay-off; the #1044 `1044-frontier-framed` line (16/24 at 479 steps, explore 419 -> 271, after-fix 166 -> 110) is the template reference, not the base."
+      "note": "The same model and route with the product's `printOverlay` row on in the prepared home: the four-step workflow composes on top of the same four work tools the mode always offers. Paired with frontier-overlay-off; the #1044 `1044-frontier-framed` line (16/24 at 479 steps, explore 419 -> 271, after-fix 166 -> 110) is the template reference, not the base."
     }
   ],
   "limits": {

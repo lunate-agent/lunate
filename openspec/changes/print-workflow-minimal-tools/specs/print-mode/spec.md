@@ -12,10 +12,10 @@ SHALL NOT be declared either, because the local `web_search` it replaces is abse
 an allowlist rather than a list of names to deny, so a tool that arrives later — a new built-in, or
 one an extension or an MCP server contributes — is withheld until the table names it.
 
-The one tool outside the four that stays is the decision layer's `decide`: it SHALL keep being offered
-when a `decision` usage profile is configured and `decisions.tool` is on, because it is information
-only and the unattended run's route to a judgement (`decision-layer` owns that requirement), and the
-harness adds it to a run rather than the mode composing it.
+The decision layer's `decide` SHALL be withheld too: a configured `decision` usage profile and
+`decisions.tool: on` still run the mode's approval and routing decisions, but the information-only
+tool is outside the four and SHALL NOT be declared to the model or added by the harness. `--tools`
+cannot add it back either.
 
 The tool withholding SHALL NOT depend on a setting. Every count above is the mode's own: it SHALL
 apply whether or not `printOverlay` is on. A configured optional tool SHALL still be resolved and
@@ -72,6 +72,13 @@ SHALL be the loop's teaching unknown-tool result, and the run SHALL continue and
 - **THEN** the declared tools are exactly `read`, `write`, `edit` and `bash`, and none of `ask_user`,
   `todo`, `web_search`, `web_fetch`, `bash_output`, `bash_kill`, `remember`, `grep`, `ls`,
   `web_lookup` and `mcp__docs__search` is among them
+
+#### Scenario: A configured decide tool is withheld too
+
+- **GIVEN** a print run with a resolved `decision` profile and `decisions.tool: on`
+- **WHEN** the first model request is composed
+- **THEN** the declared tools are exactly `read`, `write`, `edit` and `bash`, `decide` is not among
+  them, and the prompt names only the four
 
 #### Scenario: The withheld set needs no setting
 

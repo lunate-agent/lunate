@@ -79,7 +79,8 @@ lunate -p --max-cost 2 --json "summarise this diff" > events.jsonl
   ([configuration](configuration.md)).
 - A `-p` run is offered exactly four tools — `read`, `write`, `edit` and `bash` — and none of
   `ask_user`, `todo`, the web tools, the bash job controls, memory, a configured search tool, the
-  image tool, a Roslyn tool or an extension's or MCP server's tool. The unattended prompt section is
+  image tool, a Roslyn tool, an extension's or MCP server's tool, or the decision layer's `decide`.
+  The unattended prompt section is
   the `print` overlay, off by default and selected by `"printOverlay": true` in the user settings
   file — a project row is ignored with a warning, because a cloned repository must not change the
   prompt the run composes — and it states the four-step workflow: reproduce, fix, verify, stop when

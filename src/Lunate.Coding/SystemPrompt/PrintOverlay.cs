@@ -34,7 +34,8 @@ internal static class PrintOverlay
     /// job controls, memory, a configured search tool, the image tool, a Roslyn tool and an
     /// extension's or MCP server's tool are all absent — so a new tool, or a source that arrives
     /// later, cannot enter a print run by not being named here. The decision layer's <c>decide</c>
-    /// is not in this registry: the harness adds it to a run, so this table does not govern it.
+    /// is outside the four too: a configured decision profile still gates approvals and routes, but
+    /// a print run never declares the tool.
     /// </summary>
     internal static readonly IReadOnlyList<string> OfferedToolNames =
     [

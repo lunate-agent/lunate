@@ -385,8 +385,8 @@ public sealed class DoctorCommandTests
         Assert.DoesNotContain(DoctorTools.Decide, plan.Offered);
         // The image tool, grep and semantic_search are configured, and the mode withholds them;
         // semantic_search keeps the run's own reason here because this environment cannot read the
-        // model sources to resolve its embeddings profile; decide stays off because no decision
-        // profile resolves.
+        // model sources to resolve its embeddings profile; decide is configured but the mode
+        // withholds it like every name outside the four.
         Assert.Equal(
             [DoctorTools.GenerateImage, "grep", OptionalTools.SemanticSearch, DoctorTools.Decide],
             plan.NotOffered.Select(refusal => refusal.Name)

@@ -17,6 +17,8 @@ are committed (D5, D6); the pull request reports the check as not met and names 
 - [x] 1.3 `PrintModeTests`: a print run's first request declares exactly the four tools while `grep`
       and `ls` are configured, every withheld name is absent, the prompt names the four and carries
       the four steps.
+- [x] 1.6 `PrintDecisionGateTests`: a resolved decision profile with `decisions.tool` on still
+      declares exactly the four, and the prompt does not name `decide`.
 - [x] 1.4 `DoctorCommandTests`: the doctor tool list is the four; a configured `grep` and
       `generate_image` are reported under `tools not offered:` with the mode's reason, in text and
       JSON.
@@ -38,7 +40,8 @@ are committed (D5, D6); the pull request reports the check as not met and names 
       filters and the child factory already read the one predicate.
 - [x] 3.3 `DoctorTools.Core` is the four, and `Plan` reports every configured name the mode
       withholds as not offered with the mode's reason, keeping the run's own reason for a
-      `semantic_search` whose embeddings binding does not resolve. `decide` stays offered.
+      `semantic_search` whose embeddings binding does not resolve. A configured `decide` is
+      reported not offered too, whether or not its profile resolves.
 
 ## 4. The gate's arms
 
@@ -63,7 +66,8 @@ are committed (D5, D6); the pull request reports the check as not met and names 
 
 ## 5. Docs
 
-- [x] 5.1 `docs/print.md`: the four tools, the withheld list, `decide`, and the four-step workflow.
+- [x] 5.1 `docs/print.md`: the four tools, the withheld list including `decide`, and the four-step
+      workflow; `docs/settings.md` and `docs/decisions.md` say `decisions.tool` has no effect in `-p`.
 - [x] 5.2 `docs/how-lunate-works.md`, `docs/ci.md`, `docs/security.md`: the four tools and the
       four-step section.
 - [x] 5.3 `scripts/docs-check --check`.

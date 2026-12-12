@@ -97,9 +97,9 @@ optional search tool (`grep`, `find`, `ls`, `semantic_search`), `generate_image`
 tools, and every extension- and MCP-provided tool. The set is an allowlist, so a tool that arrives
 later is withheld until this list names it. A model that calls one anyway gets an ordinary
 unknown-tool result that names the tools it does have, and the run carries on. `--tools` can narrow
-the set further but cannot add a withheld tool back. The one tool outside the four that a configured
-run still offers is the decision layer's `decide`: it is information only and the harness adds it,
-rather than the mode composing it.
+the set further but cannot add a withheld tool back. The decision layer's `decide` is withheld the
+same way even when `decisions.tool` is on: its profile still runs the approval and routing decisions
+the mode configures, but the information tool is not one of the four and is never declared.
 
 The prompt's unattended section is the `print` overlay, and it is off by default: set
 `"printOverlay": true` in `~/.lunate/settings.json` ([settings](settings.md)) and a `-p` run

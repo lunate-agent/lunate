@@ -231,7 +231,7 @@ public sealed class DoctorToolOfferTests
     }
 
     [Fact]
-    public void An_enabled_decide_tool_without_a_decision_profile_is_reported_not_offered()
+    public void An_enabled_decide_tool_without_a_decision_profile_is_still_withheld_by_the_mode()
     {
         using var fixture = new Fixture(
             """
@@ -249,11 +249,11 @@ public sealed class DoctorToolOfferTests
         Assert.DoesNotContain(DoctorTools.Decide, Offered(result), StringComparer.Ordinal);
         string notice = Assert.Single(NotOffered(result));
         Assert.StartsWith(DoctorTools.Decide, notice, StringComparison.Ordinal);
-        Assert.Contains("decisions.profile", notice, StringComparison.Ordinal);
+        Assert.Contains("the print mode withholds", notice, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void An_enabled_decide_tool_with_a_resolved_profile_is_offered()
+    public void An_enabled_decide_tool_with_a_resolved_profile_is_still_withheld_by_the_mode()
     {
         using var fixture = new Fixture(
             """
@@ -272,8 +272,11 @@ public sealed class DoctorToolOfferTests
         Result result = fixture.Run();
 
         Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
-        Assert.Contains(DoctorTools.Decide, Offered(result), StringComparer.Ordinal);
-        Assert.Empty(NotOffered(result));
+        Assert.Equal(["read", "write", "edit", "bash"], Offered(result));
+        Assert.DoesNotContain(DoctorTools.Decide, Offered(result), StringComparer.Ordinal);
+        string notice = Assert.Single(NotOffered(result));
+        Assert.StartsWith(DoctorTools.Decide, notice, StringComparison.Ordinal);
+        Assert.Contains("the print mode withholds", notice, StringComparison.Ordinal);
     }
 
     private const string OpenAiProvider = """

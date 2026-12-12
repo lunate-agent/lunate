@@ -563,7 +563,9 @@ and passes a pair only with at least three gains and no more than one loss (ADR-
 short or failed arm leaves its pair without a verdict. A definition may name the `reference` line
 the comparison is read against — its name, resolved count, steps and phase steps — and the report
 prints it there, because a `-p` overlay is measured against the unframed arm while the line it
-reproduces (`1044-frontier-framed` for the print overlay) is the reference, never the base.
+reproduces (`1044-frontier-framed` for the print overlay) is the reference, never the base. Every
+print-mode arm runs the mode's four work tools, so the on and off arms differ only in the overlay
+section the row selects; the tool limit is not a second variable.
 
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
