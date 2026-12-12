@@ -147,8 +147,6 @@ Changes not staged for commit:
   (use "git add <file>..." to update what will be committed)
   (use "git restore <file>..." to discard changes in working directory)
 	modified:   django/urls/base.py
-	modified:   tests/i18n/patterns/locale/nl/LC_MESSAGES/django.mo
-	modified:   tests/i18n/patterns/locale/nl/LC_MESSAGES/django.po
 	modified:   tests/i18n/patterns/tests.py
 	modified:   tests/i18n/patterns/urls/default.py
 
@@ -174,47 +172,28 @@ index 0e1c3d909c..e15c7a94a9 100644
              except NoReverseMatch:
                  pass
              else:
-diff --git a/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.mo b/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.mo
-index 5eac50466c..0f6f900b14 100644
-Binary files a/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.mo and b/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.mo differ
-diff --git a/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.po b/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.po
-index a938e3371d..21b6ba3ab3 100644
---- a/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.po
-+++ b/tests/i18n/patterns/locale/nl/LC_MESSAGES/django.po
-@@ -29,7 +29,11 @@ msgstr "^vertaald/(?P<slug>[\\w-]+)/$"
- msgid "^users/$"
- msgstr "^gebruikers/$"
- 
--#: urls/default.py:18 urls/wrong.py:7
-+#: urls/default.py:19
-+msgid "^optional/(?P<arg1>\\d+)(?:/(?P<arg2>\\d+))?/$"
-+msgstr "^optioneel/(?P<arg1>\\d+)(?:/(?P<arg2>\\d+))?/$"
-+
-+#: urls/default.py:20 urls/wrong.py:7
- msgid "^account/"
- msgstr "^profiel/"
- 
 diff --git a/tests/i18n/patterns/tests.py b/tests/i18n/patterns/tests.py
-index 6ed2c4ffeb..9530ab2d25 100644
+index 6ed2c4ffeb..b803fc99da 100644
 --- a/tests/i18n/patterns/tests.py
 +++ b/tests/i18n/patterns/tests.py
-@@ -153,6 +153,7 @@ class URLTranslationTests(URLTestCaseBase):
+@@ -153,6 +153,8 @@ class URLTranslationTests(URLTestCaseBase):
          with translation.override('en'):
              self.assertEqual(translate_url('/en/nonexistent/', 'nl'), '/en/nonexistent/')
              self.assertEqual(translate_url('/en/users/', 'nl'), '/nl/gebruikers/')
-+            self.assertEqual(translate_url('/en/optional/1/', 'nl'), '/nl/optioneel/1/')
++            self.assertEqual(translate_url('/en/optional/item/', 'nl'), '/nl/optional/item/')
++            self.assertEqual(translate_url('/en/optional/item/extra/', 'nl'), '/nl/optional/item/extra/')
              # Namespaced URL
              self.assertEqual(translate_url('/en/account/register/', 'nl'), '/nl/profiel/registreren/')
              # path() URL pattern
 diff --git a/tests/i18n/patterns/urls/default.py b/tests/i18n/patterns/urls/default.py
-index b0c2f2585e..dcdccd2fee 100644
+index b0c2f2585e..00500e2c78 100644
 --- a/tests/i18n/patterns/urls/default.py
 +++ b/tests/i18n/patterns/urls/default.py
 @@ -16,5 +16,6 @@ urlpatterns += i18n_patterns(
      path('prefixed/', view, name='prefixed'),
      path('prefixed.xml', view, name='prefixed_xml'),
      re_path(_(r'^users/$'), view, name='users'),
-+    re_path(_(r'^optional/(?P<arg1>\d+)(?:/(?P<arg2>\d+))?/$'), view, name='optional'),
++    re_path(_(r'^optional/(?P<slug>[\w-]+)(?:/(?P<extra>[\w-]+))?/$'), view, name='optional'),
      re_path(_(r'^account/'), include('i18n.patterns.urls.namespace', namespace='account')),
  )
 + source /opt/miniconda3/bin/activate
@@ -550,7 +529,7 @@ AssertionError: {'arg1': '1', 'arg2': None} != {'arg1': '1'}
 + {'arg1': '1'}
 
 ----------------------------------------------------------------------
-Ran 154 tests in 3.559s
+Ran 154 tests in 3.042s
 
 FAILED (failures=1)
 Destroying test database for alias 'default' ('file:memorydb_default?mode=memory&cache=shared')...

@@ -67,6 +67,7 @@ CONTAINER_SCRIPT = """\
 set -u
 cd /testbed || exit 90
 export LUNATE_HOME=/lunate-run/lunate-home
+/opt/lunate/lunate --version > /lunate-run/lunate-version.txt 2> /dev/null || true
 git ls-files --others --exclude-standard > /lunate-run/baseline-untracked.txt 2>/dev/null || true
 args=(-p --json --yolo --model "$LUNATE_MODEL")
 if [ -n "${LUNATE_MAX_COST:-}" ]; then args+=(--max-cost "$LUNATE_MAX_COST"); fi
@@ -209,6 +210,12 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     infra_failure = instance_infra_failure(
         run_dir / "trajectory.jsonl", run_dir / "lunate.log"
     )
+    # The build's own version string carries the commit it was published from, so a run's
+    # numbers can be traced to the tool that produced them (#1146). `--version` prints the
+    # version first and the resolved home after it, so the build is the first line; a binary
+    # that prints nothing leaves the record absent rather than failing the instance.
+    version_lines = _read_text(run_dir / "lunate-version.txt").strip().splitlines()
+    lunate_version = (version_lines[0].strip() if version_lines else "") or None
     collector_log = _read_text(run_dir / "collector.log")
     collector_failure = None
     collector_traceback = None
@@ -232,6 +239,7 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         "trajectoryPath": f"{instance_id}/trajectory.jsonl",
         "hasPatch": patch.is_file() and patch.stat().st_size > 0 and collector_failure is None,
         "hasTrajectory": trajectory.is_file() and trajectory.stat().st_size > 0,
+        "lunateVersion": lunate_version,
         "collectorExitCode": collector_exit,
         "collectorTraceback": collector_traceback,
         "failure": collector_failure,

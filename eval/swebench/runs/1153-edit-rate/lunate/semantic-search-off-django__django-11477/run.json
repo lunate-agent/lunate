@@ -1,18 +1,18 @@
 {
   "runId": "semantic-search-off-django__django-11477",
-  "startedAt": "2026-12-12T17:10:38Z",
+  "startedAt": "2026-12-12T19:14:06Z",
   "dryRun": false,
   "model": "opencode-go/gpt-6-luna",
   "dataset": "SWE-bench/SWE-bench_Verified",
   "datasetFile": null,
   "split": "test",
-  "lunateBinary": "<run-root>/artifacts/linux-x64/lunate",
+  "lunateBinary": "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/head/linux-x64/lunate",
   "forwardedEnvironment": [
     "DOTNET_EnableWriteXorExecute",
     "OPENCODE_GO_API_KEY"
   ],
   "evaluate": "always",
-  "maxCostUsd": 7.5,
+  "maxCostUsd": 7.4833,
   "maxTimeSeconds": 1800,
   "maxWorkers": 1,
   "lunateHome": null,
@@ -22,14 +22,15 @@
     {
       "instanceId": "django__django-11477",
       "image": "swebench/sweb.eval.x86_64.django_1776_django-11477:latest",
-      "startedAt": "2026-12-12T17:11:02Z",
-      "finishedAt": "2026-12-12T17:12:56Z",
+      "startedAt": "2026-12-12T19:14:06Z",
+      "finishedAt": "2026-12-12T19:15:22Z",
       "exitCode": 0,
       "completed": true,
       "patchPath": "django__django-11477/patch.diff",
       "trajectoryPath": "django__django-11477/trajectory.jsonl",
       "hasPatch": true,
       "hasTrajectory": true,
+      "lunateVersion": "0.9.0+674addf54d14fa7c282c78d67f8fb5da51748f84",
       "collectorExitCode": 0,
       "collectorTraceback": null,
       "failure": null,
@@ -41,17 +42,17 @@
   "evaluation": {
     "requested": true,
     "command": [
-      "<run-root>/venv/bin/python",
+      "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/venv/bin/python",
       "-m",
       "swebench.harness.run_evaluation",
       "--dataset_name",
-      "<run-root>/work-django__django-11477/1153-measure-django__django-11477/lunate/semantic-search-off-django__django-11477/dataset.json",
+      "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/rerun4/work/1153-edit-rate/lunate/semantic-search-off-django__django-11477/dataset.json",
       "--split",
       "test",
       "--instance_ids",
       "django__django-11477",
       "--predictions_path",
-      "<run-root>/work-django__django-11477/1153-measure-django__django-11477/lunate/semantic-search-off-django__django-11477/predictions.jsonl",
+      "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/rerun4/work/1153-edit-rate/lunate/semantic-search-off-django__django-11477/predictions.jsonl",
       "--max_workers",
       "1",
       "--run_id",
@@ -67,6 +68,6 @@
     "resultsPath": "official-results.json"
   },
   "infraFailure": null,
-  "finishedAt": "2026-12-12T17:13:31Z",
+  "finishedAt": "2026-12-12T19:16:06Z",
   "secretsRedactedFiles": 0
 }

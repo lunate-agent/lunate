@@ -15,6 +15,6 @@ Unremoved images: 0
 Report written to opencode-go__gpt-6-luna.semantic-search-off-astropy__astropy-12907.json
 
   0%|          | 0/1 [00:00<?, ?it/s]
-100%|██████████| 1/1 [06:05<00:00, 365.69s/it]
-1 ran successfully, 0 failed: 100%|██████████| 1/1 [06:05<00:00, 365.69s/it]
-1 ran successfully, 0 failed: 100%|██████████| 1/1 [06:05<00:00, 365.69s/it]
+100%|██████████| 1/1 [06:44<00:00, 404.72s/it]
+1 ran successfully, 0 failed: 100%|██████████| 1/1 [06:44<00:00, 404.72s/it]
+1 ran successfully, 0 failed: 100%|██████████| 1/1 [06:44<00:00, 404.72s/it]

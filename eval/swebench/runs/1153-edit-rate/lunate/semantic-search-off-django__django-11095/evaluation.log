@@ -15,6 +15,6 @@ Unremoved images: 0
 Report written to opencode-go__gpt-6-luna.semantic-search-off-django__django-11095.json
 
   0%|          | 0/1 [00:00<?, ?it/s]
-100%|██████████| 1/1 [00:31<00:00, 31.27s/it]
-1 ran successfully, 0 failed: 100%|██████████| 1/1 [00:31<00:00, 31.27s/it]
-1 ran successfully, 0 failed: 100%|██████████| 1/1 [00:31<00:00, 31.27s/it]
+100%|██████████| 1/1 [00:41<00:00, 41.58s/it]
+1 ran successfully, 0 failed: 100%|██████████| 1/1 [00:41<00:00, 41.59s/it]
+1 ran successfully, 0 failed: 100%|██████████| 1/1 [00:41<00:00, 41.59s/it]

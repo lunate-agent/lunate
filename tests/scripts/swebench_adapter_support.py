@@ -104,6 +104,9 @@ if trajectory is None:
     trajectory = json.dumps({{"type": "assistant_message", "text": "the key is " + secret}}) + "\\n"
 (mount / "trajectory.jsonl").write_text(trajectory, encoding="utf-8")
 (mount / "lunate.log").write_text("diagnostic " + secret + "\\n", encoding="utf-8")
+(mount / "lunate-version.txt").write_text(
+    os.environ.get("FAKE_LUNATE_VERSION", "0.9.0+abc123"), encoding="utf-8"
+)
 (mount / "preflight-binding.log").write_text(
     os.environ.get("FAKE_PREFLIGHT_LOG", "preflight composed the tool set\\n"),
     encoding="utf-8",

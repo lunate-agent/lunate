@@ -1,12 +1,12 @@
 {
   "runId": "semantic-search-off-astropy__astropy-12907",
-  "startedAt": "2026-12-12T16:59:13Z",
+  "startedAt": "2026-12-12T19:02:35Z",
   "dryRun": false,
   "model": "opencode-go/gpt-6-luna",
   "dataset": "SWE-bench/SWE-bench_Verified",
   "datasetFile": null,
   "split": "test",
-  "lunateBinary": "<run-root>/artifacts/linux-x64/lunate",
+  "lunateBinary": "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/head/linux-x64/lunate",
   "forwardedEnvironment": [
     "DOTNET_EnableWriteXorExecute",
     "OPENCODE_GO_API_KEY"
@@ -22,14 +22,15 @@
     {
       "instanceId": "astropy__astropy-12907",
       "image": "swebench/sweb.eval.x86_64.astropy_1776_astropy-12907:latest",
-      "startedAt": "2026-12-12T16:59:13Z",
-      "finishedAt": "2026-12-12T17:00:05Z",
+      "startedAt": "2026-12-12T19:02:35Z",
+      "finishedAt": "2026-12-12T19:03:25Z",
       "exitCode": 0,
       "completed": true,
       "patchPath": "astropy__astropy-12907/patch.diff",
       "trajectoryPath": "astropy__astropy-12907/trajectory.jsonl",
       "hasPatch": true,
       "hasTrajectory": true,
+      "lunateVersion": "0.9.0+674addf54d14fa7c282c78d67f8fb5da51748f84",
       "collectorExitCode": 0,
       "collectorTraceback": null,
       "failure": null,
@@ -41,17 +42,17 @@
   "evaluation": {
     "requested": true,
     "command": [
-      "<run-root>/venv/bin/python",
+      "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/venv/bin/python",
       "-m",
       "swebench.harness.run_evaluation",
       "--dataset_name",
-      "<run-root>/work/1153-measure/lunate/semantic-search-off-astropy__astropy-12907/dataset.json",
+      "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/rerun4/work/1153-edit-rate/lunate/semantic-search-off-astropy__astropy-12907/dataset.json",
       "--split",
       "test",
       "--instance_ids",
       "astropy__astropy-12907",
       "--predictions_path",
-      "<run-root>/work/1153-measure/lunate/semantic-search-off-astropy__astropy-12907/predictions.jsonl",
+      "/Users/danielwallner/.local/state/lunate-lane/scratch/issue-1146/swe-1153/rerun4/work/1153-edit-rate/lunate/semantic-search-off-astropy__astropy-12907/predictions.jsonl",
       "--max_workers",
       "1",
       "--run_id",
@@ -67,6 +68,6 @@
     "resultsPath": "official-results.json"
   },
   "infraFailure": null,
-  "finishedAt": "2026-12-12T17:06:14Z",
+  "finishedAt": "2026-12-12T19:10:12Z",
   "secretsRedactedFiles": 0
 }

@@ -31,3 +31,25 @@ as zero and never as a percentage.
 - **GIVEN** a mini-swe-agent arm whose rows carry no edit-step counts
 - **WHEN** the orchestrator summarizes the arm
 - **THEN** its failed-edit rate is reported as unknown, not as zero
+
+### Requirement: The instance evidence records the tool's build
+
+The adapter SHALL record the identity of the Lunate build each instance ran: the text that binary
+prints for `--version`, which carries the commit it was published from, written into the instance's
+artifact directory as `lunate-version.txt` and into that instance's entry in the run's `run.json` as
+`lunateVersion`, so a run's numbers can be traced to the build that produced them. The version probe
+SHALL run before the agent does and SHALL NOT abort the instance when it prints nothing: a binary that
+yields no version leaves the record absent rather than failing a completed run.
+
+#### Scenario: An instance records the version of the binary it ran
+
+- **GIVEN** a published `linux-x64` binary that prints `0.9.0+<commit>` for `--version`
+- **WHEN** the adapter runs an instance with it
+- **THEN** the instance directory carries that string in `lunate-version.txt` and the run's instance
+  entry records it as `lunateVersion`
+
+#### Scenario: A binary without a version does not fail the instance
+
+- **GIVEN** a binary whose `--version` prints nothing
+- **WHEN** the adapter runs an instance with it
+- **THEN** the instance completes and its `lunateVersion` record is absent

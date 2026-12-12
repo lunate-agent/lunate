@@ -45,5 +45,8 @@
       tolerant-edit-matching --strict`.
 - [x] 4.4 Add `changes/<pr>.md`, then archive the change as the last commit.
 - [x] 4.5 Run the next-run measurement on the frontier subset and commit its report artifacts under
-      `eval/swebench/runs/1153-edit-rate/`; the observed rate is 4 failed edit steps over 20 edit
-      steps (20.0%) on four instances, recorded in the fragment and the proposal.
+      `eval/swebench/runs/1153-edit-rate/`; the observed rate is recorded in the fragment and the
+      proposal.
+- [x] 4.6 The adapter records the build each instance ran (`lunate-version.txt` and `run.json`'s
+      `lunateVersion`) with a test, and the committed measurement's own instance entries carry it, so
+      the run names the commit it measured.

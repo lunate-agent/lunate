@@ -11,8 +11,8 @@
   ],
   "total": 4,
   "maxCostUsd": 7.5,
-  "totalSpendUsd": 0.040177,
-  "pricedSpendUsd": 0.040177,
+  "totalSpendUsd": 0.025154,
+  "pricedSpendUsd": 0.025154,
   "unpricedInstances": [],
   "capBasis": "all rows priced",
   "capReached": false,
@@ -25,22 +25,22 @@
       "endpoint": "https://opencode.ai/inference/go/v1/usage",
       "kind": "quota",
       "remainingUsd": null,
-      "remainingPercent": 17.0,
+      "remainingPercent": 9.0,
       "resetsAt": "2026-12-14T00:00:00.000Z",
       "window": "weekly",
       "windows": {
         "rolling": {
-          "remainingPercent": 94.0,
+          "remainingPercent": 73.0,
           "remainingUsd": null,
           "resetsAt": "2026-12-12T20:01:44.000Z"
         },
         "weekly": {
-          "remainingPercent": 17.0,
+          "remainingPercent": 9.0,
           "remainingUsd": null,
           "resetsAt": "2026-12-14T00:00:00.000Z"
         },
         "monthly": {
-          "remainingPercent": 33.0,
+          "remainingPercent": 29.0,
           "remainingUsd": null,
           "resetsAt": "2026-12-15T05:56:44.000Z"
         }
@@ -62,37 +62,37 @@
           "completed": true,
           "hasPatch": true,
           "resolved": true,
-          "spendUsd": 0.00337265,
-          "steps": 12,
+          "spendUsd": 0.0035770299999999997,
+          "steps": 19,
           "decisionSteps": 0,
           "semanticSearchCalls": 0,
           "embeddingCalls": 0,
           "framing": null,
           "tools": null,
           "printOverlay": false,
-          "seconds": 52.0,
-          "inputTokens": 64415,
-          "outputTokens": 1731,
+          "seconds": 50.0,
+          "inputTokens": 74688,
+          "outputTokens": 1766,
           "phases": {
             "explore": {
-              "steps": 5,
-              "inputTokens": 19740,
-              "outputTokens": 615
+              "steps": 9,
+              "inputTokens": 30356,
+              "outputTokens": 471
             },
             "edit": {
               "steps": 2,
-              "inputTokens": 17801,
-              "outputTokens": 561
+              "inputTokens": 17362,
+              "outputTokens": 542
             },
             "verify": {
               "steps": 2,
-              "inputTokens": 11844,
-              "outputTokens": 201
+              "inputTokens": 6814,
+              "outputTokens": 96
             },
             "after-fix": {
-              "steps": 3,
-              "inputTokens": 15030,
-              "outputTokens": 354
+              "steps": 6,
+              "inputTokens": 20156,
+              "outputTokens": 657
             }
           },
           "editSteps": 2,
@@ -110,41 +110,41 @@
           "completed": true,
           "hasPatch": true,
           "resolved": true,
-          "spendUsd": 0.00660858,
-          "steps": 18,
+          "spendUsd": 0.00663862,
+          "steps": 25,
           "decisionSteps": 0,
           "semanticSearchCalls": 0,
           "embeddingCalls": 0,
           "framing": null,
           "tools": null,
           "printOverlay": false,
-          "seconds": 60.0,
-          "inputTokens": 129999,
-          "outputTokens": 3732,
+          "seconds": 72.0,
+          "inputTokens": 144841,
+          "outputTokens": 4050,
           "phases": {
             "explore": {
-              "steps": 6,
-              "inputTokens": 27420,
-              "outputTokens": 649
+              "steps": 8,
+              "inputTokens": 34832,
+              "outputTokens": 795
             },
             "edit": {
-              "steps": 5,
-              "inputTokens": 44613,
-              "outputTokens": 2098
+              "steps": 7,
+              "inputTokens": 54022,
+              "outputTokens": 2115
             },
             "verify": {
-              "steps": 1,
-              "inputTokens": 7542,
-              "outputTokens": 105
+              "steps": 3,
+              "inputTokens": 15942,
+              "outputTokens": 262
             },
             "after-fix": {
-              "steps": 6,
-              "inputTokens": 50424,
-              "outputTokens": 880
+              "steps": 7,
+              "inputTokens": 40045,
+              "outputTokens": 878
             }
           },
-          "editSteps": 5,
-          "failedEditSteps": 1,
+          "editSteps": 7,
+          "failedEditSteps": 0,
           "limit": null,
           "failure": null,
           "infraFailure": null,
@@ -154,47 +154,47 @@
         },
         {
           "instanceId": "django__django-11211",
-          "exitCode": 2,
-          "completed": false,
+          "exitCode": 0,
+          "completed": true,
           "hasPatch": true,
           "resolved": true,
-          "spendUsd": 0.013412890000000002,
-          "steps": 50,
+          "spendUsd": 0.006507040000000001,
+          "steps": 27,
           "decisionSteps": 0,
           "semanticSearchCalls": 0,
           "embeddingCalls": 0,
           "framing": null,
           "tools": null,
           "printOverlay": false,
-          "seconds": 107.0,
-          "inputTokens": 339117,
-          "outputTokens": 5039,
+          "seconds": 65.0,
+          "inputTokens": 160340,
+          "outputTokens": 3301,
           "phases": {
             "explore": {
-              "steps": 16,
-              "inputTokens": 101487,
-              "outputTokens": 1712
+              "steps": 9,
+              "inputTokens": 44552,
+              "outputTokens": 1140
             },
             "edit": {
-              "steps": 5,
-              "inputTokens": 33701,
-              "outputTokens": 690
+              "steps": 6,
+              "inputTokens": 45246,
+              "outputTokens": 1009
             },
             "verify": {
-              "steps": 4,
-              "inputTokens": 29550,
-              "outputTokens": 507
+              "steps": 2,
+              "inputTokens": 9602,
+              "outputTokens": 231
             },
             "after-fix": {
-              "steps": 25,
-              "inputTokens": 174379,
-              "outputTokens": 2130
+              "steps": 10,
+              "inputTokens": 60940,
+              "outputTokens": 921
             }
           },
-          "editSteps": 5,
+          "editSteps": 6,
           "failedEditSteps": 1,
           "limit": null,
-          "failure": "exit 2",
+          "failure": null,
           "infraFailure": null,
           "collectorExitCode": 0,
           "collectorTraceback": null,
@@ -206,40 +206,40 @@
           "completed": true,
           "hasPatch": true,
           "resolved": false,
-          "spendUsd": 0.01678326,
-          "steps": 48,
+          "spendUsd": 0.00843166,
+          "steps": 31,
           "decisionSteps": 0,
           "semanticSearchCalls": 0,
           "embeddingCalls": 0,
           "framing": null,
           "tools": null,
           "printOverlay": false,
-          "seconds": 114.0,
-          "inputTokens": 360890,
-          "outputTokens": 7853,
+          "seconds": 76.0,
+          "inputTokens": 194649,
+          "outputTokens": 4256,
           "phases": {
             "explore": {
-              "steps": 26,
-              "inputTokens": 146430,
-              "outputTokens": 3526
+              "steps": 17,
+              "inputTokens": 98672,
+              "outputTokens": 1842
             },
             "edit": {
-              "steps": 8,
-              "inputTokens": 74702,
-              "outputTokens": 2172
+              "steps": 5,
+              "inputTokens": 33165,
+              "outputTokens": 973
             },
             "verify": {
               "steps": 1,
-              "inputTokens": 10359,
-              "outputTokens": 60
+              "inputTokens": 5982,
+              "outputTokens": 70
             },
             "after-fix": {
-              "steps": 13,
-              "inputTokens": 129399,
-              "outputTokens": 2095
+              "steps": 8,
+              "inputTokens": 56830,
+              "outputTokens": 1371
             }
           },
-          "editSteps": 8,
+          "editSteps": 5,
           "failedEditSteps": 2,
           "limit": null,
           "failure": "unresolved",
@@ -252,45 +252,41 @@
       "resolved": 3,
       "attempted": 4,
       "total": 4,
-      "spendUsd": 0.040177,
-      "pricedSpendUsd": 0.040177,
-      "steps": 128,
+      "spendUsd": 0.025154,
+      "pricedSpendUsd": 0.025154,
+      "steps": 102,
       "decisionSteps": 0,
       "semanticSearchCalls": 0,
-      "inputTokens": 894421,
-      "outputTokens": 18355,
+      "inputTokens": 574518,
+      "outputTokens": 13373,
       "phases": {
         "explore": {
-          "steps": 53,
-          "inputTokens": 295077,
-          "outputTokens": 6502
+          "steps": 43,
+          "inputTokens": 208412,
+          "outputTokens": 4248
         },
         "edit": {
           "steps": 20,
-          "inputTokens": 170817,
-          "outputTokens": 5521
+          "inputTokens": 149795,
+          "outputTokens": 4639
         },
         "verify": {
           "steps": 8,
-          "inputTokens": 59295,
-          "outputTokens": 873
+          "inputTokens": 38340,
+          "outputTokens": 659
         },
         "after-fix": {
-          "steps": 47,
-          "inputTokens": 369232,
-          "outputTokens": 5459
+          "steps": 31,
+          "inputTokens": 177971,
+          "outputTokens": 3827
         }
       },
       "editSteps": 20,
-      "failedEditSteps": 4,
-      "seconds": 333.0,
-      "costPerResolvedUsd": 0.013392,
+      "failedEditSteps": 3,
+      "seconds": 263.0,
+      "costPerResolvedUsd": 0.008385,
       "unpricedInstances": [],
       "failures": [
-        {
-          "instanceId": "django__django-11211",
-          "reason": "exit 2"
-        },
         {
           "instanceId": "django__django-11477",
           "reason": "unresolved"
@@ -308,9 +304,8 @@
     }
   ],
   "lunate": {
-    "startedAt": "2026-12-12T16:59:13Z",
-    "finishedAt": "2026-12-12T17:12:56Z"
+    "startedAt": "2026-12-12T19:02:12Z",
+    "finishedAt": "2026-12-12T19:16:06Z"
   },
-  "baseline": null,
-  "note": "Four-instance measurement of the edit tool on the first four instances of the 27-instance frontier.json sample. It measures the failed-edit rate of the new edit tool, not the 27-instance comparison; the Lunate arm is the only arm with an edit stream."
+  "baseline": null
 }

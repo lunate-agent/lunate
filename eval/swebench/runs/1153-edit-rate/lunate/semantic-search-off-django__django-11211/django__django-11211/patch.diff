@@ -12,47 +12,61 @@ index ed98ecb48c..ccb005168f 100644
  
          return (
              ret_val,
-diff --git a/tests/prefetch_related/models.py b/tests/prefetch_related/models.py
-index 091d600475..c3fba135ff 100644
---- a/tests/prefetch_related/models.py
-+++ b/tests/prefetch_related/models.py
-@@ -139,6 +139,12 @@ class Department(models.Model):
+diff --git a/tests/generic_relations/models.py b/tests/generic_relations/models.py
+index eec40e87a4..4e9c51c359 100644
+--- a/tests/generic_relations/models.py
++++ b/tests/generic_relations/models.py
+@@ -9,6 +9,8 @@ The canonical example is tags (although this example implementation is *far*
+ from complete).
+ """
  
- # GenericRelation/GenericForeignKey tests
- 
-+class UUIDTaggedItem(models.Model):
++import uuid
++
+ from django.contrib.contenttypes.fields import (
+     GenericForeignKey, GenericRelation,
+ )
+@@ -146,3 +148,13 @@ class AllowsNullGFK(models.Model):
+     content_type = models.ForeignKey(ContentType, models.SET_NULL, null=True)
+     object_id = models.PositiveIntegerField(null=True)
+     content_object = GenericForeignKey()
++
++
++class UUIDModel(models.Model):
++    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
++
++
++class UUIDModelReference(models.Model):
 +    content_type = models.ForeignKey(ContentType, models.CASCADE)
 +    object_id = models.CharField(max_length=255)
-+    content_object = GenericForeignKey('content_type', 'object_id')
-+
-+
- class TaggedItem(models.Model):
-     tag = models.SlugField()
-     content_type = models.ForeignKey(
-diff --git a/tests/prefetch_related/tests.py b/tests/prefetch_related/tests.py
-index 24982dda14..274cecfb4d 100644
---- a/tests/prefetch_related/tests.py
-+++ b/tests/prefetch_related/tests.py
-@@ -10,7 +10,7 @@ from .models import (
-     Author, Author2, AuthorAddress, AuthorWithAge, Bio, Book, Bookmark,
-     BookReview, BookWithYear, Comment, Department, Employee, FavoriteAuthors,
-     House, LessonEntry, ModelIterableSubclass, Person, Qualification, Reader,
--    Room, TaggedItem, Teacher, WordEntry,
-+    Room, TaggedItem, Teacher, UUIDTaggedItem, WordEntry, Pet,
++    content_object = GenericForeignKey()
+diff --git a/tests/generic_relations/tests.py b/tests/generic_relations/tests.py
+index 2e99c5b5cf..d8d12f148a 100644
+--- a/tests/generic_relations/tests.py
++++ b/tests/generic_relations/tests.py
+@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
+ from .models import (
+     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
+     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
+-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
+-    Vegetable,
++    ProxyRelatedModel, Rock, TaggedItem, UUIDModel, UUIDModelReference,
++    ValuableRock, ValuableTaggedItem, Vegetable,
  )
  
  
-@@ -583,6 +583,13 @@ class CustomPrefetchTests(TestCase):
-             )
-         self.assertEqual(lst1, lst2)
+@@ -101,6 +101,15 @@ class GenericRelationsTests(TestCase):
+         tagged_item = TaggedItem.objects.get(tag="salty")
+         self.assertEqual(tagged_item.content_object, self.bacon)
  
-+    def test_generic_foreign_key_prefetch_uuid_pk(self):
-+        pet = Pet.objects.create(name='Fido')
-+        UUIDTaggedItem.objects.create(content_object=pet)
++    def test_prefetch_related_with_uuid_pk(self):
++        target = UUIDModel.objects.create()
++        reference = UUIDModelReference.objects.create(content_object=target)
 +
-+        tagged_item = UUIDTaggedItem.objects.prefetch_related('content_object').get()
-+        self.assertEqual(tagged_item.content_object, pet)
++        reference = UUIDModelReference.objects.prefetch_related('content_object').get(
++            pk=reference.pk,
++        )
++        self.assertEqual(reference.content_object, target)
 +
-     def test_traverse_single_item_property(self):
-         # Control lookups.
-         with self.assertNumQueries(5):
+     def test_query_content_object(self):
+         qs = TaggedItem.objects.filter(
+             animal__isnull=False).order_by('animal__common_name', 'tag')
