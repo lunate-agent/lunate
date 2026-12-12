@@ -55,6 +55,8 @@ None.
   what the section says about the run.
 - `doctor`: the tools a print run is offered are the four core names, and a configured optional or
   usage-backed tool the mode withholds is not reported as offered.
+- `benchmark-harness`: a run definition's Lunate arm may carry the print overlay's `printOverlay` row
+  as data, and the summary records it beside framing and tools, so the gate's arms are reproducible.
 
 ## Impact
 

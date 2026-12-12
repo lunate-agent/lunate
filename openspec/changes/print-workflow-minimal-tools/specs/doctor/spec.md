@@ -62,8 +62,9 @@ Extension- and MCP-provided tools are composed only when a run starts and SHALL 
 - **THEN** the tool list is exactly `read`, `write`, `edit` and `bash`
 - **AND** it carries none of `ask_user`, `todo`, `web_search`, `web_fetch`, `grep` or
   `semantic_search`
-- **AND** a `tools not offered:` line names `grep` and `semantic_search` with the print mode's
-  reason, naming the four tools a print run offers
+- **AND** a `tools not offered:` line names `grep` and `semantic_search` — with the print mode's
+  reason, naming the four tools a print run offers, when their usage resolves here, and with the
+  run's own reason otherwise
 - **AND** the list carries no description, argument schema or tool result
 
 #### Scenario: A configured tool the run cannot register is reported not offered

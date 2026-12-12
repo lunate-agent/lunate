@@ -368,7 +368,7 @@ public sealed class DoctorCommandTests
     {
         var settings = new AgentSettings
         {
-            Tools = new ToolsSettings { Extra = ["grep", "bogus"] },
+            Tools = new ToolsSettings { Extra = ["grep", "semantic_search", "bogus"] },
             Usages = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [ImageGenerationUsage.Usage] = "picture",
@@ -383,15 +383,22 @@ public sealed class DoctorCommandTests
         Assert.DoesNotContain("bogus", plan.Offered);
         Assert.DoesNotContain(DoctorTools.GenerateImage, plan.Offered);
         Assert.DoesNotContain(DoctorTools.Decide, plan.Offered);
-        // The image tool and grep are configured, and the mode withholds both; decide stays off
-        // because no decision profile resolves.
+        // The image tool, grep and semantic_search are configured, and the mode withholds them;
+        // semantic_search keeps the run's own reason here because this environment cannot read the
+        // model sources to resolve its embeddings profile; decide stays off because no decision
+        // profile resolves.
         Assert.Equal(
-            [DoctorTools.GenerateImage, "grep", DoctorTools.Decide],
+            [DoctorTools.GenerateImage, "grep", OptionalTools.SemanticSearch, DoctorTools.Decide],
             plan.NotOffered.Select(refusal => refusal.Name)
         );
         Assert.Contains(
             "the print mode withholds 'generate_image'",
             plan.NotOffered[0].Reason,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "the model sources could not be read",
+            plan.NotOffered[2].Reason,
             StringComparison.Ordinal
         );
         Assert.Equal(plan.Offered.Count, plan.Offered.Distinct(StringComparer.Ordinal).Count());

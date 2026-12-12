@@ -312,16 +312,7 @@ public sealed class PrintModeTests
         using var temp = new TempDirectory();
         var client = new ScriptedChatClient()
             .Enqueue(
-                Scripts.Call(
-                    "call-1",
-                    "todo",
-                    Scripts.Args(
-                        (
-                            "items",
-                            new[] { Scripts.Args(("text", "read the card"), ("status", "done")) }
-                        )
-                    )
-                ),
+                Scripts.Call("call-1", "bash_output", Scripts.Args(("job_id", "job-1"))),
                 Scripts.ToolCalls()
             )
             .Enqueue(Scripts.Text("the answer"), Scripts.Stop());
@@ -338,13 +329,17 @@ public sealed class PrintModeTests
         Assert.Equal(0, exitCode);
         Assert.Equal("the answer", output);
         // A failed tool result is one stderr diagnostic, as for any other error result.
-        Assert.Contains("tool 'todo' failed", errors, StringComparison.Ordinal);
+        Assert.Contains("tool 'bash_output' failed", errors, StringComparison.Ordinal);
         FunctionResultContent result = Assert.Single(
             client
                 .Requests[1]
                 .SelectMany(message => message.Contents.OfType<FunctionResultContent>())
         );
-        Assert.Contains("Unknown tool 'todo'", result.Result?.ToString(), StringComparison.Ordinal);
+        Assert.Contains(
+            "Unknown tool 'bash_output'",
+            result.Result?.ToString(),
+            StringComparison.Ordinal
+        );
     }
 
     [Fact]
