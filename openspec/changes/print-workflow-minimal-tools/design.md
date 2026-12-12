@@ -30,8 +30,10 @@ workspace factory. This change changes the text and turns the predicate around.
 
 **Goals.** The `print` section carries the four steps, in that order, in the product's own words. A
 `-p` run offers exactly `read`, `write`, `edit` and `bash`, whatever source would contribute another
-tool. `doctor` reports the same four. The gate's arms are committed so ADR-0048 decision 6 can be run
-against the unframed arm with `1044-frontier-framed` as the reference line.
+tool. `doctor` reports the same four. The gate's arms are committed and its report carries what the
+gate asks for — resolved, gained and lost, per-phase steps and token lanes beside the unframed arm,
+with `1044-frontier-framed` named as the reference line — so the verdict of ADR-0048 decision 6 is
+read from one `--arm lunate` run.
 
 **Non-goals.** The class overlays and the family tweak (their own cards). The decision layer's
 `decide`, which the harness adds and which stays. Every measurement result: this change commits the
@@ -96,6 +98,31 @@ card asks for at least 3 more resolved with no more than 1 lost against the unfr
 
 No result is recorded here: running it needs live provider credentials and the official SWE-bench
 container images. The pull request reports that acceptance check as not met and says what it needs.
+
+### D6 — The report carries the gate, per phase
+
+ADR-0048 decision 6 asks a paired question — at least three more resolved, no more than one lost —
+and the card asks where the steps went, so the summary reports both instead of leaving them to be
+derived by hand from `summary.json`. Two additions, both read from the run's own artefacts:
+
+- **`swebench_phases`** splits an arm's steps into `explore`, `edit`, `verify` and `after-fix`. A step
+  is one model call, and the phase comes from the tool calls that step issued — `edit`/`write` make
+  it `edit`, a test command after the run's first edit makes it `verify`, a test command before that
+  edit is the reproduction and stays `explore` — with everything else following the run's progress.
+  The four counts are a partition, so they add up to `steps`, and each step's token lanes travel
+  with it. It needs no container and no model: a trajectory is enough, which is why it is testable
+  here.
+- **The gate** pairs an on arm with the off arm of the same model and tier, compares only the
+  instances both ran, lists what the on arm gained and lost, and passes the pair only on three
+  gains and at most one loss. A short or failed arm leaves its pair `incomplete`, never passed.
+
+The definition may name the `reference` line (name, resolved, attempts, steps, phase steps), and the
+report prints it in the gate section: the card is explicit that the overlay is gated against the
+unframed arm while `1044-frontier-framed` is the reference it reproduces, and a report that named
+only the two arms would read as if the off arm were the base.
+
+The result still belongs to a run: this change records what the report must carry, and the pull
+request reports the measurement as not met.
 
 ## Risks / Trade-offs
 

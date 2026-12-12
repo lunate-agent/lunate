@@ -11,6 +11,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from swebench_budget import describe_balance
+from swebench_phases import (
+    PHASES,
+    empty_totals,
+    mark_step,
+    new_step,
+    phase_totals,
+    sum_totals,
+    tool_phase,
+)
 
 
 SINGLE_MODEL_TIERS = ("budget", "frontier")
@@ -112,6 +121,7 @@ def load_definition(path: Path) -> dict:
     if not lunate_models:
         raise ValueError("run.json must name at least one lunate arm")
     validate_provider_balance(definition)
+    validate_reference(definition)
     for model in models:
         if arm_tool(model) == "mini-swe-agent" and arm_chat_model(model) not in lunate_models:
             raise ValueError(
@@ -119,6 +129,44 @@ def load_definition(path: Path) -> dict:
                 "which no lunate arm runs"
             )
     return definition
+
+
+def validate_reference(definition: dict) -> None:
+    """The line a paired gate is read against, as data: its name and the numbers it published.
+
+    ADR-0048 decision 6 measures a layer against the base it replaced, but the card that ships the
+    `-p` overlay names `1044-frontier-framed` as the *reference* line — the template-with-minimal-
+    tools arm the overlay reproduces — and the unframed arm as the arm it is gated against. The
+    definition therefore records the reference rather than inventing it at render time, so the
+    report cannot be read without knowing which line its comparison is a reference to.
+    """
+    reference = definition.get("reference")
+    if reference is None:
+        return
+    if not isinstance(reference, dict) or not str(reference.get("name") or "").strip():
+        raise ValueError("run.json's 'reference' must be an object naming the line it stands for")
+    name = reference["name"]
+    for field in ("resolved", "attempted", "steps"):
+        value = reference.get(field)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(f"reference '{name}' must record a non-negative integer '{field}'")
+    phases = reference.get("phases")
+    if phases is None:
+        return
+    if not isinstance(phases, dict):
+        raise ValueError(f"reference '{name}' must record 'phases' as an object of step counts")
+    unknown = [phase for phase in phases if phase not in PHASES]
+    if unknown:
+        raise ValueError(
+            f"reference '{name}' names the phase '{unknown[0]}'; "
+            f"use {', '.join(PHASES)}"
+        )
+    for phase, value in phases.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise ValueError(
+                f"reference '{name}' names the phase '{phase}' with a value that is not a "
+                "non-negative integer step count"
+            )
 
 
 def validate_provider_balance(definition: dict) -> None:
@@ -671,7 +719,9 @@ def trajectory_totals(
     same token lanes and stamped price per model id, so a role the definition prices itself can be
     charged at that rate from its own records. ``semanticSearchCalls`` counts the
     ``tool_call_start`` events that name the optional tool, so a tool call inside a step is measured
-    without becoming a step.
+    without becoming a step. ``phases`` splits the same steps, and their token lanes, into the four
+    phases ADR-0048's gate is read on (``swebench_phases``), so the four step counts sum to
+    ``steps``.
     """
     totals = {
         "steps": 0,
@@ -689,7 +739,10 @@ def trajectory_totals(
         "byModel": {},
         "limit": None,
     }
+    steps: list[dict] = []
+    calls: dict[str, str] = {}
     if not path.is_file():
+        totals["phases"] = empty_totals()
         return totals
     for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         if not line.strip():
@@ -699,13 +752,16 @@ def trajectory_totals(
         if kind == "usage_updated":
             totals["usageRecords"] += 1
             model_id = event.get("modelId")
+            usage = event.get("usage") or {}
+            input_tokens = int(usage.get("inputTokenCount") or 0)
+            output_tokens = int(usage.get("outputTokenCount") or 0)
             if decision_model and model_id == decision_model:
                 totals["decisionSteps"] += 1
             elif embeddings_model and model_id == embeddings_model:
                 totals["embeddingCalls"] += 1
             else:
                 totals["steps"] += 1
-            usage = event.get("usage") or {}
+                steps.append(new_step(input_tokens, output_tokens))
             record = totals["byModel"].setdefault(
                 model_id,
                 {
@@ -718,8 +774,8 @@ def trajectory_totals(
                 },
             )
             for field, tokens in (
-                ("inputTokens", int(usage.get("inputTokenCount") or 0)),
-                ("outputTokens", int(usage.get("outputTokenCount") or 0)),
+                ("inputTokens", input_tokens),
+                ("outputTokens", output_tokens),
                 ("cacheReadTokens", int(event.get("cacheReadTokens") or 0)),
                 ("cacheWriteTokens", int(event.get("cacheWriteTokens") or 0)),
             ):
@@ -736,6 +792,14 @@ def trajectory_totals(
         elif kind == "tool_call_start":
             if event.get("toolName") == "semantic_search":
                 totals["semanticSearchCalls"] += 1
+            if event.get("callId"):
+                calls[event["callId"]] = str(event.get("toolName") or "")
+        elif kind == "tool_call_args":
+            # A call's arguments arrive after its start event and name what the step did: the edit
+            # it made, or the test command it ran.
+            if steps:
+                tool_name = calls.pop(event.get("callId"), None)
+                mark_step(steps[-1], tool_phase(tool_name, event.get("args")))
         elif kind == "cost_limit_reached":
             totals["limit"] = {
                 "kind": "cost",
@@ -744,6 +808,7 @@ def trajectory_totals(
             }
         elif kind == "time_limit_reached":
             totals["limit"] = {"kind": "time", "maxTimeSeconds": event.get("maxTimeSeconds")}
+    totals["phases"] = phase_totals(steps)
     return totals
 
 
@@ -938,6 +1003,14 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     priced_spend = round(sum(spend_values), 6) if spend_values else None
     seconds = [row.get("seconds") for row in rows]
     timed = all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in seconds)
+    # A mini-swe-agent row writes zero token lanes because that harness's usage is not read here,
+    # so the arm's token figure is unknown rather than zero.
+    tokens_known = bool(rows) and arm != "mini-swe-agent" and all(
+        isinstance(row.get("inputTokens"), int) and not isinstance(row.get("inputTokens"), bool)
+        and isinstance(row.get("outputTokens"), int)
+        and not isinstance(row.get("outputTokens"), bool)
+        for row in rows
+    )
     return {
         "arm": arm,
         "tier": tier,
@@ -953,6 +1026,14 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         "steps": sum(int(row.get("steps") or 0) for row in rows),
         "decisionSteps": sum(int(row.get("decisionSteps") or 0) for row in rows),
         "semanticSearchCalls": sum(int(row.get("semanticSearchCalls") or 0) for row in rows),
+        "inputTokens": sum(int(row["inputTokens"]) for row in rows) if tokens_known else None,
+        "outputTokens": sum(int(row["outputTokens"]) for row in rows) if tokens_known else None,
+        # The four phases ADR-0048's gate is read on; the step counts sum to ``steps``.
+        "phases": (
+            sum_totals(rows)
+            if rows and all(isinstance(row.get("phases"), dict) for row in rows)
+            else None
+        ),
         "seconds": round(sum(seconds), 3) if rows and timed else None,
         # A per-resolve cost needs both a price and a resolve; anything else is unknown, not zero.
         "costPerResolvedUsd": (
@@ -969,6 +1050,97 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
 
 def format_seconds(seconds: object) -> str:
     return f"{seconds:.1f}s" if isinstance(seconds, (int, float)) else "unknown"
+
+
+def format_tokens(count: object) -> str:
+    measured = isinstance(count, int) and not isinstance(count, bool)
+    return f"{count:,}" if measured else "unknown"
+
+
+def format_token_pair(input_tokens: object, output_tokens: object) -> str:
+    """The arm's or step's input and output token lanes, or one unknown for both."""
+    measured = isinstance(input_tokens, int) and isinstance(output_tokens, int)
+    if not measured or isinstance(input_tokens, bool) or isinstance(output_tokens, bool):
+        return "unknown"
+    return f"{input_tokens:,} / {output_tokens:,}"
+
+
+GATE_REQUIRED_GAIN = 3
+GATE_ALLOWED_LOSS = 1
+
+
+def print_overlay_gate(arms: list[dict]) -> dict | None:
+    """ADR-0048 decision 6's paired verdict: every overlay-on arm against its own off arm.
+
+    A pair shares one model and one tier and differs in the `printOverlay` row, so an instance the
+    on arm resolved and the off arm did not is a gain, and one the off arm resolved and the on arm
+    did not is a loss. Only the instances both arms ran are compared: an instance one arm never
+    reached is a gap, not a win. A pair with a short or failed arm has no verdict, because an
+    incomplete arm cannot establish the gains the rule asks for.
+    """
+    pairs: list[dict] = []
+    for on_arm in arms:
+        if on_arm.get("tool") == "mini-swe-agent" or not on_arm.get("printOverlay"):
+            continue
+        off_arm = next(
+            (
+                other
+                for other in arms
+                if other is not on_arm
+                and other.get("tool") == on_arm.get("tool")
+                and other.get("model") == on_arm.get("model")
+                and other.get("tier") == on_arm.get("tier")
+                and not other.get("printOverlay")
+            ),
+            None,
+        )
+        if off_arm is None:
+            continue
+        on_rows = {row["instanceId"]: row for row in on_arm.get("instances") or []}
+        off_rows = {row["instanceId"]: row for row in off_arm.get("instances") or []}
+        shared = sorted(set(on_rows) & set(off_rows))
+        gained = [
+            instance
+            for instance in shared
+            if on_rows[instance].get("resolved") and not off_rows[instance].get("resolved")
+        ]
+        lost = [
+            instance
+            for instance in shared
+            if off_rows[instance].get("resolved") and not on_rows[instance].get("resolved")
+        ]
+        complete = not on_arm.get("failed") and not off_arm.get("failed") and bool(shared)
+        passed = None
+        if complete:
+            passed = len(gained) >= GATE_REQUIRED_GAIN and len(lost) <= GATE_ALLOWED_LOSS
+        pairs.append(
+            {
+                "model": on_arm.get("model"),
+                "tier": on_arm.get("tier"),
+                "onArm": on_arm.get("armId") or on_arm["arm"],
+                "offArm": off_arm.get("armId") or off_arm["arm"],
+                "onResolved": on_arm["resolved"],
+                "offResolved": off_arm["resolved"],
+                "gained": gained,
+                "lost": lost,
+                "verdict": (
+                    ("passes" if passed else "fails") if passed is not None else "incomplete"
+                ),
+            }
+        )
+    if not pairs:
+        return None
+    decided = [pair["verdict"] != "incomplete" for pair in pairs]
+    return {
+        "rule": (
+            "the on arm resolves at least 3 more instances than its paired off arm "
+            "with no more than 1 lost"
+        ),
+        "requiredGain": GATE_REQUIRED_GAIN,
+        "allowedLoss": GATE_ALLOWED_LOSS,
+        "pairs": pairs,
+        "passed": all(pair["verdict"] == "passes" for pair in pairs) if all(decided) else None,
+    }
 
 
 def format_usd(amount: object, digits: int = 4) -> str:
@@ -988,8 +1160,9 @@ def render_markdown(summary: dict) -> str:
         f"Cost cap: ${summary['maxCostUsd']:.2f}; reported spend: {total}.",
         "",
         "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Resolved "
-        "| Spend | Steps | Search calls | Wall time | $/resolved | Failures | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Spend | Steps | In / out tokens | Explore / edit / verify / after-fix "
+        "| Search calls | Wall time | $/resolved | Failures | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -1025,6 +1198,8 @@ def render_markdown(summary: dict) -> str:
             f"| {name} | `{arm['model']}` | {decision} | {framing} | {tools} | {overlay} "
             f"| {arm['tier']} | "
             f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
+            f"{format_token_pair(arm.get('inputTokens'), arm.get('outputTokens'))} | "
+            f"{phase_steps_cell(arm.get('phases'))} | "
             f"{arm.get('semanticSearchCalls', 0)} | "
             f"{format_seconds(arm.get('seconds'))} | "
             f"{format_usd(arm.get('costPerResolvedUsd'))} | {len(arm['failures'])} | {status} |"
@@ -1064,8 +1239,117 @@ def render_markdown(summary: dict) -> str:
             f"{summary.get('capBasis') or 'priced rows only'}, so an unpriced row is not cap "
             f"exhaustion: priced spend is {amount} of the ${summary['maxCostUsd']:.2f} cap.",
         ]
+    lines += phase_section(summary["arms"])
+    lines += gate_section(summary)
     lines.append("")
     return "\n".join(lines)
+
+
+def phase_steps_cell(phases: dict | None) -> str:
+    """The arm's four step counts in phase order, or one unknown when the run recorded none."""
+    if not isinstance(phases, dict):
+        return "unknown"
+    return "/".join(str(int((phases.get(phase) or {}).get("steps") or 0)) for phase in PHASES)
+
+
+def phase_section(arms: list[dict]) -> list[str]:
+    """The per-phase steps and tokens, arm by arm: the pair ADR-0048's gate is read on."""
+    measured = [arm for arm in arms if isinstance(arm.get("phases"), dict)]
+    if not measured:
+        return []
+    lines = [
+        "",
+        "## Steps and tokens by phase",
+        "",
+        "Each step is one model call, and the four phases partition the arm's `Steps`: `explore` "
+        "is every step before the run's first edit — reading, searching, and the failing run that "
+        "reproduces the issue — `edit` a step that edited, `verify` a step that ran a test after "
+        "that first edit, and `after-fix` the rest of the steps a fix left behind.",
+        "",
+        "| Arm | Explore | Edit | Verify | After fix |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for arm in measured:
+        name = arm.get("armId") or arm["arm"]
+        cells = []
+        for phase in PHASES:
+            counts = arm["phases"].get(phase) or {}
+            cells.append(
+                f"{format_tokens(counts.get('steps'))} steps, "
+                f"{format_token_pair(counts.get('inputTokens'), counts.get('outputTokens'))}"
+            )
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return lines
+
+
+def gate_section(summary: dict) -> list[str]:
+    """ADR-0048 decision 6's verdict, beside the reference line the comparison is read against."""
+    gate = summary.get("gate")
+    if not gate:
+        return []
+    reference = summary.get("reference")
+    lines = [
+        "",
+        "## ADR-0048 gate — overlay on against overlay off",
+        "",
+        "The gate is read against the unframed arm, not the base: the same instances, the same "
+        "model, one cost cap, the `printOverlay` row as the only difference between the two arms. "
+        f"It passes a model when {gate['rule']}.",
+    ]
+    if reference:
+        # The reference is the line the card measures the overlay's worth against, so the report
+        # names it rather than leaving a reader to read the on/off arms as the whole comparison.
+        lines += [
+            "",
+            f"Reference line `{reference['name']}`: {reference['resolved']} of "
+            f"{reference['attempted']} resolved at {reference['steps']} steps"
+            + (
+                ", phases "
+                + ", ".join(
+                    f"{phase} {count}" for phase, count in (reference.get("phases") or {}).items()
+                )
+                if reference.get("phases")
+                else ""
+            )
+            + (f" — {reference['note']}" if reference.get("note") else "")
+            + ".",
+        ]
+    lines += [
+        "",
+        "| Model | On arm | Off arm | On resolved | Off resolved | Gained | Lost | Verdict |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for pair in gate["pairs"]:
+        lines.append(
+            f"| `{pair['model']}` | {pair['onArm']} | {pair['offArm']} | {pair['onResolved']} "
+            f"| {pair['offResolved']} | {len(pair['gained'])} | {len(pair['lost'])} "
+            f"| {pair['verdict']} |"
+        )
+    for pair in gate["pairs"]:
+        details = []
+        if pair["gained"]:
+            details.append(
+                f"Gained {len(pair['gained'])}: "
+                + ", ".join(f"`{instance}`" for instance in pair["gained"])
+            )
+        if pair["lost"]:
+            details.append(
+                f"Lost {len(pair['lost'])}: "
+                + ", ".join(f"`{instance}`" for instance in pair["lost"])
+            )
+        if details:
+            lines.append("")
+            lines.append(f"{pair['onArm']} — " + ". ".join(details) + ".")
+    if gate.get("passed") is None:
+        lines += [
+            "",
+            "At least one pair is incomplete, so the gate has no verdict: a short or failed arm "
+            "cannot establish the gains the rule asks for.",
+        ]
+    else:
+        verdict = "passes" if gate["passed"] else "fails"
+        lines += ["", f"The paired gate {verdict} on every model of the run."]
+    return lines
 
 
 def _infra_text(infra: dict) -> str:

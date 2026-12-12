@@ -46,6 +46,7 @@ from swebench_run_support import (
     load_definition,
     load_subset,
     official_counts,
+    print_overlay_gate,
     print_overlay_home_files,
     provider_preset,
     render_markdown,
@@ -492,6 +493,7 @@ def read_lunate_row(
         "seconds": elapsed_seconds(instance.get("startedAt"), instance.get("finishedAt")),
         "inputTokens": totals["inputTokens"],
         "outputTokens": totals["outputTokens"],
+        "phases": totals["phases"],
         "limit": totals.get("limit"),
         "failure": failure,
         "infraFailure": infra,
@@ -691,6 +693,11 @@ def run_arm(
         "shortArms": short_arms,
         "infraFailure": infra_failure,
         "balance": definition.get("_balance") or [],
+        # The line the paired gate is read against, and the paired verdict its arms produce. Both
+        # travel in the run's own file as well as in the merged summary, so an arm file records
+        # what its numbers mean without the other file.
+        "reference": definition.get("reference"),
+        "gate": print_overlay_gate(arms),
         "hostArchitecture": platform.machine(),
     }
 
@@ -783,6 +790,8 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "shortArms": short_arms,
         "infraFailure": infra,
         "balance": merged_balance(lunate, baseline),
+        "reference": lunate.get("reference"),
+        "gate": print_overlay_gate(arms),
         "arms": arms,
         "lunate": {"startedAt": lunate["startedAt"], "finishedAt": lunate["finishedAt"]},
         "baseline": (

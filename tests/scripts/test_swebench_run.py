@@ -4329,6 +4329,43 @@ class SwebenchPrintOverlayDefinitionTests(unittest.TestCase):
         providers = {provider_preset(arm_chat_model(arm)) for arm in definition["models"]}
         self.assertLessEqual(providers, set(definition["providerBalance"]))
 
+    def test_it_names_the_1044_reference_line_beside_the_unframed_arms(self) -> None:
+        reference = self.definition()["reference"]
+
+        # The card measures the overlay against the unframed arm and names `1044-frontier-framed`
+        # as the reference line, so the definition records both rather than leaving a reader to
+        # read the two arms as the whole comparison.
+        self.assertEqual("1044-frontier-framed", reference["name"])
+        self.assertEqual(16, reference["resolved"])
+        self.assertEqual(24, reference["attempted"])
+        self.assertEqual(479, reference["steps"])
+        self.assertEqual(
+            {"explore": 271, "edit": 53, "verify": 45, "after-fix": 110},
+            reference["phases"],
+        )
+
+    def test_a_reference_line_with_an_unknown_phase_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        **json.loads((EVAL / "print-overlay.json").read_text(encoding="utf-8")),
+                        "reference": {
+                            "name": "line",
+                            "resolved": 1,
+                            "attempted": 1,
+                            "steps": 4,
+                            "phases": {"thinking": 4},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "thinking"):
+                load_definition(path)
+
 
 if __name__ == "__main__":
     unittest.main()

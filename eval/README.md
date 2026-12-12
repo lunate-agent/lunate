@@ -549,6 +549,22 @@ patch, the official `report.json`. The orchestrator's default `--work-dir` is
 git (`.gitignore` there), the predictions and official per-instance reports are committed
 deliberately.
 
+A paired overlay run reports where its steps went. `summary.md` adds an `In / out tokens` column and
+an `Explore / edit / verify / after-fix` step split to each arm's row, a `Steps and tokens by phase`
+table carrying each phase's steps and token lanes, and — when two of the definition's arms differ
+only in the `printOverlay` row — an `ADR-0048 gate` section. The phase split is read from the run's
+own event stream (`scripts/eval/swebench_phases.py`): a step is one model call; a step that issued
+`edit` or `write` is `edit`; a step after the run's first edit that ran a test command is `verify`;
+the steps before that first edit are `explore`, where a test run is the reproduction the workflow
+asks for first rather than a verification; and the steps left after it are `after-fix`. The four
+counts therefore add up to the arm's steps. The gate pairs an on arm with the off arm of the same
+model and tier, compares only the instances both arms ran, counts what the on arm gained and lost,
+and passes a pair only with at least three gains and no more than one loss (ADR-0048 decision 6); a
+short or failed arm leaves its pair without a verdict. A definition may name the `reference` line
+the comparison is read against — its name, resolved count, steps and phase steps — and the report
+prints it there, because a `-p` overlay is measured against the unframed arm while the line it
+reproduces (`1044-frontier-framed` for the print overlay) is the reference, never the base.
+
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
 images have no ICU.

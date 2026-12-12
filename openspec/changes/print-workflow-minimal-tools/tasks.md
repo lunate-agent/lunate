@@ -1,9 +1,9 @@
 # Tasks — print-workflow-minimal-tools
 
 The ADR-0048 ship gate is the card's fourth acceptance check, not a task of this change: it needs
-live provider credentials and the official SWE-bench container images, which this session does not
-have. The arms that produce it are committed (D5); the pull request reports the check as not met and
-names what it needs.
+live provider credentials, the official SWE-bench container images and a run of hours on the eval
+host, none of which this session has. The arms that produce it and the report its result is read on
+are committed (D5, D6); the pull request reports the check as not met and names what it needs.
 
 ## 1. Tests first
 
@@ -51,6 +51,15 @@ names what it needs.
       budget model — over the #1044 27-instance sample under one $7.50 cap with the opencode-go
       quota endpoint, and a committed-definition test pinning the pairing, the sample and the
       allowance.
+- [x] 4.4 `swebench_phases`: the four phases read from a trajectory's own event stream (a step is
+      one model call, `edit`/`write` make it `edit`, a test after the first edit is `verify`, a test
+      before it is the reproduction and stays `explore`), with the four counts summing to `steps`
+      and each step's token lanes travelling with its phase. Tests: `test_swebench_phases.py`.
+- [x] 4.5 The summary and the rendered report carry the token lanes and the phase split per arm and
+      per phase, the paired gate (gains, losses, verdict against ADR-0048 decision 6, `incomplete`
+      for a short arm) and the definition's `reference` line, with `1044-frontier-framed` named in
+      `print-overlay.json` and printed in the gate section. Tests: `test_swebench_phases.py`,
+      `SwebenchPrintOverlayDefinitionTests`.
 
 ## 5. Docs
 

@@ -216,6 +216,9 @@ def run_baseline_instance(
         "seconds": elapsed_seconds(started, finished),
         "inputTokens": 0,
         "outputTokens": 0,
+        # mini-swe-agent writes no per-step stream this harness reads, so the arm has no phase
+        # split and its token lanes stay unknown rather than a measured zero.
+        "phases": None,
         "limit": None,
         "exitStatus": exit_status,
         "failure": failure,

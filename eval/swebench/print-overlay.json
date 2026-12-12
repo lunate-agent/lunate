@@ -4,6 +4,19 @@
   "split": "test",
   "selection": "The 27 instances the #860 baseline attempted, the sample the #1044 frontier comparison ran and the reference line `1044-frontier-framed` was measured on; the ids are the committed 1044-frontier-luna summary's 'subset'.",
   "instancesFile": "runs/1044-frontier-luna/instances.txt",
+  "reference": {
+    "name": "1044-frontier-framed",
+    "note": "the #1044 template-with-minimal-tools arm this overlay reproduces, whose steps are the reference the card names - the gate itself is measured against the unframed arms, not against this line",
+    "resolved": 16,
+    "attempted": 24,
+    "steps": 479,
+    "phases": {
+      "explore": 271,
+      "edit": 53,
+      "verify": 45,
+      "after-fix": 110
+    }
+  },
   "models": [
     {
       "arm": "budget-overlay-off",

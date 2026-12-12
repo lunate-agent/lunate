@@ -30,15 +30,22 @@ it is where this text and this tool set live.
 - **`doctor` names the four.** Its print-path tool list follows the same table, so it reports the four
   core names, still reports a configured `semantic_search` the run cannot register, and no longer
   claims a configured `tools.extra` name or `generate_image` that the mode withholds.
-- **The measurement is committed as a run definition, not observed here.** ADR-0048's ship gate
-  needs the paired SWE-bench comparison in `-p` — overlay on against overlay off, per phase — on
-  `gpt-6-luna` and the budget model, with live provider credentials and the official container images.
-  This change commits `eval/swebench/print-overlay.json` and the arm support that writes the
-  `printOverlay` row into an arm's prepared home, so the gate is one `--arm lunate` run on the eval
-  host. It does **not** observe the gate: the session that wrote this change has no provider
-  credentials and no container runtime, so no resolved count, step or token figure is recorded, and
-  the pull request reports the card's fourth acceptance check as **not met**, with what the run needs.
-  The result is not a maintainer step of this card; the card lists none.
+- **The measurement is committed as a run definition and its report.** ADR-0048's ship gate needs the
+  paired SWE-bench comparison in `-p` — overlay on against overlay off, per phase — on `gpt-6-luna`
+  and the budget model, with live provider credentials and the official container images. This
+  change commits `eval/swebench/print-overlay.json` and the arm support that writes the `printOverlay`
+  row into an arm's prepared home, so the gate is one `--arm lunate` run on the eval host. The
+  summary's report carries what the gate is read on: each arm's token lanes and its steps split into
+  `explore`, `edit`, `verify` and `after-fix` with each phase's tokens; the paired verdict of gains
+  and losses against the unframed arm; and the `reference` line named in the definition
+  (`1044-frontier-framed`, 16 of 24 at 479 steps), because the overlay is gated against the unframed
+  arm while that line is the reference it reproduces. It does **not** observe the gate: the session
+  that wrote this change has no container runtime that can hold the official instance images (the
+  host's only one is a shared podman machine with 41 GiB free against 27 images of 1-2 GB each), and
+  a 27-instance, four-arm run under a $7.50 cap is a run of hours on the eval box, so no resolved
+  count, step or token figure is recorded, and the pull request reports the card's fourth acceptance
+  check as **not met**, naming what the run needs and what was built instead. The result is not a
+  maintainer step of this card; the card lists none.
 
 ## Capabilities
 
@@ -56,7 +63,9 @@ None.
 - `doctor`: the tools a print run is offered are the four core names, and a configured optional or
   usage-backed tool the mode withholds is not reported as offered.
 - `benchmark-harness`: a run definition's Lunate arm may carry the print overlay's `printOverlay` row
-  as data, and the summary records it beside framing and tools, so the gate's arms are reproducible.
+  as data, the summary records it beside framing and tools, and the summary reports each arm's
+  per-phase steps and token lanes and the paired gate verdict beside the definition's `reference`
+  line, so the gate's arms are reproducible and its result is read from the report.
 
 ## Impact
 
@@ -66,8 +75,9 @@ None.
 - Tests: `PrintOverlayTests`, `PrintModeTests`, `SystemPromptTests`/`SystemPromptParityTests`,
   `DoctorCommandTests`, `OptionalToolRegistrationTests`.
 - Docs: `docs/print.md`, `docs/how-lunate-works.md`, `docs/ci.md`, `docs/security.md`.
-- Eval: `eval/swebench/print-overlay.json` and its runner support, the arm definition that produces
-  ADR-0048's gate measurement.
+- Eval: `eval/swebench/print-overlay.json` and its runner support (`swebench_phases.py`, the arm
+  summary, the gate and the rendered report), the arm definition that produces ADR-0048's gate
+  measurement and the report its result is read from.
 - No public API change, no new NuGet package, no session-format change, no approval-tier change.
 
 ## Intent decisions
@@ -89,11 +99,13 @@ The grill-me interview answered on the card, the specs and the code (nobody else
 6. **Does the tool set change the startup refusal for a configured optional tool?** No. The run still
    resolves `semantic_search`'s usage and refuses to start without a bindable embeddings profile,
    exactly as the print-mode spec requires; the tool is then withheld from the model like the rest.
-7. **Is the measurement in this change?** No result is recorded that this session cannot observe. The
-   arms that produce it are committed, and the gate is run on the eval host with live credentials and
-   the official images — it cannot run in this sandbox, which has neither. The pull request says so
-   plainly as the one acceptance check not met; it is not passed off as a maintainer step, because
-   the card names none.
+7. **Is the measurement in this change?** The report it is read on is: this change commits the arms
+   and the summary's per-phase steps and tokens, the paired gains and losses, and the named
+   reference line, so the gate's verdict is one `--arm lunate` run and no one derives it by hand. No
+   result is recorded that this session cannot observe — it has no runtime that can hold the
+   official instance images, and the four-arm 27-instance run does not fit in a session — so the
+   pull request says so plainly as the one acceptance check not met. It is not passed off as a
+   maintainer step, because the card names none.
 8. **Why is the tool limit not behind the row?** The card's second acceptance line asks for the set a
    `-p` run offers, not for a setting around it, and the `print-mode` spec already says the
    withholding needs no setting. The row selects the section only; a run without the row still gets
