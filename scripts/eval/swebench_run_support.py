@@ -107,6 +107,7 @@ def load_definition(path: Path) -> dict:
             validate_single_model_arm(model)
         validate_semantic_search(model, tool)
         validate_framing_and_tools(model, tool)
+        validate_print_overlay(model, tool)
     lunate_models = {arm_chat_model(model) for model in models if arm_tool(model) == "lunate"}
     if not lunate_models:
         raise ValueError("run.json must name at least one lunate arm")
@@ -221,6 +222,27 @@ def validate_framing_and_tools(model: dict, tool: str) -> None:
         )
 
 
+def validate_print_overlay(model: dict, tool: str) -> None:
+    """The print overlay is Lunate's own settings row; mini-swe-agent has no such layer.
+
+    The row is the product's own switch, so an arm enables it by writing it into a prepared home
+    rather than by a framing or a tool flag: a framing is a template around the issue and a tool
+    selection narrows the registry, while this arm measures the mode overlay the product ships.
+    """
+    value = model.get("printOverlay")
+    if value is None:
+        return
+    if not isinstance(value, bool):
+        raise ValueError(
+            f"arm '{arm_id(model)}' names printOverlay '{value}'; use true or false"
+        )
+    if tool != "lunate":
+        raise ValueError(
+            f"arm '{arm_id(model)}' names printOverlay on a '{tool}' arm; it is Lunate's "
+            "settings row"
+        )
+
+
 def validate_decision_arm(model: dict) -> None:
     """The third Lunate arm names two models, a layer value and why it exists."""
     for role in ("main", "decision"):
@@ -260,6 +282,11 @@ def arm_tool(model: dict) -> str:
 def semantic_search_enabled(model: dict) -> bool:
     """Whether the arm runs with the optional semantic search tool."""
     return model.get("semanticSearch") == "on"
+
+
+def arm_print_overlay(model: dict) -> bool:
+    """Whether the arm turns the product's `printOverlay` settings row on in its prepared home."""
+    return model.get("printOverlay") is True
 
 
 def arm_framing(model: dict) -> str | None:
@@ -346,6 +373,18 @@ def preset_entry_fields(preset: dict) -> dict:
     if family_urls:
         fields["baseUrls"] = family_urls
     return fields
+
+
+def print_overlay_home_files(model: dict) -> dict[str, dict]:
+    """The prepared home that turns the `printOverlay` row on for an arm.
+
+    The home is the row as data, exactly as a semantic-search-on arm's home is the tool as data:
+    the on arm writes `printOverlay: true` into a user settings file inside the image and the off
+    arm runs with no home at all, so the two arms differ in exactly the mode overlay.
+    """
+    if not arm_print_overlay(model):
+        raise ValueError("only a print-overlay arm carries a prepared home")
+    return {"settings.json": {"schemaVersion": 2, "printOverlay": True}}
 
 
 def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[str]:
@@ -948,9 +987,9 @@ def render_markdown(summary: dict) -> str:
         f"Dataset: `{summary['dataset']}` (`{summary['split']}`), subset: {summary['total']} instances.",
         f"Cost cap: ${summary['maxCostUsd']:.2f}; reported spend: {total}.",
         "",
-        "| Arm | Model | Decision model | Framing | Tools | Tier | Resolved | Spend | Steps "
-        "| Search calls | Wall time | $/resolved | Failures | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Resolved "
+        "| Spend | Steps | Search calls | Wall time | $/resolved | Failures | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -974,13 +1013,17 @@ def render_markdown(summary: dict) -> str:
             tools = ",".join(arm["tools"])
         else:
             tools = "its own" if baseline_arm else "all tools"
+        # The print overlay is the mode layer a `-p` run composes; it is the one arm field the
+        # gate pairs on, so it is named in the rendered report beside the prompt and tools.
+        overlay = "its own" if baseline_arm else "on" if arm.get("printOverlay") else "off"
         # An arm short of the sample is marked here, not only in summary.json: a short arm must not
         # read as a complete row of the comparison.
         status = "complete"
         if arm.get("failed"):
             status = f"failed ({arm['shortfall']})" if arm.get("shortfall") else "failed"
         lines.append(
-            f"| {name} | `{arm['model']}` | {decision} | {framing} | {tools} | {arm['tier']} | "
+            f"| {name} | `{arm['model']}` | {decision} | {framing} | {tools} | {overlay} "
+            f"| {arm['tier']} | "
             f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
             f"{arm.get('semanticSearchCalls', 0)} | "
             f"{format_seconds(arm.get('seconds'))} | "

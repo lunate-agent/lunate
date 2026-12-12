@@ -89,11 +89,17 @@ only the per-run flag exists, and a settings file that carries it fails validati
 ## What a headless run is offered
 
 Print mode is its own prompt layer, not an interactive session with the lights off: a `-p` run is
-offered only the tools it can use alone. `ask_user`, `todo`, `web_search` and `web_fetch` are not
-offered — there is nobody to answer a question, nobody watching a plan, and no one to grant an
-open-world call — and a source's own `web_…` tool is withheld the same way. A model that calls one
-anyway gets an ordinary unknown-tool result that names the tools it does have, and the run carries
-on. `--tools` can narrow the set further but cannot add a withheld tool back.
+offered exactly four tools — `read`, `write`, `edit` and `bash` — and nothing else. Every other
+built-in tool is withheld: `ask_user` (nobody to answer), `todo` (nobody watching), `web_search`,
+`web_fetch` and a source's own `web_…` tool (no one to grant an open-world call), `bash_output` and
+`bash_kill` (the background job controls a single-turn run does not keep), `remember`, a configured
+optional search tool (`grep`, `find`, `ls`, `semantic_search`), `generate_image`, the Roslyn `cs_*`
+tools, and every extension- and MCP-provided tool. The set is an allowlist, so a tool that arrives
+later is withheld until this list names it. A model that calls one anyway gets an ordinary
+unknown-tool result that names the tools it does have, and the run carries on. `--tools` can narrow
+the set further but cannot add a withheld tool back. The one tool outside the four that a configured
+run still offers is the decision layer's `decide`: it is information only and the harness adds it,
+rather than the mode composing it.
 
 The prompt's unattended section is the `print` overlay, and it is off by default: set
 `"printOverlay": true` in `~/.lunate/settings.json` ([settings](settings.md)) and a `-p` run
@@ -109,11 +115,13 @@ run made — a resume recomposes from the binary and appends a new entry only wh
 and a `--system-prompt` replacement, which owns the whole prompt, records no layer at all. The
 entry is inspection, not instruction: no recorded layer text is replayed into a resumed prompt.
 
-The section says where the run stops: a fix is verified when the targeted test that reproduces the
-issue passes first and the tests covering the files it changed pass after it, and where the
-repository's full suite cannot run the targeted test is the verification. After that the model
-answers briefly and stops instead of re-reading, re-running tests or polishing what already passes.
-The interactive session composes its prompt without that section and offers the full set.
+The section carries the workflow in four steps: reproduce the problem first by running the command
+or the test that fails and reading its output; fix it with the smallest change that addresses what
+was reproduced; verify with the targeted test that reproduces the issue, then with the tests
+covering the files it changed, where the repository's full suite cannot run the targeted test is the
+verification; and stop when the fix is verified — answer in a few lines and stop instead of
+re-reading, re-running tests for confidence or polishing what already passes. The interactive
+session composes its prompt without that section and offers the full set.
 
 MCP form elicitation in a print run is cancelled immediately with the `unanswered: no user present`
 outcome in the tool result; an unattended run that does offer `ask_user` returns the same result

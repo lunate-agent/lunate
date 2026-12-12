@@ -17,9 +17,11 @@ into the workspace when the model names a path, so it asks under the same policy
 write, edit, command, kill, web call and image generation is shown as a prompt
 — `Allow edit src/Order.cs?  [y]es  [n]o  [a]lways this session` — before it runs, and the
 `approval` setting (`ask`, the default, or `auto-edit`) decides what still asks. `--yolo` approves
-everything for one run and is never a saved setting. Print mode has nobody to ask, so it offers no web tool at all and maps the same policy onto the tool
-risk it does offer, refusing what it may not approve and turning a refusal into an error result the
-model can read ([what a headless run is offered](print.md#what-a-headless-run-is-offered)); ACP mode asks the
+everything for one run and is never a saved setting. Print mode has nobody to ask, so it offers
+exactly `read`, `write`, `edit` and `bash` — no web tool, no image tool, no extension or MCP tool —
+and maps the same policy onto that risk, refusing what it may not approve and turning a refusal into
+an error result the model can read
+([what a headless run is offered](print.md#what-a-headless-run-is-offered)); ACP mode asks the
 editor's own permission request for everything the policy does not already allow, and has no
 `--yolo`.
 
