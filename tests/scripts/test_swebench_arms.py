@@ -18,6 +18,7 @@ sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
 from swebench_run_support import (  # noqa: E402
     arm_id,
     arm_instance_spend,
+    arm_print_overlay,
     arm_tool,
     load_definition,
     render_markdown,
@@ -133,6 +134,29 @@ class SwebenchArmDefinitionTests(unittest.TestCase):
         self.assert_refused(
             [lunate_arm("framed", "off", framing="  ")],
             "names an empty framing",
+        )
+
+    def test_a_print_overlay_arm_loads_its_row(self) -> None:
+        loaded = self.load(
+            [
+                lunate_arm("overlay-off", "off"),
+                lunate_arm("overlay-on", "off", printOverlay=True),
+            ]
+        )
+
+        self.assertFalse(arm_print_overlay(loaded["models"][0]))
+        self.assertTrue(arm_print_overlay(loaded["models"][1]))
+
+    def test_a_non_boolean_print_overlay_is_refused(self) -> None:
+        self.assert_refused(
+            [lunate_arm("overlay-on", "off", printOverlay="yes")],
+            "use true or false",
+        )
+
+    def test_a_print_overlay_on_the_baseline_tool_is_refused(self) -> None:
+        self.assert_refused(
+            [lunate_arm("overlay-on", "off"), {**baseline_arm(), "printOverlay": True}],
+            "Lunate's settings row",
         )
 
     def test_a_framed_arm_loads_with_its_template_and_tool_selection(self) -> None:

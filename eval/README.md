@@ -467,6 +467,7 @@ The current run definition is pinned in `eval/swebench/`:
 | `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
 | `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, the providers' balance endpoints (`providerBalance`), and the committed baseline's version, alias and price registry. |
 | `frontier.json` | The frontier comparison's definition, in the shape of `run.json`: the #1044 Lunate arm `semantic-search-off` and the mini-swe-agent baseline on `opencode-go/gpt-6-luna`, over the 27-instance sample the run's evidence records (`runs/1044-frontier-luna/instances.txt`), with `providerBalance` for opencode-go (its quota endpoint) and the baseline alias's price pinned in the definition. |
+| `print-overlay.json` | The `-p` overlay's ADR-0048 gate, in the shape of `run.json`: four Lunate arms — the `printOverlay` row on and off, each on `opencode-go/gpt-6-luna` and on the budget model `opencode-go/deepseek-v4.1-flash` — over the 27-instance sample `runs/1044-frontier-luna/instances.txt` names, under one $7.50 cap, with the opencode-go quota endpoint, `semanticSearch: "off"` on every arm, and the `1044-frontier-framed` line (16 of 24 at 479 steps, with its per-phase steps) as the `reference` the report prints. |
 | `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 
@@ -510,6 +511,17 @@ python3 scripts/eval/swebench_run.py --arm lunate \
 python3 scripts/eval/swebench_run.py --arm merge --run-id <run-id>
 ```
 
+The print overlay's gate has its own definition, `eval/swebench/print-overlay.json`: the same
+27-instance sample, the four Lunate arms above under one cap, and `1044-frontier-framed` as the
+`reference`. One pass runs all four arms and writes their rows, the per-phase step and token report,
+the paired gains and losses against each unframed arm and the pair's verdict into the run's
+`summary.json` and `summary.md` under `runs/<run-id>/`:
+
+```bash
+python3 scripts/eval/swebench_run.py --config eval/swebench/print-overlay.json --arm lunate \
+  --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
+```
+
 `--arm all` runs every arm the definition names and then the baseline arms it names (none in the
 pinned definition), and merges; a definition that names a `mini-swe-agent` arm also needs
 `--mini-extra mini-extra`. `--arm lunate` and `--arm baseline` can also be run and merged
@@ -548,6 +560,24 @@ patch, the official `report.json`. The orchestrator's default `--work-dir` is
 `eval/swebench/runs`, so a new run's links resolve in a checkout; trajectories and logs stay out of
 git (`.gitignore` there), the predictions and official per-instance reports are committed
 deliberately.
+
+A paired overlay run reports where its steps went. `summary.md` adds an `In / out tokens` column and
+an `Explore / edit / verify / after-fix` step split to each arm's row, a `Steps and tokens by phase`
+table carrying each phase's steps and token lanes, and — when two of the definition's arms differ
+only in the `printOverlay` row — an `ADR-0048 gate` section. The phase split is read from the run's
+own event stream (`scripts/eval/swebench_phases.py`): a step is one model call; a step that issued
+`edit` or `write` is `edit`; a step after the run's first edit that ran a test command is `verify`;
+the steps before that first edit are `explore`, where a test run is the reproduction the workflow
+asks for first rather than a verification; and the steps left after it are `after-fix`. The four
+counts therefore add up to the arm's steps. The gate pairs an on arm with the off arm of the same
+model and tier, compares only the instances both arms ran, counts what the on arm gained and lost,
+and passes a pair only with at least three gains and no more than one loss (ADR-0048 decision 6); a
+short or failed arm leaves its pair without a verdict. A definition may name the `reference` line
+the comparison is read against — its name, resolved count, steps and phase steps — and the report
+prints it there, because a `-p` overlay is measured against the unframed arm while the line it
+reproduces (`1044-frontier-framed` for the print overlay) is the reference, never the base. Every
+print-mode arm runs the mode's four work tools, so the on and off arms differ only in the overlay
+section the row selects; the tool limit is not a second variable.
 
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the

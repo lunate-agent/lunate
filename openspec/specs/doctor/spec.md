@@ -18,17 +18,15 @@ other argument SHALL be a usage error with exit code 2.
 The bash guard SHALL be resolved the way a session resolves it: from the `bashGuard` setting, the
 guard's own targets, the resolved shell and the working directory, through the guard's one mechanism
 probe. When the setting is off it SHALL read `none`/`not run`/`disabled` and no probe SHALL run. The
-tool list SHALL be the built-in print-path set the settings select and this environment can
-register — the core registry names a print run registers (which exclude `ask_user`, `todo`,
-`web_search` and `web_fetch`, because the print mode overlay withholds them), the enabled
-`tools.extra` names, `generate_image`
-when `usages.image` resolves and its credential is available, and `decide` when `decisions.tool` is
-on and `decisions.profile` resolves. A configured name whose usage does not resolve here —
-`semantic_search` without a resolved embeddings binding or without its usage credential, a bound
-`usages.image` whose profile does not resolve or whose credential is unavailable, an enabled
-`decide` whose decision profile does not resolve — SHALL be reported as not offered with the reason,
-never as offered, and SHALL NOT make the report unhealthy. Extension- and MCP-provided tools are composed
-only when a run starts and SHALL NOT be listed.
+tool list SHALL be the built-in print-path set: the four tools a print run offers — `read`, `write`,
+`edit` and `bash` — and nothing else. A configured name the print mode withholds — an enabled
+`tools.extra` name (`grep`, `find`, `ls` or `semantic_search`), `generate_image` when `usages.image` is
+bound, and `decide` when `decisions.tool` is on — SHALL be reported as not offered with the mode's
+reason, never as offered. A configured `semantic_search` whose usage does not resolve here SHALL be
+reported with the run's own reason instead, because the run refuses the startup before the mode
+withholds the tool: a missing or unbindable `usages.embeddings` profile, or its usage credential being
+unavailable, SHALL be named. A not-offered entry SHALL NOT make the report unhealthy.
+Extension- and MCP-provided tools are composed only when a run starts and SHALL NOT be listed.
 
 #### Scenario: One command prints the facts a bug report needs
 
@@ -65,10 +63,12 @@ only when a run starts and SHALL NOT be listed.
 - **GIVEN** a settings file with `tools.extra` naming `grep` and `semantic_search` and
   `usages.embeddings` bound to an embeddings profile that resolves
 - **WHEN** `lunate doctor` runs
-- **THEN** the tool list carries `read`, `write`, `edit`, `bash`, `bash_output`, `bash_kill`,
-  `remember`, `grep` and `semantic_search`
-- **AND** it carries none of `ask_user`, `todo`, `web_search` and `web_fetch`
-- **AND** the report lists no tool as not offered
+- **THEN** the tool list is exactly `read`, `write`, `edit` and `bash`
+- **AND** it carries none of `ask_user`, `todo`, `web_search`, `web_fetch`, `grep` or
+  `semantic_search`
+- **AND** a `tools not offered:` line names `grep` and `semantic_search` — with the print mode's
+  reason, naming the four tools a print run offers, when their usage resolves here, and with the
+  run's own reason otherwise
 - **AND** the list carries no description, argument schema or tool result
 
 #### Scenario: A configured tool the run cannot register is reported not offered
@@ -90,6 +90,13 @@ only when a run starts and SHALL NOT be listed.
 - **AND** a `tools not offered:` line names `semantic_search` with the reason the run gives, naming
   the unset variable
 - **AND** the command exits 0 and the report stays healthy
+
+#### Scenario: A configured decide tool is reported not offered
+
+- **GIVEN** a settings file with `decisions.tool` on and a decision profile that resolves
+- **WHEN** `lunate doctor` runs
+- **THEN** the tool list is exactly `read`, `write`, `edit` and `bash`
+- **AND** a `tools not offered:` line names `decide` with the print mode's reason
 
 #### Scenario: An unknown argument is a usage error
 

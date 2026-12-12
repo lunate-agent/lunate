@@ -34,6 +34,7 @@ from swebench_run_support import (
     arm_framing,
     arm_id,
     arm_instance_spend,
+    arm_print_overlay,
     arm_tool,
     arm_tools,
     arm_tools_flag,
@@ -45,6 +46,8 @@ from swebench_run_support import (
     load_definition,
     load_subset,
     official_counts,
+    print_overlay_gate,
+    print_overlay_home_files,
     provider_preset,
     render_markdown,
     semantic_search_enabled,
@@ -404,14 +407,27 @@ def write_home(work_root: Path, model: dict, files: dict[str, dict]) -> Path:
     return home
 
 
+def with_print_overlay(model: dict, files: dict[str, dict]) -> dict[str, dict]:
+    """Add the print overlay's settings row to a prepared home when the arm names it."""
+    if arm_print_overlay(model):
+        settings = files.setdefault("settings.json", {"schemaVersion": 2})
+        settings["printOverlay"] = True
+    return files
+
+
 def write_decision_home(work_root: Path, model: dict) -> Path:
     """Render the decision arm's prepared home from its definition."""
-    return write_home(work_root, model, decision_home_files(model))
+    return write_home(work_root, model, with_print_overlay(model, decision_home_files(model)))
 
 
 def write_semantic_search_home(work_root: Path, model: dict) -> Path:
     """Render the semantic-search-on arm's prepared home from its definition."""
-    return write_home(work_root, model, semantic_search_home_files(model))
+    return write_home(work_root, model, with_print_overlay(model, semantic_search_home_files(model)))
+
+
+def write_print_overlay_home(work_root: Path, model: dict) -> Path:
+    """Render the print-overlay arm's prepared home: the row, and nothing else."""
+    return write_home(work_root, model, print_overlay_home_files(model))
 
 
 def arm_home(work_root: Path, model: dict) -> Path | None:
@@ -420,6 +436,8 @@ def arm_home(work_root: Path, model: dict) -> Path | None:
         return write_decision_home(work_root, model)
     if semantic_search_enabled(model):
         return write_semantic_search_home(work_root, model)
+    if arm_print_overlay(model):
+        return write_print_overlay_home(work_root, model)
     return None
 
 
@@ -471,9 +489,11 @@ def read_lunate_row(
         "embeddingCalls": totals["embeddingCalls"],
         "framing": arm_framing(model),
         "tools": arm_tools(model),
+        "printOverlay": arm_print_overlay(model),
         "seconds": elapsed_seconds(instance.get("startedAt"), instance.get("finishedAt")),
         "inputTokens": totals["inputTokens"],
         "outputTokens": totals["outputTokens"],
+        "phases": totals["phases"],
         "limit": totals.get("limit"),
         "failure": failure,
         "infraFailure": infra,
@@ -619,10 +639,12 @@ def run_arm(
             # the numbers; a definition without arm names keeps its tool and tier identifiers.
             arm_summary["armId"] = arm_id(model)
             arm_summary["tool"] = tool
-        # The framing and the tool selection decide what the arm's numbers mean, so they travel
-        # with them; an unframed, unrestricted arm records none/all tools rather than nothing.
+        # The framing, the tool selection and the print overlay decide what the arm's numbers
+        # mean, so they travel with them; an unframed, unrestricted, overlay-off arm records
+        # none/all/off rather than nothing.
         arm_summary["framing"] = arm_framing(model)
         arm_summary["tools"] = arm_tools(model)
+        arm_summary["printOverlay"] = arm_print_overlay(model)
         if semantic_search_enabled(model):
             arm_summary["semanticSearch"] = "on"
             arm_summary["embeddingsModel"] = embeddings_model_id(model)
@@ -671,6 +693,11 @@ def run_arm(
         "shortArms": short_arms,
         "infraFailure": infra_failure,
         "balance": definition.get("_balance") or [],
+        # The line the paired gate is read against, and the paired verdict its arms produce. Both
+        # travel in the run's own file as well as in the merged summary, so an arm file records
+        # what its numbers mean without the other file.
+        "reference": definition.get("reference"),
+        "gate": print_overlay_gate(arms),
         "hostArchitecture": platform.machine(),
     }
 
@@ -763,6 +790,8 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "shortArms": short_arms,
         "infraFailure": infra,
         "balance": merged_balance(lunate, baseline),
+        "reference": lunate.get("reference"),
+        "gate": print_overlay_gate(arms),
         "arms": arms,
         "lunate": {"startedAt": lunate["startedAt"], "finishedAt": lunate["finishedAt"]},
         "baseline": (

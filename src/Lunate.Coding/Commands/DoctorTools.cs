@@ -6,14 +6,15 @@ namespace Lunate.Coding;
 /// The tools a print run is offered from the built-in composition. <see cref="HarnessFactory.CreateTools"/>
 /// registers the core set plus the optional and usage-backed names the settings select, but a
 /// usage-backed name is registered only when its usage resolves here — <c>semantic_search</c> needs an
-/// embeddings binding, <c>generate_image</c> an image binding and <c>decide</c> a decision profile — so
-/// a configured name whose usage does not resolve is reported as not offered with the reason, never
-/// as offered. The embedding and image bindings also resolve their credential while they build, so
-/// their offered check includes it; the decision client defers that resolution and registers without
-/// it. The print mode overlay withholds <c>ask_user</c>, <c>todo</c>, <c>web_search</c> and
-/// <c>web_fetch</c>, so this list is the print path's and carries none of them. Extension- and
-/// MCP-provided tools exist only after their host or server starts, which an offline report must not
-/// start, so they are not part of this list.
+/// embeddings binding and <c>generate_image</c> an image binding — so a configured name whose usage
+/// does not resolve is reported as not offered with the reason, never as offered. The bindings also
+/// resolve their credential while they build, so their offered check includes it. The print mode
+/// overlay is an allowlist — <c>read</c>, <c>write</c>, <c>edit</c> and <c>bash</c> are all it
+/// offers — so a configured optional or usage-backed name that is not one of the four is reported as
+/// not offered with the mode's reason. The decision layer's <c>decide</c> is one of them: a
+/// configured decision profile still runs approvals and routing, but the tool is outside the four
+/// and a print run never declares it. Extension- and MCP-provided tools exist only after their host
+/// or server starts, which an offline report must not start, so they are not part of this list.
 /// </summary>
 internal static class DoctorTools
 {
@@ -22,16 +23,15 @@ internal static class DoctorTools
 
     /// <summary>
     /// The names <see cref="HarnessFactory.CreateTools"/> registers for a bare print-mode workspace,
-    /// in its registration order — the core names minus what the print overlay withholds; a test pins
-    /// the factory and this table together.
+    /// in its registration order — the core names the print overlay offers; a test pins the factory
+    /// and this table together.
     /// </summary>
     internal static IReadOnlyList<string> Core =>
         [.. OptionalTools.CoreNames.Where(name => !PrintOverlay.Withholds(name))];
 
     /// <summary>
-    /// The offered names in composition order — core, the usage-backed image tool, the configured
-    /// optional tools and the decision tool — plus every configured name this environment cannot
-    /// register.
+    /// The offered names in composition order — the four core names — plus every configured name
+    /// this environment cannot register or the mode withholds.
     /// </summary>
     internal static DoctorToolPlan Plan(AgentSettings? settings, DoctorModelSources sources)
     {
@@ -45,19 +45,9 @@ internal static class DoctorTools
                 && !string.IsNullOrWhiteSpace(imageProfile)
             )
             {
-                Add(
-                    GenerateImage,
-                    ProfileReason(
-                        settings,
-                        sources,
-                        imageProfile,
-                        ImageGenerationUsage.RequireImageOutput,
-                        ImageGenerationUsage.Usage,
-                        requireCredential: true
-                    ),
-                    offered,
-                    notOffered
-                );
+                // The image tool resolves its profile at composition, but the mode then withholds
+                // it from the model, so a resolved binding never makes it offered here.
+                Add(GenerateImage, WithheldReason(GenerateImage), offered, notOffered);
             }
 
             foreach (string name in settings.Tools.Extra)
@@ -67,23 +57,33 @@ internal static class DoctorTools
                     continue;
                 }
 
-                if (name != OptionalTools.SemanticSearch)
-                {
-                    offered.Add(name);
-                    continue;
-                }
-
-                Add(name, SemanticSearchReason(settings, sources), offered, notOffered);
+                // A configured optional search is still resolved and validated the way the run
+                // resolves it — a missing embeddings binding is the startup refusal, not a mode
+                // decision — before the mode withholds the tool from the model.
+                string? reason =
+                    name == OptionalTools.SemanticSearch
+                        ? SemanticSearchReason(settings, sources) ?? WithheldReason(name)
+                        : WithheldReason(name);
+                Add(name, reason, offered, notOffered);
             }
         }
 
         if (settings?.Decisions.Tool == true)
         {
-            Add(Decide, DecisionReason(settings, sources), offered, notOffered);
+            // A resolved decision profile still cannot put `decide` in a print run: the mode offers
+            // the four and the harness is not asked to add the information tool.
+            Add(Decide, WithheldReason(Decide), offered, notOffered);
         }
 
         return new DoctorToolPlan(offered, notOffered);
     }
+
+    /// <summary>Why a configured name is not offered: the print mode offers the four work tools and
+    /// nothing else, whatever source would have contributed it.</summary>
+    private static string WithheldReason(string name) =>
+        FormattableString.Invariant(
+            $"the print mode withholds '{name}': a -p run offers only read, write, edit and bash"
+        );
 
     private static void Add(
         string name,
@@ -123,19 +123,6 @@ internal static class DoctorTools
             )
             : "no 'usages.embeddings' profile is set, so a run with semantic_search refuses to "
                 + "start; bind 'usages.embeddings' or remove 'semantic_search' from 'tools.extra'";
-
-    /// <summary>Why <c>decide</c> would not be registered: the harness adds it only when the
-    /// decision profile resolved and the setting asked for it.</summary>
-    private static string? DecisionReason(AgentSettings settings, DoctorModelSources sources) =>
-        settings.Decisions.Profile is { Length: > 0 } profile && !string.IsNullOrWhiteSpace(profile)
-            ? ProfileReason(
-                settings,
-                sources,
-                profile,
-                DecisionUsageModels.RequireDecisionCapability,
-                "decision"
-            )
-            : "no 'decisions.profile' is set, so the decision layer stays off";
 
     /// <summary>
     /// Resolves a usage profile the way the run does — the settings profile first, then the catalog

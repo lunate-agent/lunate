@@ -957,8 +957,9 @@ internal static class PrintMode
         }
 
         // The decision model resolves once, before the harness options: the decision usage
-        // client, the decide-tool declaration and the gate's settings all come from one
-        // resolution. The decision gate is wired in print mode like in the interactive session:
+        // client and the gate's settings come from one resolution; the information tool itself
+        // stays off, because the mode's declared set is exactly the four work tools. The decision
+        // gate is wired in print mode like in the interactive session:
         // the fail-closed rule covers a run no one watches, so with --yolo an enforce-mode deny
         // above the threshold is still denied (no user is present to ask). A profile that
         // cannot resolve degrades to no gate with a visible warning, not a run error.
@@ -1042,7 +1043,10 @@ internal static class PrintMode
             RoutingProfiles = routingProfiles,
             RoutingMinConfidence = settings.Decisions.RoutingMinConfidence,
             ApprovalsThreshold = settings.Decisions.ApprovalsThreshold,
-            DecideTool = settings.Decisions.Tool,
+            // A print run offers exactly the mode's four tools. The decision layer still resolves
+            // for approvals and routing, but its information-only `decide` tool is outside those
+            // four, so the harness does not add it here.
+            DecideTool = false,
             UsageModels = resolvedUsageModels,
             SystemPrompt = systemPrompt,
             SystemPromptForProfile = routed ? ComposeForProfile : null,
@@ -1158,18 +1162,9 @@ internal static class PrintMode
             );
         }
 
-        // The decide tool is declared to the model only when it will be registered: the harness
-        // constructor adds it when the decision profile resolved and the setting asked for it.
-        IReadOnlyList<string> ToolNames()
-        {
-            List<string> names = [.. tools.Tools.Select(tool => tool.Name)];
-            if (decisionModel is not null && settings.Decisions.Tool && !names.Contains("decide"))
-            {
-                names.Add("decide");
-            }
-
-            return names;
-        }
+        // The prompt names exactly the tools the mode offers; `decide` is not among them, because a
+        // print run's tool set is the four and the harness is told not to add it.
+        IReadOnlyList<string> ToolNames() => [.. tools.Tools.Select(tool => tool.Name)];
 
         // Routing selects the profile after the request is built; this composes the class layer
         // for the profile the call actually uses (the configured chat profile when it keeps it)

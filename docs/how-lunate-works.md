@@ -21,8 +21,9 @@ Writes, edits, `bash` and a tool that opts out with sequential concurrency keep 
 ## The tools are the only way it acts
 
 Ten built-in tools do the work: `read`, `write`, `edit`, `bash`, `bash_output`, `bash_kill`, `todo`,
-`remember`, `web_search` and `web_fetch` — a print run is offered the seven a headless run can use,
-withholding `todo` and the two web tools ([print mode](print.md#what-a-headless-run-is-offered)). The bash family can start a long command in the background,
+`remember`, `web_search` and `web_fetch` — a print run is offered exactly `read`, `write`, `edit` and
+`bash`, withholding the rest of them and every extension- and MCP-provided tool
+([print mode](print.md#what-a-headless-run-is-offered)). The bash family can start a long command in the background,
 poll only the output written since the last poll, and stop the whole process tree. The model uses
 `remember` to append one durable fact to the project's `LUNATE.md`, and `todo` to keep
 one short plan — each item is `pending`, `in_progress` or `done` — and the live area shows it above
@@ -37,7 +38,8 @@ image part, and, with an optional workspace path, also writes the file there und
 a `write` needs.
 
 Extensions, MCP servers and skills add tools of their own, and they go through the same approval
-policy as the built-ins.
+policy as the built-ins — though a print run withholds every one of them, like the rest of the set
+outside its four work tools.
 
 Every write, edit, command, web call and image generation stops at an approval prompt with the
 command or the edit's diff on screen; a read does not. The `approval` setting decides what still asks, `--yolo` approves everything
@@ -51,8 +53,8 @@ The model sees the composed system prompt, your `AGENTS.md` chain, the project n
 `LUNATE.md` when it exists, the session's messages and the tool declarations — trimmed to fit the
 selected model's context window. The prompt is a base plus the layer for the mode the run is in: a
 `-p` run can append an unattended section — the `print` overlay, off by default and selected by the
-`printOverlay` row in the user settings file — and always withholds the tools that need a person,
-while the interactive session composes the base alone
+`printOverlay` row in the user settings file — and always offers only `read`, `write`, `edit` and
+`bash`, while the interactive session composes the base alone and offers the full set
 ([print mode](print.md#what-a-headless-run-is-offered)).
 A `-p` run's session records the layers it composed, in order, as a `layers` prompt-section entry.
 Lunate keeps a long session inside it without losing the transcript:

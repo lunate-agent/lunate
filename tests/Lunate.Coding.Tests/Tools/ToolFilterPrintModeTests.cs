@@ -35,12 +35,12 @@ public sealed class ToolFilterPrintModeTests
     }
 
     [Fact]
-    public async Task Print_mode_can_select_an_extension_tool_by_name()
+    public async Task Print_mode_cannot_select_a_withheld_extension_tool_by_name()
     {
         using var temp = new TempDirectory();
         string store = temp.File("store");
         ToolFixture.Install(store);
-        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
+        var client = new ScriptedChatClient();
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
             new FakeChatClientFactory(client)
@@ -57,10 +57,17 @@ public sealed class ToolFilterPrintModeTests
 
         (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(options);
 
-        Assert.Equal(0, exitCode);
-        Assert.Equal("ok", output);
-        Assert.Empty(errors);
-        Assert.Equal(["tools__echo"], Names(client.RequestOptions[0]));
+        // The mode offers the four work tools and nothing an extension contributes, so a selection
+        // that names one cannot widen the set back.
+        Assert.Equal(2, exitCode);
+        Assert.Empty(output);
+        Assert.Contains(
+            "lunate: --tools names unknown tools: 'tools__echo'",
+            errors,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("available: read, write, edit, bash", errors, StringComparison.Ordinal);
+        Assert.Empty(client.Requests);
     }
 
     [Fact]

@@ -68,7 +68,7 @@ public sealed class McpConfigCompositionTests
     }
 
     [Fact]
-    public async Task A_broken_server_is_a_warning_naming_it_and_the_others_still_work()
+    public async Task A_broken_server_is_a_warning_naming_it_and_the_other_server_still_starts()
     {
         using var temp = new TempDirectory();
         string marker = temp.File("marker.txt");
@@ -84,12 +84,7 @@ public sealed class McpConfigCompositionTests
             }
             """
         );
-        var client = new ScriptedChatClient()
-            .Enqueue(
-                Scripts.Call("call-1", "test__echo", Scripts.Args(("text", "still works"))),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(Scripts.Text("done"), Scripts.Stop());
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("done"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
             new FakeChatClientFactory(client)
@@ -106,11 +101,16 @@ public sealed class McpConfigCompositionTests
         Assert.Equal(0, exitCode);
         Assert.Contains("lunate: MCP server 'broken' failed", errors, StringComparison.Ordinal);
         Assert.Contains("The session continues", errors, StringComparison.Ordinal);
-        JsonElement result = Assert.Single(PrintModeTestSupport.ParseLines(output), line =>
+        Assert.True(File.Exists(marker), "the other server must start");
+        // The print mode offers its four work tools and no MCP tool, so the server's tools are
+        // composed and then withheld from the model.
+        Assert.Equal(
+            ["read", "write", "edit", "bash"],
+            client.RequestOptions[0]!.Tools!.Select(tool => tool.Name)
+        );
+        Assert.DoesNotContain(PrintModeTestSupport.ParseLines(output), line =>
             PrintModeTestSupport.TypeOf(line) == "tool_call_result"
         );
-        Assert.False(result.GetProperty("isError").GetBoolean());
-        Assert.Equal("still works", result.GetProperty("output").GetString());
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class McpConfigCompositionTests
     }
 
     [Fact]
-    public async Task An_untrusted_project_config_is_refused_and_global_servers_still_work()
+    public async Task An_untrusted_project_config_is_refused_and_the_global_server_still_starts()
     {
         using var temp = new TempDirectory();
         string globalMarker = temp.File("global-marker.txt");
@@ -162,25 +162,19 @@ public sealed class McpConfigCompositionTests
             $$"""{ "mcpServers": { "project-srv": {{McpTestServerSupport.EntryJson(projectMarker)}} } }"""
         );
         var log = new RecordingExtensionLog();
-        var client = new ScriptedChatClient()
-            .Enqueue(
-                Scripts.Call("call-1", "global-srv__echo", Scripts.Args(("text", "from global"))),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(Scripts.Text("done"), Scripts.Stop());
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("done"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
             new FakeChatClientFactory(client)
         ) with
         {
             Prompt = "echo",
-            Json = true,
             Yolo = true,
             McpConfigPath = globalConfig,
             Extensions = new ExtensionSeams { StorePath = temp.File("store"), Log = log },
         };
 
-        (int exitCode, string output, _) = await PrintModeTestSupport.RunAsync(options);
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
 
         Assert.Equal(0, exitCode);
         Assert.True(File.Exists(globalMarker), "the global server must start");
@@ -190,16 +184,17 @@ public sealed class McpConfigCompositionTests
             && message.Contains("interactive", StringComparison.Ordinal)
             && message.Contains("'lunate trust'", StringComparison.Ordinal)
         );
-        JsonElement result = Assert.Single(PrintModeTestSupport.ParseLines(output), line =>
-            PrintModeTestSupport.TypeOf(line) == "tool_call_result"
+        Assert.Equal(
+            ["read", "write", "edit", "bash"],
+            client.RequestOptions[0]!.Tools!.Select(tool => tool.Name)
         );
-        Assert.Equal("from global", result.GetProperty("output").GetString());
     }
 
     [Fact]
     public async Task A_trusted_project_entry_overrides_a_same_named_global_entry()
     {
         using var temp = new TempDirectory();
+        string marker = temp.File("marker.txt");
         string globalConfig = temp.File("global-mcp.json");
         File.WriteAllText(
             globalConfig,
@@ -210,22 +205,16 @@ public sealed class McpConfigCompositionTests
         Workspace worktree = new(temp.Root);
         string projectConfig = McpComposition.ProjectConfigPath(worktree.WorktreeRoot);
         Directory.CreateDirectory(Path.GetDirectoryName(projectConfig)!);
-        File.WriteAllText(projectConfig, McpTestServerSupport.ConfigJson("srv"));
+        File.WriteAllText(projectConfig, McpTestServerSupport.ConfigJson("srv", marker));
         string storePath = temp.File("store");
         TrustProjectFile(storePath, worktree, projectConfig);
-        var client = new ScriptedChatClient()
-            .Enqueue(
-                Scripts.Call("call-1", "srv__echo", Scripts.Args(("text", "from project"))),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(Scripts.Text("done"), Scripts.Stop());
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("done"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
             new FakeChatClientFactory(client)
         ) with
         {
             Prompt = "echo",
-            Json = true,
             Yolo = true,
             McpConfigPath = globalConfig,
             Extensions = new ExtensionSeams
@@ -235,14 +224,19 @@ public sealed class McpConfigCompositionTests
             },
         };
 
-        (int exitCode, string output, _) = await PrintModeTestSupport.RunAsync(options);
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
 
         Assert.Equal(0, exitCode);
-        JsonElement result = Assert.Single(PrintModeTestSupport.ParseLines(output), line =>
-            PrintModeTestSupport.TypeOf(line) == "tool_call_result"
+        // The global entry is a command that cannot exist: the marker proves the trusted project
+        // entry, not the global one, is the server that started.
+        Assert.True(
+            File.Exists(marker),
+            "the trusted project entry must be the server that starts"
         );
-        Assert.False(result.GetProperty("isError").GetBoolean());
-        Assert.Equal("from project", result.GetProperty("output").GetString());
+        Assert.Equal(
+            ["read", "write", "edit", "bash"],
+            client.RequestOptions[0]!.Tools!.Select(tool => tool.Name)
+        );
     }
 
     /// <summary>
@@ -473,7 +467,7 @@ public sealed class McpConfigCompositionTests
     }
 
     [Fact]
-    public async Task An_unapproved_project_server_is_refused_with_the_hint_and_the_global_runs()
+    public async Task An_unapproved_project_server_is_refused_with_the_hint_and_the_global_starts()
     {
         using var temp = new TempDirectory();
         string globalMarker = temp.File("global-marker.txt");
@@ -493,25 +487,19 @@ public sealed class McpConfigCompositionTests
         string storePath = temp.File("store");
         TrustProjectFile(storePath, worktree, projectConfig, servers: false);
         var log = new RecordingExtensionLog();
-        var client = new ScriptedChatClient()
-            .Enqueue(
-                Scripts.Call("call-1", "global-srv__echo", Scripts.Args(("text", "from global"))),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(Scripts.Text("done"), Scripts.Stop());
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text("done"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
             temp,
             new FakeChatClientFactory(client)
         ) with
         {
             Prompt = "echo",
-            Json = true,
             Yolo = true,
             McpConfigPath = globalConfig,
             Extensions = new ExtensionSeams { StorePath = storePath, Log = log },
         };
 
-        (int exitCode, string output, _) = await PrintModeTestSupport.RunAsync(options);
+        (int exitCode, _, _) = await PrintModeTestSupport.RunAsync(options);
 
         Assert.Equal(0, exitCode);
         Assert.True(File.Exists(globalMarker), "the global server must start");
@@ -523,10 +511,10 @@ public sealed class McpConfigCompositionTests
             "the refusal hint must name the server and both approval paths; log:\n"
                 + string.Join("\n", log.Messages)
         );
-        JsonElement result = Assert.Single(PrintModeTestSupport.ParseLines(output), line =>
-            PrintModeTestSupport.TypeOf(line) == "tool_call_result"
+        Assert.Equal(
+            ["read", "write", "edit", "bash"],
+            client.RequestOptions[0]!.Tools!.Select(tool => tool.Name)
         );
-        Assert.Equal("from global", result.GetProperty("output").GetString());
     }
 
     /// <summary>

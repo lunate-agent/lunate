@@ -45,7 +45,9 @@ settings** leaves it. The same keys can be edited in the file directly.
 `enforce` over two or more profiles), the information-only decide tool, and display-only suggestions
 beside a question's top option. A decision can only tighten an approval, never grant one; without a
 profile the layer stays off. The same gate runs in the TUI, print mode and ACP, and the
-[settings reference](settings.md) lists every key.
+[settings reference](settings.md) lists every key. Print mode never declares the information-only
+`decide` tool: a `-p` run offers exactly `read`, `write`, `edit` and `bash`, so `decisions.tool` has
+no effect there even though approvals and routing still run.
 
 `routing` records a suggested profile without changing the configured chat model in shadow, or uses
 the selected profile in enforce; routing picks the most probable profile and uses no threshold. An

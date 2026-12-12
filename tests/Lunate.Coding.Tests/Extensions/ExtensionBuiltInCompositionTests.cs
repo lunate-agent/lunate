@@ -68,9 +68,6 @@ public sealed class ExtensionBuiltInCompositionTests
         string store = temp.File("store");
         string builtinMarker = temp.File("builtin-marker.txt");
         var log = new RecordingExtensionLog();
-        var client = new ScriptedChatClient()
-            .Enqueue(Scripts.Call("call-1", "pinboard__ping", Scripts.Args()), Scripts.ToolCalls())
-            .Enqueue(Scripts.Text("done"), Scripts.Stop());
         BuiltInExtension bomb = new(
             "host/bomb/extension.json",
             Lunate.Extensibility.Abstractions.ExtensionManifest.Parse(
@@ -79,33 +76,35 @@ public sealed class ExtensionBuiltInCompositionTests
             ),
             () => throw new InvalidOperationException("boom: the built-in factory broke")
         );
-        PrintModeOptions printOptions = PrintModeTestSupport.BaseOptions(
-            temp,
-            new FakeChatClientFactory(client)
-        ) with
-        {
-            Extensions = new ExtensionSeams
+        // The composed rest is proved through the session that offers its tool: a print run
+        // withholds every extension tool, so this is an interactive run.
+        using var host = new InteractiveSessionHost(
+            extensions: new ExtensionSeams
             {
                 StorePath = store,
                 Log = log,
                 BuiltIns = [bomb, BuiltinFixture.Marker("pinboard", builtinMarker)],
-            },
-        };
-
-        (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(
-            printOptions
+            }
         );
-
-        Assert.Equal(0, exitCode);
-        Assert.Equal("done", output);
-        Assert.True(
-            File.Exists(builtinMarker),
-            "a failing built-in must not stop the composed rest"
+        host.Client.Enqueue(
+            Scripts.Call("call-1", "pinboard__ping", Scripts.Args()),
+            Scripts.ToolCalls()
         );
+        host.Client.Enqueue(Scripts.Text("done"), Scripts.Stop());
+        Task run = host.RunAsync();
+        await host.WaitUntilAsync(() => host.Session.IsComposed);
+
+        host.Console.SendText("go");
+        host.Console.SendEnter();
+        await host.WaitUntilAsync(() => File.Exists(builtinMarker));
+
         Assert.True(
             log.Contains("extension 'bomb'"),
             "the failure must be reported; log:\n" + string.Join("\n", log.Messages)
         );
+        host.Console.SendText("/quit");
+        host.Console.SendEnter();
+        await run;
     }
 
     [Fact]

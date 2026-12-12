@@ -18,6 +18,7 @@ from swebench_run_support import (  # noqa: E402
     arm_chat_model,
     arm_credentials,
     arm_framing,
+    arm_print_overlay,
     arm_id,
     arm_instance_spend,
     arm_tool,
@@ -33,6 +34,7 @@ from swebench_run_support import (  # noqa: E402
     load_presets,
     load_subset,
     official_counts,
+    print_overlay_home_files,
     priced_spend,
     provider_preset,
     record_spend,
@@ -261,6 +263,40 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
             entry["headers"],
         )
         self.assertNotIn("OPENROUTER_API_KEY", json.dumps(home).replace("env:OPENROUTER_API_KEY", ""))
+
+    def test_a_print_overlay_home_is_the_row_and_an_off_arm_has_no_home(self) -> None:
+        on = {"tier": "budget", "id": "opencode-go/budget", "credential": "KEY", "printOverlay": True}
+        off = {"tier": "budget", "id": "opencode-go/budget", "credential": "KEY"}
+
+        self.assertEqual(
+            {"settings.json": {"schemaVersion": 2, "printOverlay": True}},
+            print_overlay_home_files(on),
+        )
+        with self.assertRaises(ValueError):
+            print_overlay_home_files(off)
+        with tempfile.TemporaryDirectory() as directory:
+            home = swebench_run.write_print_overlay_home(Path(directory), on)
+            self.assertEqual(
+                {"schemaVersion": 2, "printOverlay": True},
+                json.loads((home / "settings.json").read_text(encoding="utf-8")),
+            )
+            self.assertIsNone(swebench_run.arm_home(Path(directory), off))
+            self.assertEqual(home, swebench_run.arm_home(Path(directory), on))
+
+    def test_a_print_overlay_adds_its_row_to_another_arms_home(self) -> None:
+        arm = {
+            "tier": "budget",
+            "id": "opencode-go/budget",
+            "credential": "KEY",
+            "semanticSearch": "on",
+            "embeddings": {"id": "openrouter/openai/text-embedding-3-small", "credential": "OR"},
+            "printOverlay": True,
+        }
+
+        files = swebench_run.with_print_overlay(arm, semantic_search_home_files(arm))
+
+        self.assertTrue(files["settings.json"]["printOverlay"])
+        self.assertEqual(["semantic_search"], files["settings.json"]["tools"]["extra"])
 
     def test_the_generated_home_is_the_fixture_the_csharp_binding_test_reads(self) -> None:
         on = on_arm()
@@ -1712,6 +1748,7 @@ class SwebenchRunSummaryTests(unittest.TestCase):
                     "model": "opencode-go/deepseek-v4.1-flash",
                     "framing": None,
                     "tools": None,
+                    "printOverlay": True,
                     "resolved": 1,
                     "total": 1,
                     "spendUsd": 0.1,
@@ -1728,11 +1765,14 @@ class SwebenchRunSummaryTests(unittest.TestCase):
 
         self.assertIn("Framing", header)
         self.assertIn("Tools", header)
+        self.assertIn("Print overlay", header)
         self.assertEqual(f"`{FRAMING}`", by_name["framed"]["Framing"])
         self.assertEqual("all tools", by_name["framed"]["Tools"])
+        self.assertEqual("off", by_name["framed"]["Print overlay"])
         self.assertEqual("read,write,edit,bash", by_name["framed-minimal"]["Tools"])
         self.assertEqual("none", by_name["off-fresh"]["Framing"])
         self.assertEqual("all tools", by_name["off-fresh"]["Tools"])
+        self.assertEqual("on", by_name["off-fresh"]["Print overlay"])
 
     def test_official_counts_come_from_the_harness_summary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -4242,6 +4282,89 @@ class SwebenchRunPricePreflightTests(unittest.TestCase):
 
             self.assertEqual(0, code, errors)
             self.assertFalse(self.pricing_record(root).exists())
+
+
+class SwebenchPrintOverlayDefinitionTests(unittest.TestCase):
+    """The print overlay's definition is the paired gate ADR-0048 needs, committed as data."""
+
+    def definition(self) -> dict:
+        return load_definition(EVAL / "print-overlay.json")
+
+    def test_every_model_runs_a_paired_on_and_off_arm_on_one_cost_cap(self) -> None:
+        definition = self.definition()
+        arms = definition["models"]
+        pairs: dict[str, dict[bool, dict]] = {}
+        for arm in arms:
+            pairs.setdefault(arm_chat_model(arm), {})[arm_print_overlay(arm)] = arm
+
+        # The gate is paired per model: the same instances, the same model, one cost cap, and the
+        # overlay the only difference.
+        self.assertEqual(
+            {"opencode-go/deepseek-v4.1-flash", "opencode-go/gpt-6-luna"}, set(pairs)
+        )
+        for model, pair in pairs.items():
+            with self.subTest(model=model):
+                self.assertEqual({False, True}, set(pair))
+                self.assertEqual(definition["limits"]["maxCostUsd"], 7.5)
+                self.assertNotIn("framing", pair[True])
+                self.assertNotIn("tools", pair[True])
+                self.assertEqual(
+                    {k: v for k, v in pair[False].items() if k not in {"arm", "note"}},
+                    {
+                        k: v
+                        for k, v in pair[True].items()
+                        if k not in {"arm", "note", "printOverlay"}
+                    },
+                )
+
+    def test_it_runs_the_reference_lines_instances_and_records_its_allowance(self) -> None:
+        definition = self.definition()
+        reference = load_definition(EVAL / "frontier.json")
+
+        self.assertEqual(
+            str(EVAL / "runs" / "1044-frontier-luna" / "instances.txt"),
+            str((Path(definition["_config_dir"]) / definition["instancesFile"]).resolve()),
+        )
+        self.assertEqual(reference["instancesFile"], definition["instancesFile"])
+        providers = {provider_preset(arm_chat_model(arm)) for arm in definition["models"]}
+        self.assertLessEqual(providers, set(definition["providerBalance"]))
+
+    def test_it_names_the_1044_reference_line_beside_the_unframed_arms(self) -> None:
+        reference = self.definition()["reference"]
+
+        # The card measures the overlay against the unframed arm and names `1044-frontier-framed`
+        # as the reference line, so the definition records both rather than leaving a reader to
+        # read the two arms as the whole comparison.
+        self.assertEqual("1044-frontier-framed", reference["name"])
+        self.assertEqual(16, reference["resolved"])
+        self.assertEqual(24, reference["attempted"])
+        self.assertEqual(479, reference["steps"])
+        self.assertEqual(
+            {"explore": 271, "edit": 53, "verify": 45, "after-fix": 110},
+            reference["phases"],
+        )
+
+    def test_a_reference_line_with_an_unknown_phase_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "run.json"
+            path.write_text(
+                json.dumps(
+                    {
+                        **json.loads((EVAL / "print-overlay.json").read_text(encoding="utf-8")),
+                        "reference": {
+                            "name": "line",
+                            "resolved": 1,
+                            "attempted": 1,
+                            "steps": 4,
+                            "phases": {"thinking": 4},
+                        },
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(ValueError, "thinking"):
+                load_definition(path)
 
 
 if __name__ == "__main__":

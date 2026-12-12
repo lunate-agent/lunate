@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "dataset": "SWE-bench/SWE-bench_Verified",
+  "split": "test",
+  "selection": "The 27 instances the #860 baseline attempted, the sample the #1044 frontier comparison ran and the reference line `1044-frontier-framed` was measured on; the ids are the committed 1044-frontier-luna summary's 'subset'.",
+  "instancesFile": "runs/1044-frontier-luna/instances.txt",
+  "reference": {
+    "name": "1044-frontier-framed",
+    "note": "the #1044 template-with-minimal-tools arm this overlay reproduces, whose steps are the reference the card names - the gate itself is measured against the unframed arms, not against this line",
+    "resolved": 16,
+    "attempted": 24,
+    "steps": 479,
+    "phases": {
+      "explore": 271,
+      "edit": 53,
+      "verify": 45,
+      "after-fix": 110
+    }
+  },
+  "models": [
+    {
+      "arm": "budget-overlay-off",
+      "tool": "lunate",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "note": "The budget model as the unframed control: the product's print mode, the four work tools, no print overlay section, no prepared home. The arm the on arm is paired against."
+    },
+    {
+      "arm": "budget-overlay-on",
+      "tool": "lunate",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "printOverlay": true,
+      "note": "The same model and route with the product's `printOverlay` row on in the prepared home: the four-step workflow composes on top of the same four work tools the mode always offers. Paired with budget-overlay-off; the #1044 `1044-frontier-framed` line (16/24 at 479 steps) is the template reference, not the base."
+    },
+    {
+      "arm": "frontier-overlay-off",
+      "tool": "lunate",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "note": "The frontier model as the unframed control: the product's print mode, the four work tools, no print overlay section, no prepared home. The arm the on arm is paired against."
+    },
+    {
+      "arm": "frontier-overlay-on",
+      "tool": "lunate",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "printOverlay": true,
+      "note": "The same model and route with the product's `printOverlay` row on in the prepared home: the four-step workflow composes on top of the same four work tools the mode always offers. Paired with frontier-overlay-off; the #1044 `1044-frontier-framed` line (16/24 at 479 steps, explore 419 -> 271, after-fix 166 -> 110) is the template reference, not the base."
+    }
+  ],
+  "limits": {
+    "maxCostUsd": 7.5,
+    "maxTimeSeconds": 1800
+  },
+  "instanceTimeoutSeconds": 1800,
+  "evaluationWorkers": 2,
+  "providerBalance": {
+    "opencode-go": {
+      "url": "https://opencode.ai/inference/go/v1/usage",
+      "kind": "quota"
+    }
+  }
+}

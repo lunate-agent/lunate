@@ -4,8 +4,8 @@ namespace Lunate.Coding.Tests;
 
 /// <summary>
 /// Conditional registration of the optional search tools: off by default, additive, and never able
-/// to shadow a core tool. The print-mode tests prove the resolved settings and launch list reach
-/// the factory.
+/// to shadow a core tool. The print-mode test proves the resolved settings reach the factory and
+/// that the mode's allowlist then withholds the configured tool from the model.
 /// </summary>
 public sealed class OptionalToolRegistrationTests
 {
@@ -307,7 +307,7 @@ public sealed class OptionalToolRegistrationTests
     }
 
     [Fact]
-    public async Task Print_mode_exposes_a_tool_enabled_by_settings()
+    public async Task Print_mode_withholds_a_tool_enabled_by_settings()
     {
         using var temp = new TempDirectory();
         File.WriteAllText(
@@ -332,40 +332,12 @@ public sealed class OptionalToolRegistrationTests
 
         Assert.Equal(0, exitCode);
         Assert.Empty(errors);
+        // The settings resolve and the factory registers grep; the mode then withholds it, so the
+        // model is offered the four work tools only.
         IReadOnlyList<string> names = Names(client.RequestOptions[0]);
-        Assert.Contains("grep", names);
-        Assert.Contains("read", names);
-        Assert.DoesNotContain("find", names);
-    }
-
-    [Fact]
-    public async Task The_launch_tools_override_the_environment_list()
-    {
-        using var temp = new TempDirectory();
-        var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
-        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
-            temp,
-            new FakeChatClientFactory(client)
-        ) with
-        {
-            Prompt = "Hi",
-            Environment = name =>
-                name switch
-                {
-                    "LUNATE_MODEL" => PrintModeTestSupport.ModelId,
-                    "LUNATE_EXTRA_TOOLS" => "grep",
-                    _ => null,
-                },
-            Launch = new LaunchOptions { ExtraTools = ["ls"] },
-        };
-
-        (int exitCode, _, string errors) = await PrintModeTestSupport.RunAsync(options);
-
-        Assert.Equal(0, exitCode);
-        Assert.Empty(errors);
-        IReadOnlyList<string> names = Names(client.RequestOptions[0]);
-        Assert.Contains("ls", names);
+        Assert.Equal(["read", "write", "edit", "bash"], names);
         Assert.DoesNotContain("grep", names);
+        Assert.DoesNotContain("todo", names);
     }
 
     private static readonly string[] CoreNames =
