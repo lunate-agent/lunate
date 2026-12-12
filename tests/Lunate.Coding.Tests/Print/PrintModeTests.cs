@@ -37,14 +37,15 @@ public sealed class PrintModeTests
     }
 
     [Fact]
-    public async Task A_print_run_offers_no_tool_that_needs_a_person()
+    public async Task A_print_run_offers_exactly_the_four_work_tools()
     {
         using var temp = new TempDirectory();
-        // The unattended section is the print overlay, selected by name; the withheld tool set is
-        // the mode's own and needs no setting.
+        // The unattended section is the print overlay, selected by name; the tool set is the
+        // mode's own and needs no setting. grep and ls are configured, so the run resolves and
+        // composes them and then withholds them from the model.
         File.WriteAllText(
             temp.File("settings.json"),
-            """{"schemaVersion":2,"printOverlay":true}"""
+            """{"schemaVersion":2,"printOverlay":true,"tools":{"extra":["grep","ls"]}}"""
         );
         var client = new ScriptedChatClient().Enqueue(Scripts.Text("ok"), Scripts.Stop());
         PrintModeOptions options = PrintModeTestSupport.BaseOptions(
@@ -64,16 +65,46 @@ public sealed class PrintModeTests
         [
             .. client.RequestOptions[0]!.Tools!.Select(tool => tool.Name ?? string.Empty),
         ];
-        Assert.DoesNotContain("ask_user", offered, StringComparer.Ordinal);
-        Assert.DoesNotContain("todo", offered, StringComparer.Ordinal);
-        Assert.DoesNotContain("web_search", offered, StringComparer.Ordinal);
-        Assert.DoesNotContain("web_fetch", offered, StringComparer.Ordinal);
-        Assert.Contains("read", offered, StringComparer.Ordinal);
-        Assert.Contains("bash", offered, StringComparer.Ordinal);
-        // The prompt names only the tools the run offers and says the run is unattended.
+        Assert.Equal(["read", "write", "edit", "bash"], offered);
+        // Every tool a source can contribute today is named here and absent from the declared set:
+        // the person tools, the web, the bash job controls, memory, the configured search tools,
+        // the usage-backed image tool, a Roslyn tool and an MCP server's tool.
+        string[] withheld =
+        [
+            "ask_user",
+            "todo",
+            "web_search",
+            "web_fetch",
+            "web_lookup",
+            "bash_output",
+            "bash_kill",
+            "remember",
+            "grep",
+            "find",
+            "ls",
+            "semantic_search",
+            "generate_image",
+            "cs_outline",
+            "mcp__docs__search",
+        ];
+        foreach (string name in withheld)
+        {
+            Assert.DoesNotContain(name, offered, StringComparer.Ordinal);
+        }
+
+        // The prompt names only the tools the run offers, carries the four steps and says the run
+        // is unattended.
         string system = client.Requests[0][0].Text;
         Assert.Contains("You are running unattended", system, StringComparison.Ordinal);
+        Assert.Contains("Reproduce the problem first", system, StringComparison.Ordinal);
+        Assert.Contains("Fix it with the smallest change", system, StringComparison.Ordinal);
+        Assert.Contains(
+            "Verify with the targeted test that reproduces the issue",
+            system,
+            StringComparison.Ordinal
+        );
         Assert.Contains("Stop when the fix is verified", system, StringComparison.Ordinal);
+        Assert.Contains("Tools: read, write, edit, bash.", system, StringComparison.Ordinal);
         Assert.DoesNotContain("ask_user", system, StringComparison.Ordinal);
         Assert.DoesNotContain("web_search", system, StringComparison.Ordinal);
     }

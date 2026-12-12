@@ -14,10 +14,10 @@ internal enum PromptMode
 
 /// <summary>
 /// The <c>-p</c> mode overlay (ADR-0048): the prompt section a print run appends to the base when
-/// the <c>printOverlay</c> setting enables it, and the model-facing tools the mode always withholds.
+/// the <c>printOverlay</c> setting enables it, and the model-facing tools the mode always offers.
 /// The section travels in the binary as an embedded resource, so it changes with a release and is
-/// never fetched at runtime; the tool list is the one table every composition seam reads, so the
-/// prompt, the registry and <c>doctor</c> agree on what a print run offers.
+/// never fetched at runtime; the tool table is the one allowlist every composition seam reads, so
+/// the prompt, the registry and <c>doctor</c> agree on what a print run offers.
 /// </summary>
 internal static class PrintOverlay
 {
@@ -28,22 +28,25 @@ internal static class PrintOverlay
     internal const string EmbeddedResourceName = "Lunate.Coding.SystemPrompt.print.md";
 
     /// <summary>
-    /// The core names a print run never offers: a question nobody can answer, a plan nobody can
-    /// watch, and open-world calls nobody grants. A name beginning with <c>web_</c> from any source
-    /// is withheld by <see cref="Withholds"/>, so an MCP server cannot reinstate one of them.
+    /// The four model-facing tools a print run offers, in registration order: the work tools a run
+    /// with nobody in it can use alone. The set is closed rather than a list of names to deny — a
+    /// question nobody answers, a plan nobody watches, the open-world calls nobody grants, the bash
+    /// job controls, memory, a configured search tool, the image tool, a Roslyn tool and an
+    /// extension's or MCP server's tool are all absent — so a new tool, or a source that arrives
+    /// later, cannot enter a print run by not being named here. The decision layer's <c>decide</c>
+    /// is not in this registry: the harness adds it to a run, so this table does not govern it.
     /// </summary>
-    internal static readonly IReadOnlyList<string> WithheldToolNames =
+    internal static readonly IReadOnlyList<string> OfferedToolNames =
     [
-        "ask_user",
-        "todo",
-        "web_search",
-        "web_fetch",
+        "read",
+        "write",
+        "edit",
+        "bash",
     ];
 
     /// <summary>Whether a print run withholds the model-facing tool <paramref name="name"/>.</summary>
     internal static bool Withholds(string name) =>
-        name.StartsWith("web_", StringComparison.Ordinal)
-        || WithheldToolNames.Contains(name, StringComparer.Ordinal);
+        !OfferedToolNames.Contains(name, StringComparer.Ordinal);
 
     /// <summary>The overlay section, read once per composition from the embedded resource.</summary>
     internal static string Text()

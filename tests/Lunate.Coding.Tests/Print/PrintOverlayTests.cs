@@ -5,31 +5,65 @@ namespace Lunate.Coding.Tests;
 
 /// <summary>
 /// The print mode overlay (ADR-0048): the section a headless run appends when the
-/// <c>printOverlay</c> setting enables it, and the table that says which model-facing tools the mode
-/// always withholds. A setting selects the section and never the tool set, and the interactive
+/// <c>printOverlay</c> setting enables it, and the allowlist that says which model-facing tools the
+/// mode always offers. A setting selects the section and never the tool set, and the interactive
 /// session composes neither.
 /// </summary>
 public sealed class PrintOverlayTests
 {
     [Fact]
-    public void The_withheld_table_is_the_person_tools_and_every_web_name()
+    public void Only_the_four_work_tools_are_offered()
     {
-        Assert.True(PrintOverlay.Withholds("ask_user"));
-        Assert.True(PrintOverlay.Withholds("todo"));
-        Assert.True(PrintOverlay.Withholds("web_search"));
-        Assert.True(PrintOverlay.Withholds("web_fetch"));
-        // A source's own web tool cannot re-introduce the open-world call the mode removed.
-        Assert.True(PrintOverlay.Withholds("web_lookup"));
+        Assert.Equal(["read", "write", "edit", "bash"], PrintOverlay.OfferedToolNames);
 
-        Assert.False(PrintOverlay.Withholds("read"));
-        Assert.False(PrintOverlay.Withholds("write"));
-        Assert.False(PrintOverlay.Withholds("edit"));
-        Assert.False(PrintOverlay.Withholds("bash"));
-        Assert.False(PrintOverlay.Withholds("remember"));
-        Assert.False(PrintOverlay.Withholds("grep"));
-        Assert.False(PrintOverlay.Withholds("semantic_search"));
-        Assert.False(PrintOverlay.Withholds("web"));
-        Assert.False(PrintOverlay.Withholds("cs_outline"));
+        // Every one of these is a real tool a source can contribute today, and a print run with
+        // nobody in it offers none of them: the person tools, the web, the bash job controls,
+        // memory, the optional search tools, the image tool, a Roslyn tool and a source's own tool.
+        string[] withheld =
+        [
+            "ask_user",
+            "todo",
+            "web_search",
+            "web_fetch",
+            "web_lookup",
+            "bash_output",
+            "bash_kill",
+            "remember",
+            "grep",
+            "find",
+            "ls",
+            "semantic_search",
+            "generate_image",
+            "cs_outline",
+            "mcp__docs__search",
+        ];
+        foreach (string name in withheld)
+        {
+            Assert.True(PrintOverlay.Withholds(name), $"'{name}' must be withheld");
+        }
+
+        foreach (string name in PrintOverlay.OfferedToolNames)
+        {
+            Assert.False(PrintOverlay.Withholds(name), $"'{name}' must be offered");
+        }
+    }
+
+    [Fact]
+    public void The_section_states_the_four_steps_in_order()
+    {
+        string text = PrintOverlay.Text();
+
+        int reproduce = text.IndexOf("Reproduce the problem first", StringComparison.Ordinal);
+        int fix = text.IndexOf("Fix it with the smallest change", StringComparison.Ordinal);
+        int verify = text.IndexOf(
+            "Verify with the targeted test that reproduces the issue",
+            StringComparison.Ordinal
+        );
+        int stop = text.IndexOf("Stop when the fix is verified", StringComparison.Ordinal);
+        Assert.True(reproduce >= 0, "the section must say to reproduce the problem first");
+        Assert.True(fix > reproduce, "the fix must follow the reproduction");
+        Assert.True(verify > fix, "the verification must follow the fix");
+        Assert.True(stop > verify, "the stop must follow the verification");
     }
 
     [Fact]
@@ -42,27 +76,29 @@ public sealed class PrintOverlayTests
         Assert.Contains("nobody watches a todo list", text, StringComparison.Ordinal);
         Assert.Contains("no web access", text, StringComparison.Ordinal);
         Assert.Contains("state any assumption", text, StringComparison.Ordinal);
-        Assert.Contains("Stop when the fix is verified", text, StringComparison.Ordinal);
         // "Verified" is defined for the case where the repository's full suite cannot run: the
         // targeted test is the verification.
         Assert.Contains("targeted test that reproduces the issue", text, StringComparison.Ordinal);
         Assert.Contains("full suite", text, StringComparison.Ordinal);
         Assert.Contains("do not try to make the full suite run", text, StringComparison.Ordinal);
         // And the stop is a stop: no work after the fix is verified.
-        Assert.Contains("stop", text, StringComparison.Ordinal);
+        Assert.Contains("do not re-read the", text, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void A_web_named_source_tool_is_withheld_from_a_print_composition_only()
+    public void A_source_tool_outside_the_four_is_withheld_from_a_print_composition_only()
     {
         using var temp = new TempDirectory();
-        var extensionTool = new StubTool("web_lookup");
+        var webTool = new StubTool("web_lookup");
+        var otherTool = new StubTool("ping");
 
-        ToolRegistry print = PrintComposedTools(temp.Root, extensionTool);
-        ToolRegistry interactive = InteractiveComposedTools(temp.Root, extensionTool);
+        ToolRegistry print = PrintComposedTools(temp.Root, webTool, otherTool);
+        ToolRegistry interactive = InteractiveComposedTools(temp.Root, webTool, otherTool);
 
         Assert.Null(print.Find("web_lookup"));
+        Assert.Null(print.Find("ping"));
         Assert.NotNull(interactive.Find("web_lookup"));
+        Assert.NotNull(interactive.Find("ping"));
     }
 
     private static ToolRegistry PrintComposedTools(string root, params ITool[] sourceTools) =>
@@ -86,7 +122,7 @@ public sealed class PrintOverlayTests
     {
         public string Name => name;
 
-        public string Description => "A source's own web tool.";
+        public string Description => "A source's own tool.";
 
         public System.Text.Json.JsonElement ParametersSchema { get; } = Parse();
 

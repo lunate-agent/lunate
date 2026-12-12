@@ -9,7 +9,8 @@ namespace Lunate.Coding.Tests;
 /// <c>semantic_search</c> without a bindable <c>usages.embeddings</c> profile fails the startup with
 /// the reason — non-zero exit and a stderr line in print mode, a <c>warning</c> line too under
 /// <c>--json</c>, and an error notice that ends the interactive startup — instead of running with
-/// the tool silently dropped. The healthy path still offers the tool and warns about nothing.
+/// the tool silently dropped. The healthy path resolves the tool without a warning and the print
+/// mode then withholds it from the model.
 /// </summary>
 public sealed class OptionalToolStartupTests
 {
@@ -100,7 +101,7 @@ public sealed class OptionalToolStartupTests
     }
 
     [Fact]
-    public async Task A_bindable_embeddings_profile_offers_the_tool_and_warns_about_nothing()
+    public async Task A_bindable_embeddings_profile_resolves_the_tool_and_warns_about_nothing()
     {
         using var temp = new TempDirectory();
         string modelsPath = temp.File("models.json");
@@ -156,8 +157,14 @@ public sealed class OptionalToolStartupTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal("", errors);
-        Assert.Contains(client.RequestOptions[0]!.Tools ?? [], tool =>
+        // The tool resolved and registered, so nothing warns; the print mode's allowlist then
+        // withholds it from the model, which is why it is absent from the declarations.
+        Assert.DoesNotContain(client.RequestOptions[0]!.Tools ?? [], tool =>
             tool.Name == OptionalTools.SemanticSearch
+        );
+        Assert.Equal(
+            ["read", "write", "edit", "bash"],
+            client.RequestOptions[0]!.Tools!.Select(tool => tool.Name)
         );
         List<JsonElement> lines = PrintModeTestSupport.ParseLines(output);
         Assert.DoesNotContain(lines, line => PrintModeTestSupport.TypeOf(line) == "warning");

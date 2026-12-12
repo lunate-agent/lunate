@@ -185,8 +185,11 @@ public sealed class DoctorCommandTests
             StringComparison.Ordinal
         );
         Assert.DoesNotContain("notice:", result.Output, StringComparison.Ordinal);
+        Assert.Contains("tools: read, write, edit, bash", result.Output, StringComparison.Ordinal);
+        // grep is configured, so the run composes it and the mode then withholds it: doctor
+        // reports it as not offered with the mode's reason rather than claiming it.
         Assert.Contains(
-            "tools: read, write, edit, bash, bash_output, bash_kill, remember, grep",
+            "tools not offered: grep (the print mode withholds 'grep'",
             result.Output,
             StringComparison.Ordinal
         );
@@ -325,8 +328,13 @@ public sealed class DoctorCommandTests
                 .Select(name => name.GetString() ?? string.Empty),
         ];
         Assert.Contains("read", tools);
-        Assert.Contains("grep", tools);
-        Assert.Empty(root.GetProperty("toolsNotOffered").EnumerateArray());
+        Assert.DoesNotContain("grep", tools);
+        Assert.Equal(
+            ["grep"],
+            root.GetProperty("toolsNotOffered")
+                .EnumerateArray()
+                .Select(refusal => refusal.GetProperty("name").GetString())
+        );
 
         using var fallback = new Fixture(settings: settings);
         using JsonDocument fallbackDocument = JsonDocument.Parse(fallback.Run("--json").Output);
@@ -356,7 +364,7 @@ public sealed class DoctorCommandTests
     }
 
     [Fact]
-    public void A_configured_usage_or_the_decide_tool_is_offered_only_when_its_profile_resolves()
+    public void The_offered_tools_are_the_four_and_a_configured_usage_is_not_offered()
     {
         var settings = new AgentSettings
         {
@@ -371,13 +379,20 @@ public sealed class DoctorCommandTests
 
         DoctorToolPlan plan = DoctorTools.Plan(settings, DoctorModelSources.None);
 
-        Assert.Contains("grep", plan.Offered);
+        Assert.Equal(["read", "write", "edit", "bash"], plan.Offered);
         Assert.DoesNotContain("bogus", plan.Offered);
         Assert.DoesNotContain(DoctorTools.GenerateImage, plan.Offered);
         Assert.DoesNotContain(DoctorTools.Decide, plan.Offered);
+        // The image tool and grep are configured, and the mode withholds both; decide stays off
+        // because no decision profile resolves.
         Assert.Equal(
-            [DoctorTools.GenerateImage, DoctorTools.Decide],
+            [DoctorTools.GenerateImage, "grep", DoctorTools.Decide],
             plan.NotOffered.Select(refusal => refusal.Name)
+        );
+        Assert.Contains(
+            "the print mode withholds 'generate_image'",
+            plan.NotOffered[0].Reason,
+            StringComparison.Ordinal
         );
         Assert.Equal(plan.Offered.Count, plan.Offered.Distinct(StringComparer.Ordinal).Count());
     }

@@ -61,15 +61,16 @@ public sealed class UiShowcaseSampleTests
     }
 
     [Fact]
-    public async Task A_print_run_stays_raw_text_and_renders_no_ui()
+    public async Task A_print_run_renders_no_ui_and_withholds_the_samples_tool()
     {
         using var temp = new TempDirectory();
         string store = temp.File("store");
         UiShowcaseFixture.Install(store);
         var log = new RecordingExtensionLog();
         // Print mode's stdout contract is the final answer only; the script's answer is the raw
-        // tool-result text, so "stdout contains the raw result text" is exactly testable — and it
-        // must stay that: no bars, no widget, nothing the renderer produced.
+        // text, so "stdout contains no renderer output" is exactly testable. The sample's tool is
+        // withheld like every other extension tool, so the call is the unknown-tool result and
+        // the renderer never runs.
         var client = new ScriptedChatClient()
             .Enqueue(
                 Scripts.Call("call-1", "uikit__bars", Scripts.Args(("values", Values))),
@@ -93,7 +94,11 @@ public sealed class UiShowcaseSampleTests
         Assert.DoesNotContain("▰", output, StringComparison.Ordinal);
         Assert.DoesNotContain("▱", output, StringComparison.Ordinal);
         Assert.DoesNotContain("ctx n/a", output, StringComparison.Ordinal);
-        Assert.Empty(errors);
+        Assert.Contains("tool 'uikit__bars' failed", errors, StringComparison.Ordinal);
+        Assert.Equal(
+            ["read", "write", "edit", "bash"],
+            client.RequestOptions[0]!.Tools!.Select(tool => tool.Name)
+        );
         Assert.True(
             log.Contains("ui-showcase: registered"),
             "the sample must be loaded; log:\n" + string.Join("\n", log.Messages)
@@ -101,7 +106,7 @@ public sealed class UiShowcaseSampleTests
     }
 
     [Fact]
-    public async Task A_json_run_matches_a_no_extension_run_and_carries_the_raw_text()
+    public async Task A_json_run_matches_a_no_extension_run_when_the_sample_is_loaded()
     {
         using var withTemp = new TempDirectory();
         using var bareTemp = new TempDirectory();
@@ -130,16 +135,15 @@ public sealed class UiShowcaseSampleTests
             withLines.Select(PrintModeTestSupport.TypeOf)
         );
 
-        // No UI artifact anywhere on stdout; the tool-result event carries the raw text.
+        // No UI artifact anywhere on stdout; the sample's tool is withheld like every other
+        // extension tool, so the stream carries no tool call either.
         Assert.DoesNotContain("█", withOutput, StringComparison.Ordinal);
         Assert.DoesNotContain("▰", withOutput, StringComparison.Ordinal);
         Assert.DoesNotContain("▱", withOutput, StringComparison.Ordinal);
         Assert.DoesNotContain("ctx n/a", withOutput, StringComparison.Ordinal);
-        JsonElement result = Assert.Single(withLines, line =>
+        Assert.DoesNotContain(withLines, line =>
             PrintModeTestSupport.TypeOf(line) == "tool_call_result"
         );
-        Assert.False(result.GetProperty("isError").GetBoolean());
-        Assert.Equal(RawResult, result.GetProperty("output").GetString());
         Assert.Empty(withErrors);
     }
 
@@ -175,12 +179,9 @@ public sealed class UiShowcaseSampleTests
 
     private static PrintModeOptions JsonOptions(TempDirectory temp, ExtensionSeams extensions)
     {
-        var client = new ScriptedChatClient()
-            .Enqueue(
-                Scripts.Call("call-1", "uikit__bars", Scripts.Args(("values", Values))),
-                Scripts.ToolCalls()
-            )
-            .Enqueue(Scripts.Text(RawResult), Scripts.Stop());
+        // No tool call: the sample's tool is withheld in print mode, so a call would test the
+        // unknown-tool path rather than the stream's shape with the renderer loaded.
+        var client = new ScriptedChatClient().Enqueue(Scripts.Text(RawResult), Scripts.Stop());
         return PrintModeTestSupport.BaseOptions(temp, new FakeChatClientFactory(client)) with
         {
             Prompt = "go",
