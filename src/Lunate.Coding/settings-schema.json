@@ -74,7 +74,7 @@
       "default": "off",
       "scope": "user",
       "allowed": ["off", "on"],
-      "description": "Offers the `decide` tool, only when `decisions.profile` resolves as well."
+      "description": "Offers the `decide` tool in the interactive session and ACP, only when `decisions.profile` resolves as well; a print run never declares it because its tool set is exactly `read`, `write`, `edit` and `bash`."
     },
     {
       "name": "environment",

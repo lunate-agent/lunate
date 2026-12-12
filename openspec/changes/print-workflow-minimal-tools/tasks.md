@@ -68,6 +68,9 @@ are committed (D5, D6); the pull request reports the check as not met and names 
 
 - [x] 5.1 `docs/print.md`: the four tools, the withheld list including `decide`, and the four-step
       workflow; `docs/settings.md` and `docs/decisions.md` say `decisions.tool` has no effect in `-p`.
+      The settings row is a `scripts/docs-sync` region, so the sentence lives in the
+      `decisions.tool` description in `src/Lunate.Coding/settings-schema.json`; the generated page
+      carries it and stays in step with the schema.
 - [x] 5.2 `docs/how-lunate-works.md`, `docs/ci.md`, `docs/security.md`: the four tools and the
       four-step section.
 - [x] 5.3 `scripts/docs-check --check`.
