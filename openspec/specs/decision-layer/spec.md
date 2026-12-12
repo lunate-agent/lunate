@@ -226,9 +226,11 @@ approval flow unchanged.
 
 The chat model SHALL be able to call a `decide` tool that hands the primitive a state and one or more
 named questions and returns the per-question results, batched in a single call. The tool SHALL be
-offered only when a `decision` usage profile is configured, its cost SHALL appear under the `decision`
-usage in `/cost`, and its result SHALL be information for the model — never an approval, never an
-answer to a question the user was asked, and never a substitute for the approval prompt.
+offered only when a `decision` usage profile is configured and the mode offers it; print mode offers
+exactly `read`, `write`, `edit` and `bash`, so a `-p` run SHALL NOT declare `decide` even when a
+profile resolves and `decisions.tool` is on. Its cost SHALL appear under the `decision` usage in
+`/cost`, and its result SHALL be information for the model — never an approval, never an answer to a
+question the user was asked, and never a substitute for the approval prompt.
 
 #### Scenario: One call returns several answers
 
@@ -249,6 +251,12 @@ answer to a question the user was asked, and never a substitute for the approval
 - **GIVEN** a session with no `decision` usage profile configured
 - **WHEN** the tool list is assembled
 - **THEN** the `decide` tool is not offered
+
+#### Scenario: A print run does not offer the decide tool
+
+- **GIVEN** a print run with a resolved `decision` usage profile and `decisions.tool: on`
+- **WHEN** the first model request is composed
+- **THEN** the declared tools are exactly `read`, `write`, `edit` and `bash`, and `decide` is absent
 
 ### Requirement: Shadow-mode guarantees
 
