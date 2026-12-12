@@ -44,3 +44,6 @@
 - [x] 4.3 Run the touched test classes, `dotnet csharpier format .`, `openspec validate
       tolerant-edit-matching --strict`.
 - [x] 4.4 Add `changes/<pr>.md`, then archive the change as the last commit.
+- [x] 4.5 Run the next-run measurement on the frontier subset and commit its report artifacts under
+      `eval/swebench/runs/1153-edit-rate/`; the observed rate is 4 failed edit steps over 20 edit
+      steps (20.0%) on four instances, recorded in the fragment and the proposal.

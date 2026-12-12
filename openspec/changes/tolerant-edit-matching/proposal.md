@@ -65,7 +65,10 @@ None.
   `tests/scripts/test_swebench_run.py`.
 - Documentation: `docs/dev/guide.md` and `eval/README.md`.
 - No public API change, no new package, no settings key.
-- Measurement: the failed-edit rate is the metric this change makes reportable; the number itself
-  comes from the next benchmark run, which needs the SWE-bench images and the opencode-go credential
-  on the run host, so no rate is claimed in this change. That run's report
-  (`--config eval/swebench/frontier.json`, or the overlay definition) prints it per arm.
+- Measurement: the failed-edit rate is measured on the next run and committed at
+  `eval/swebench/runs/1153-edit-rate/`. On the first four instances of
+  `eval/swebench/frontier.json`'s 27-instance subset, the new tool observed 4 failed edit steps over
+  20 edit steps (20.0%), against the 30 failed of 117 (26.0%) in the #1139 overlap this card cites.
+  The run is four of the 27 instances, not the full comparison, and the baseline arm was not run
+  because mini-swe-agent carries no edit stream and its rate would be `unknown`; the report, each
+  instance's trajectory, patch and official result are committed beside the summary.
