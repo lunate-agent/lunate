@@ -40,6 +40,10 @@ def call(call_id: str, tool_name: str, command: str | None = None) -> list[dict]
     ]
 
 
+def result(call_id: str, is_error: bool = False) -> dict:
+    return {"type": "tool_call_result", "callId": call_id, "isError": is_error, "output": ""}
+
+
 def totals(events: list[dict]) -> dict:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "trajectory.jsonl"
@@ -49,7 +53,13 @@ def totals(events: list[dict]) -> dict:
         return trajectory_totals(path)
 
 
-def row(instance: str, resolved: bool, steps: int, phases: dict | None = None) -> dict:
+def row(
+    instance: str,
+    resolved: bool,
+    steps: int,
+    phases: dict | None = None,
+    edits: tuple[int, int] | None = None,
+) -> dict:
     return {
         "instanceId": instance,
         "resolved": resolved,
@@ -58,6 +68,8 @@ def row(instance: str, resolved: bool, steps: int, phases: dict | None = None) -
         "inputTokens": 1000,
         "outputTokens": 10,
         "phases": phases,
+        "editSteps": None if edits is None else edits[0],
+        "failedEditSteps": None if edits is None else edits[1],
         "seconds": 10.0,
         "failure": None if resolved else "unresolved",
     }
@@ -189,6 +201,101 @@ def summary(arms: list[dict], **extra: object) -> dict:
     record.update(extra)
     record["gate"] = print_overlay_gate(arms)
     return record
+
+
+class SwebenchFailedEditRateTests(unittest.TestCase):
+    """The card's measure: failed edit steps over edit steps, per arm (#1146)."""
+
+    def test_a_refused_edit_step_is_counted_over_the_edit_steps(self) -> None:
+        measured = totals(
+            [
+                *[step(1000, 10), *call("c1", "read")],
+                *[step(2000, 20), *call("c2", "edit"), result("c2")],
+                *[step(3000, 30), *call("c3", "edit"), result("c3", is_error=True)],
+                *[step(4000, 40), *call("c4", "bash", "python -m pytest tests/test_x.py")],
+            ]
+        )
+
+        self.assertEqual(2, measured["editSteps"])
+        self.assertEqual(1, measured["failedEditSteps"])
+        # The denominator is the phase's own count, so the two cannot drift apart.
+        self.assertEqual(measured["phases"]["edit"]["steps"], measured["editSteps"])
+
+    def test_a_step_with_one_failed_and_one_successful_edit_is_not_a_failed_edit_step(self) -> None:
+        measured = totals(
+            [
+                *[step(1000, 10), *call("c1", "read")],
+                *[
+                    step(2000, 20),
+                    *call("c2", "edit"),
+                    result("c2", is_error=True),
+                    *call("c3", "write"),
+                    result("c3"),
+                ],
+            ]
+        )
+
+        self.assertEqual(1, measured["editSteps"])
+        self.assertEqual(0, measured["failedEditSteps"])
+
+    def test_a_non_edit_failure_is_not_a_failed_edit_step(self) -> None:
+        measured = totals(
+            [
+                *[step(1000, 10), *call("c1", "read")],
+                result("c1", is_error=True),
+                *[step(2000, 20), *call("c2", "edit")],
+                result("c2"),
+            ]
+        )
+
+        self.assertEqual(1, measured["editSteps"])
+        self.assertEqual(0, measured["failedEditSteps"])
+
+    def test_the_arm_summary_sums_the_rows_and_a_streamless_arm_is_unknown(self) -> None:
+        arm = summarize_arm(
+            "lunate",
+            "frontier",
+            MODEL,
+            [
+                row("alpha__one-1", True, 6, phase_counts(3, 1, 1, 1), edits=(1, 1)),
+                row("beta__two-2", False, 6, phase_counts(1, 2, 1, 2), edits=(2, 1)),
+            ],
+        )
+        baseline = summarize_arm(
+            "mini-swe-agent", "frontier", MODEL, [row("alpha__one-1", True, 4)]
+        )
+
+        self.assertEqual(3, arm["editSteps"])
+        self.assertEqual(2, arm["failedEditSteps"])
+        self.assertIsNone(baseline["editSteps"])
+        self.assertIsNone(baseline["failedEditSteps"])
+
+    def test_the_report_prints_the_rate_beside_the_steps_and_unknown_without_a_stream(
+        self,
+    ) -> None:
+        measured = paired_arm(
+            "frontier-off",
+            False,
+            [
+                row(
+                    f"i{i}",
+                    i < 2,
+                    6,
+                    phase_counts(2, 2, 1, 1),
+                    edits=(4, 1) if i == 0 else (0, 0),
+                )
+                for i in range(6)
+            ],
+        )
+        streamless = paired_arm(
+            "frontier-mini", False, [row(f"i{i}", i < 2, 6) for i in range(6)]
+        )
+
+        markdown = render_markdown(summary([measured, streamless]))
+
+        self.assertIn("Failed edits", markdown)
+        self.assertIn("| 1/4 (25.0%) |", markdown)
+        self.assertIn("| unknown |", markdown)
 
 
 class SwebenchPrintOverlayGateTests(unittest.TestCase):

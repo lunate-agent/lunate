@@ -1,0 +1,3 @@
+could not find old_text in script.py; closest region (lines 2-3):
+     2|    if ready:
+     3|        run()

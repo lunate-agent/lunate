@@ -9,6 +9,7 @@ internal sealed class ReadLedger : IReadLedger
     private readonly object _gate = new();
     private readonly Dictionary<string, ReadVersion> _live = new(PathComparer);
     private readonly Dictionary<string, string> _invalidated = new(PathComparer);
+    private readonly Dictionary<string, Excerpt> _excerpts = new(PathComparer);
     private readonly Dictionary<string, string> _staleReadNotices = new(StringComparer.Ordinal);
 
     public IReadOnlyDictionary<string, string> StaleReadNotices
@@ -37,6 +38,7 @@ internal sealed class ReadLedger : IReadLedger
             }
 
             _invalidated.Remove(canonical);
+            _excerpts.Remove(canonical);
             _live[canonical] = new ReadVersion(digest, callId, displayPath);
         }
     }
@@ -54,6 +56,7 @@ internal sealed class ReadLedger : IReadLedger
                 }
             }
 
+            _excerpts.Remove(canonical);
             _live[canonical] = new ReadVersion(null, callId, displayPath);
         }
     }
@@ -99,6 +102,36 @@ internal sealed class ReadLedger : IReadLedger
         }
     }
 
+    public void RecordExcerpt(string path, string text, int? start, int count)
+    {
+        string canonical = Canonical(path);
+        string digest = Digest(text);
+        lock (_gate)
+        {
+            if (start is int located)
+            {
+                _excerpts[canonical] = new Excerpt(digest, located, count);
+            }
+            else
+            {
+                _excerpts.Remove(canonical);
+            }
+        }
+    }
+
+    public bool IsExcerptRetry(string path, string text, int start, int count)
+    {
+        string canonical = Canonical(path);
+        string digest = Digest(text);
+        lock (_gate)
+        {
+            return _excerpts.TryGetValue(canonical, out Excerpt? excerpt)
+                && string.Equals(excerpt.Digest, digest, StringComparison.Ordinal)
+                && start >= excerpt.Start
+                && start + count <= excerpt.Start + excerpt.Count;
+        }
+    }
+
     public void Refresh(string path, string text, string displayPath)
     {
         string canonical = Canonical(path);
@@ -106,6 +139,7 @@ internal sealed class ReadLedger : IReadLedger
         lock (_gate)
         {
             _invalidated.Remove(canonical);
+            _excerpts.Remove(canonical);
             string? callId = null;
             if (_live.Remove(canonical, out ReadVersion? previous))
             {
@@ -139,7 +173,7 @@ internal sealed class ReadLedger : IReadLedger
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ReplaceLineEndings("\n"))));
 
     private static string Refusal(string path) =>
-        $"{path} changed after your last read (an edit, bash, or another process). Re-read it and base old_text on the current text.";
+        $"{path} changed after your last read (an edit, bash, or another process).";
 
     private static string SupersededNotice(string path) =>
         $"[stale: superseded by a later read of {path}; this copy is no longer current]";
@@ -151,4 +185,6 @@ internal sealed class ReadLedger : IReadLedger
         OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
     private sealed record ReadVersion(string? Digest, string? CallId, string DisplayPath);
+
+    private sealed record Excerpt(string Digest, int Start, int Count);
 }

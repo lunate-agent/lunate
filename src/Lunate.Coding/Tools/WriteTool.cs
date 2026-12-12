@@ -169,7 +169,9 @@ public sealed class WriteTool(
                     { } staleRead
                 )
                 {
-                    return Error(staleRead);
+                    return Error(
+                        $"{staleRead} Re-read it and base the content on the current text."
+                    );
                 }
 
                 // Under the same mutation lock the write itself uses: refused means the file's

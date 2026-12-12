@@ -579,6 +579,19 @@ reproduces (`1044-frontier-framed` for the print overlay) is the reference, neve
 print-mode arm runs the mode's four work tools, so the on and off arms differ only in the overlay
 section the row selects; the tool limit is not a second variable.
 
+The same report measures the edit tool's own refusals: a `Failed edits` column beside each arm's
+steps prints the arm's failed edit steps over its edit steps, and `summary.json` carries the pair as
+`editSteps` and `failedEditSteps`. A step counts once as an edit step when it issued `edit` or
+`write` — the same step the `edit` phase counts, so the denominator is that phase's count — and
+once as a failed edit step when every one of those calls returned an error: a step that issued a
+refused edit and an applied one is an edit step, not a failed one. The counts are read from the same
+event stream as the phase split: a `tool_call_start` naming `edit`/`write` opens the call and the
+`tool_call_result` whose `isError` is set closes it as a failure. An arm whose rows carry no
+edit-step counts (mini-swe-agent) reports the rate as `unknown`, never as zero, exactly like its
+token lanes. A merge pass carries the arm's recorded counts through unchanged, so a run tree written
+before the column existed renders `unknown` (issue #1146). The measured rate is read from the next
+run's summary, per arm, beside its step totals; no run data is committed here.
+
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
 images have no ICU.

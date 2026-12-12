@@ -1,0 +1,1 @@
+{"old_text": "if ready:\n        run()", "new_text": "if ready:\n        run_twice()", "file_name": "script.py"}

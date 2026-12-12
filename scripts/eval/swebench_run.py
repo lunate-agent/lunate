@@ -494,6 +494,8 @@ def read_lunate_row(
         "inputTokens": totals["inputTokens"],
         "outputTokens": totals["outputTokens"],
         "phases": totals["phases"],
+        "editSteps": totals["editSteps"],
+        "failedEditSteps": totals["failedEditSteps"],
         "limit": totals.get("limit"),
         "failure": failure,
         "infraFailure": infra,
