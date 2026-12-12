@@ -44,9 +44,5 @@
 - [x] 4.3 Run the touched test classes, `dotnet csharpier format .`, `openspec validate
       tolerant-edit-matching --strict`.
 - [x] 4.4 Add `changes/<pr>.md`, then archive the change as the last commit.
-- [x] 4.5 Run the next-run measurement on the frontier subset and commit its report artifacts under
-      `eval/swebench/runs/1153-edit-rate/`; the observed rate is recorded in the fragment and the
-      proposal.
-- [x] 4.6 The adapter records the build each instance ran (`lunate-version.txt` and `run.json`'s
-      `lunateVersion`) with a test, and the committed measurement's own instance entries carry it, so
-      the run names the commit it measured.
+- [x] 4.5 The next-run measurement and its rate are the maintainer's step, not this change's: the
+      report prints the pair per arm, and no run data is committed here.
