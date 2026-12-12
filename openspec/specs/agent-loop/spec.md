@@ -694,14 +694,16 @@ profile's class ships one, byte for byte — and an interactive run and an ACP r
 mode overlay whether or not the row is on, because the section exists only for the mode with nobody
 in it; a class overlay is not a mode overlay and composes on every path, as `System prompt and
 project instructions` says. The overlay SHALL be an embedded resource of the binary, so a release
-changes it and nothing is fetched at runtime. The 1,000-token budget SHALL cover Lunate's own text —
-the base plus every layer composed onto it — and not the `AGENTS.md` chain or the project notes. The
-launch directives SHALL keep their rule over the composed prompt: a replacement `--system-prompt` is
-the whole prompt and replaces the overlay with it, and an `--append-system-prompt` still appends
-last. A layer SHALL change only text, the mode's model-facing tool set and limits — the tool set may
-be narrowed and never widened (which tools a print run withholds is `print-mode`'s) — and SHALL NOT
-change the approval tier, the tool contract, the provider, the session format or the usage
-accounting (ADR-0048 decision 2).
+changes it and nothing is fetched at runtime. The section SHALL state that the run is unattended, the
+workflow the model follows there — reproduce the problem first, fix it, verify it with the test that
+reproduced it, and stop when it is verified — and where the run stops. The 1,000-token budget SHALL
+cover Lunate's own text — the base plus every layer composed onto it — and not the `AGENTS.md` chain
+or the project notes. The launch directives SHALL keep their rule over the composed prompt: a
+replacement `--system-prompt` is the whole prompt and replaces the overlay with it, and an
+`--append-system-prompt` still appends last. A layer SHALL change only text, the mode's model-facing
+tool set and limits — the tool set may be narrowed and never widened (which tools a print run
+withholds is `print-mode`'s) — and SHALL NOT change the approval tier, the tool contract, the
+provider, the session format or the usage accounting (ADR-0048 decision 2).
 
 #### Scenario: The print overlay is off by default
 
@@ -715,7 +717,8 @@ accounting (ADR-0048 decision 2).
 - **GIVEN** a print run with `printOverlay` on in a repository whose `AGENTS.md` carries a rule
 - **WHEN** the prompt is composed
 - **THEN** the prompt is the base with the `AGENTS.md` block substituted, followed by the `print`
-  overlay section, which states that the run is unattended and where the model stops
+  overlay section, which states that the run is unattended, the four workflow steps and where the
+  model stops
 
 #### Scenario: The mode layer follows the class layer
 
