@@ -351,6 +351,7 @@ public sealed class InteractiveSessionSessionSelectionTests
         [
             .. host
                 .Client.Requests[request]
+                .WithoutMeter()
                 .Where(message =>
                     message.Role != ChatRole.System && !string.IsNullOrEmpty(message.Text)
                 )

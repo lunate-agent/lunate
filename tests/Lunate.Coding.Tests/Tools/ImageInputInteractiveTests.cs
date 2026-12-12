@@ -19,7 +19,7 @@ public sealed class ImageInputInteractiveTests
 
         // The wait is the assertion: the echo is committed before the request that carries it.
         await host.WaitForScrollbackAsync("[image 2x3]");
-        ChatMessage user = host.Client.Requests[0][^1];
+        ChatMessage user = host.Client.Requests[0].WithoutMeter()[^1];
         Assert.Contains(user.Contents, content => content is DataContent);
         Assert.Contains(host.Session.Transcript.OfType<TranscriptUserEntry>(), entry =>
             entry.Text == "[image 2x3]"
@@ -69,7 +69,7 @@ public sealed class ImageInputInteractiveTests
 
         // The wait is the assertion: the echo is committed before the request that carries it.
         await host.WaitForScrollbackAsync("[image 2x3]");
-        ChatMessage user = host.Client.Requests[0][^1];
+        ChatMessage user = host.Client.Requests[0].WithoutMeter()[^1];
         DataContent image = Assert.Single(user.Contents.OfType<DataContent>());
         Assert.Equal("image/png", image.MediaType);
 
@@ -101,7 +101,7 @@ public sealed class ImageInputInteractiveTests
         await host.Client.WaitForCallAsync(2);
 
         Assert.Equal(2, host.Client.Requests.Count);
-        Assert.Single(host.Client.Requests[1][^1].Contents.OfType<DataContent>());
+        Assert.Single(host.Client.Requests[1].WithoutMeter()[^1].Contents.OfType<DataContent>());
 
         host.Console.Complete();
         await run;
@@ -124,7 +124,7 @@ public sealed class ImageInputInteractiveTests
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(1);
 
-        ChatMessage user = host.Client.Requests[0][^1];
+        ChatMessage user = host.Client.Requests[0].WithoutMeter()[^1];
         Assert.Single(user.Contents.OfType<DataContent>());
 
         host.Console.Complete();
@@ -155,7 +155,9 @@ public sealed class ImageInputInteractiveTests
 
         host.Client.Release(1);
         await host.Client.WaitForCallAsync(2);
-        Assert.Contains(host.Client.Requests[1][^1].Contents, content => content is DataContent);
+        Assert.Contains(host.Client.Requests[1].WithoutMeter()[^1].Contents, content =>
+            content is DataContent
+        );
 
         host.Console.Complete();
         await run;

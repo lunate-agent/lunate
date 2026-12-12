@@ -84,6 +84,7 @@ public sealed class InteractiveSessionPickerTests
         [
             .. host
                 .Client.Requests[1]
+                .WithoutMeter()
                 .Where(message =>
                     message.Role != Microsoft.Extensions.AI.ChatRole.System
                     && !string.IsNullOrEmpty(message.Text)
@@ -312,6 +313,7 @@ public sealed class InteractiveSessionPickerTests
         [
             .. host
                 .Client.Requests[1]
+                .WithoutMeter()
                 .Where(message => message.Role != Microsoft.Extensions.AI.ChatRole.System)
                 .Select(message => message.Text),
         ];
@@ -364,6 +366,7 @@ public sealed class InteractiveSessionPickerTests
         [
             .. host
                 .Client.Requests[1]
+                .WithoutMeter()
                 .Where(message =>
                     message.Role != Microsoft.Extensions.AI.ChatRole.System
                     && !string.IsNullOrEmpty(message.Text)
@@ -675,6 +678,7 @@ public sealed class InteractiveSessionPickerTests
         [
             .. host
                 .Client.Requests[request]
+                .WithoutMeter()
                 .Where(message =>
                     message.Role != ChatRole.System && !string.IsNullOrEmpty(message.Text)
                 )

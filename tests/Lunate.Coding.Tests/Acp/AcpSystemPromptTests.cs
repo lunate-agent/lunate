@@ -59,7 +59,9 @@ public sealed class AcpSystemPromptTests
         );
         SessionPromptSectionEntry[] sections =
         [
-            .. session.Entries.OfType<SessionPromptSectionEntry>(),
+            .. session
+                .Entries.OfType<SessionPromptSectionEntry>()
+                .Where(entry => entry.Section is "system" or "system-append"),
         ];
         Assert.Collection(
             sections,
@@ -111,7 +113,8 @@ public sealed class AcpSystemPromptTests
             Assert.Single(Directory.GetFiles(temp.File("sessions"), "*.jsonl"))
         );
         SessionPromptSectionEntry section = Assert.Single(
-            session.Entries.OfType<SessionPromptSectionEntry>()
+            session.Entries.OfType<SessionPromptSectionEntry>(),
+            entry => entry.Section == "prompt-class"
         );
         Assert.Equal("prompt-class", section.Section);
         Assert.Equal("small (chosen)", section.Text);

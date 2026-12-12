@@ -242,6 +242,12 @@ public static partial class SettingsStore
         return family;
     }
 
+    /// <summary>
+    /// Reads the profile's prompt class. It must be one of ADR-0048's three classes: a typo would
+    /// otherwise silently never match a class overlay row, so it is refused at load with the
+    /// accepted values. A profile without the key resolves the unknown-model default,
+    /// <c>standard</c>.
+    /// </summary>
     private static string? ReadProfilePromptClass(
         JsonElement value,
         string profile,

@@ -405,7 +405,7 @@ public sealed class CliTests
             output.ToString(),
             StringComparison.Ordinal
         );
-        Assert.Equal("--not-a-flag", client.Requests[0][^1].Text);
+        Assert.Equal("--not-a-flag", client.Requests[0].WithoutMeter()[^1].Text);
     }
 
     [Fact]
@@ -431,7 +431,7 @@ public sealed class CliTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal("ok", output.ToString());
-        Assert.Equal("--no-extensions", client.Requests[0][^1].Text);
+        Assert.Equal("--no-extensions", client.Requests[0].WithoutMeter()[^1].Text);
     }
 
     [Fact]
@@ -457,7 +457,7 @@ public sealed class CliTests
 
         Assert.Equal(0, exitCode);
         Assert.Equal("ok", output.ToString());
-        Assert.Equal("--acp", client.Requests[0][^1].Text);
+        Assert.Equal("--acp", client.Requests[0].WithoutMeter()[^1].Text);
     }
 
     [Fact]

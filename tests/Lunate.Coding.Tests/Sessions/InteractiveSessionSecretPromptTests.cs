@@ -294,17 +294,11 @@ public sealed class InteractiveSessionSecretPromptTests
 
     private static void AssertSecretOnlyInAuth(InteractiveSessionHost host, string authPath)
     {
-        foreach (
-            string file in Directory.EnumerateFiles(
-                host.Temp.Root,
-                "*",
-                SearchOption.AllDirectories
-            )
-        )
+        foreach ((string file, string text) in TempTree.Files(host.Temp.Root))
         {
             if (!string.Equals(file, authPath, StringComparison.Ordinal))
             {
-                Assert.DoesNotContain(Secret, File.ReadAllText(file), StringComparison.Ordinal);
+                Assert.DoesNotContain(Secret, text, StringComparison.Ordinal);
             }
         }
     }

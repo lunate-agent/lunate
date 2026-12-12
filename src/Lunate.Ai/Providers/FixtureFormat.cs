@@ -17,6 +17,13 @@ internal static class FixtureFormat
     private const string ContentCacheControlKey = "anthropic:cache_control";
     private const string ImageDigestDiscriminator = "imageDigest";
 
+    /// <summary>
+    /// Marks a request-only context message that is not part of the conversation's identity — the
+    /// harness's turn meter today. The digest leaves it out, so a recording replays under any meter
+    /// text or on/off and a changed template never invalidates a fixture.
+    /// </summary>
+    internal const string TransientContextMarker = "lunate:transient-context";
+
     internal static JsonSerializerOptions JsonOptions { get; } = CreateJsonOptions();
 
     private static JsonSerializerOptions CreateJsonOptions()
@@ -59,9 +66,11 @@ internal static class FixtureFormat
     /// Computes the digest that identifies a request: the messages, the model id and the tool names.
     /// Tool descriptions and schemas are deliberately outside the digest, so presentation changes do
     /// not invalidate a fixture (revisit if it bites). Cache breakpoints are request-local metadata,
-    /// so they are stripped before hashing: recording and replay stay unaffected by them. Image
-    /// bytes are hashed to their media type and SHA-256 digest, so base64 never enters the digest
-    /// input and a data content's encoding or name does not change the digest.
+    /// so they are stripped before hashing: recording and replay stay unaffected by them. A message
+    /// marked <see cref="TransientContextMarker"/> is display context (the turn meter) and leaves
+    /// the digest out. Image bytes are hashed to their media type and SHA-256 digest, so base64
+    /// never enters the digest input and a data content's encoding or name does not change the
+    /// digest.
     /// </summary>
     internal static string ComputeRequestDigest(
         IEnumerable<ChatMessage> messages,
@@ -78,12 +87,15 @@ internal static class FixtureFormat
     )
     {
         var input = new DigestInput(
-            DigestMessages(messages),
+            DigestMessages(messages.Where(static message => !IsTransientContext(message))),
             options?.ModelId,
             options?.Tools is { } tools ? [.. tools.Select(static tool => tool.Name)] : []
         );
         return JsonSerializer.Serialize(input, JsonOptions);
     }
+
+    private static bool IsTransientContext(ChatMessage message) =>
+        message.AdditionalProperties?.ContainsKey(TransientContextMarker) == true;
 
     private static List<ChatMessage> DigestMessages(IEnumerable<ChatMessage> messages) =>
         [.. messages.Select(DigestMessage)];

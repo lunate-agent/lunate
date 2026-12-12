@@ -132,6 +132,33 @@ public sealed record AgentSettings
     /// <summary>The wall-clock ceiling of one run; null (the default) is off.</summary>
     public TimeSpan? MaxTime { get; init; }
 
+    /// <summary>
+    /// The model-context meter's on/off (the <c>meter.enabled</c> key); null leaves the shipped
+    /// default, which is off: the model sees the meter only when a person, the project or an
+    /// overlay selects it, so an unmetered run's request keeps its bytes.
+    /// </summary>
+    internal bool? MeterEnabled { get; init; }
+
+    /// <summary>
+    /// The TUI meter's on/off (the <c>meter.footer</c> key); null leaves the shipped default, which
+    /// is on. The footer layer is independent of the model-context layer: the person can watch the
+    /// numbers while the request stays unmetered.
+    /// </summary>
+    internal bool? MeterFooter { get; init; }
+
+    /// <summary>
+    /// The meter's text template (the <c>meter.text</c> key); null leaves the shipped default.
+    /// </summary>
+    internal string? MeterText { get; init; }
+
+    /// <summary>
+    /// The meter overlay rows (the <c>meter.overlays</c> map) in file order; each names a class, a
+    /// mode or both and composes after <see cref="MeterEnabled" /> and <see cref="MeterText" />, so
+    /// a narrower row can correct a plain default. A project file's rows follow the user's, so a
+    /// project correction wins for the class or mode it names.
+    /// </summary>
+    internal IReadOnlyList<MeterOverlay> MeterOverlays { get; init; } = [];
+
     /// <summary>The resolved Roslyn settings (the <c>roslyn</c> section).</summary>
     public RoslynSettings Roslyn { get; init; } = new();
 
@@ -638,6 +665,16 @@ public static partial class SettingsStore
                         settings = settings with
                         {
                             MaxTime = ReadMaxTime(property.Value, problems),
+                        };
+                        break;
+                    case "meter":
+                        MeterSection meter = ReadMeter(property.Value, problems);
+                        settings = settings with
+                        {
+                            MeterEnabled = meter.Enabled,
+                            MeterFooter = meter.Footer,
+                            MeterText = meter.Text,
+                            MeterOverlays = meter.Overlays,
                         };
                         break;
                     case "roslyn":

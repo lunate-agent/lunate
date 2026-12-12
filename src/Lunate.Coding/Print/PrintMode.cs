@@ -1023,6 +1023,16 @@ internal static class PrintMode
             printOverlay: settings.PrintOverlay
         );
 
+        // The meter's layers are resolved once for the run, with the class this run composes the
+        // prompt with; the model-context layer is off unless settings or an overlay turn it on.
+        // The session record rides the existing prompt-section entry, so print mode's session
+        // carries the layers without changing the format.
+        MeterResolution meter = MeterSettings.Resolve(
+            settings,
+            MeterSettings.PrintMode,
+            promptClass.Class
+        );
+        MeterSettings.Record(session, meter);
         var harnessOptions = new AgentHarnessOptions
         {
             // A deny reaching the threshold still passes through the approver seam; the
@@ -1052,6 +1062,7 @@ internal static class PrintMode
             MaxSteps = settings.MaxSteps,
             MaxCostUsd = settings.MaxCostUsd,
             MaxTime = settings.MaxTime,
+            Meter = MeterSettings.Options(meter, observe: null),
             AllowUnpricedCost = options.Launch.AllowUnpriced,
             TimeProvider = options.TimeProvider,
             ThinkingLevel = settings.Thinking,

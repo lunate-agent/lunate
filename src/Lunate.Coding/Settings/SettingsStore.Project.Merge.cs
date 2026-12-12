@@ -87,6 +87,9 @@ public static partial class SettingsStore
         // ToolEnvironment is deliberately absent: the pass-through list is user-scope only, so a
         // project can never overlay it (ADR-0035). ValidateProjectScope refuses the section by
         // name before this merge is reached.
+        // Whether the meter runs is a layer effect (ADR-0048 decision 2), so a project may set it
+        // like a user layer does. The project's fields replace the user's for the same field, and
+        // its rows compose after the user's rows, so a project correction wins for what it names.
         //
         // printOverlay is absent for the same reason (#1110 decision 5): the switch selects a
         // prompt layer and is user-settings only, so a cloned repository cannot change the prompt
@@ -99,6 +102,10 @@ public static partial class SettingsStore
             ToolOutputLimit = outputLimit,
             SpillThresholdTokens = spillThreshold,
             Subagents = subagents,
+            MeterEnabled = project.MeterEnabled ?? user.MeterEnabled,
+            MeterText = project.MeterText ?? user.MeterText,
+            MeterFooter = project.MeterFooter ?? user.MeterFooter,
+            MeterOverlays = [.. user.MeterOverlays, .. project.MeterOverlays],
         };
     }
 

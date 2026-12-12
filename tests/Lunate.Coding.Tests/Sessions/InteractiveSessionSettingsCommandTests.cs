@@ -54,17 +54,11 @@ public sealed class InteractiveSessionSettingsCommandTests
             ),
             StringComparison.Ordinal
         );
-        foreach (
-            string file in Directory.EnumerateFiles(
-                host.Temp.Root,
-                "*",
-                SearchOption.AllDirectories
-            )
-        )
+        foreach ((string file, string text) in TempTree.Files(host.Temp.Root))
         {
             if (!string.Equals(file, authPath, StringComparison.Ordinal))
             {
-                Assert.DoesNotContain(secret, File.ReadAllText(file), StringComparison.Ordinal);
+                Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
             }
         }
 
@@ -727,15 +721,9 @@ public sealed class InteractiveSessionSettingsCommandTests
 
     private static void AssertNoFileContains(InteractiveSessionHost host, string secret)
     {
-        foreach (
-            string file in Directory.EnumerateFiles(
-                host.Temp.Root,
-                "*",
-                SearchOption.AllDirectories
-            )
-        )
+        foreach ((_, string text) in TempTree.Files(host.Temp.Root))
         {
-            Assert.DoesNotContain(secret, File.ReadAllText(file), StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
         }
     }
 

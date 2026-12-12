@@ -14,6 +14,7 @@ public sealed partial class AgentHarness
         AgentEventChannel channel,
         List<AgentPromptSection> sections,
         IReadOnlyList<string>? activeTools,
+        TurnMeter? meter,
         CancellationToken ct
     )
     {
@@ -23,7 +24,15 @@ public sealed partial class AgentHarness
             ModelStreamAttempt attempt = new();
             try
             {
-                return await StreamModelAsync(runId, channel, sections, activeTools, ct, attempt);
+                return await StreamModelAsync(
+                    runId,
+                    channel,
+                    sections,
+                    activeTools,
+                    meter,
+                    ct,
+                    attempt
+                );
             }
             catch (Exception exception) when (!ct.IsCancellationRequested)
             {

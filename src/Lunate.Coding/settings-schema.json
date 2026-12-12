@@ -112,6 +112,64 @@
       "description": "The wall-clock ceiling of one run in seconds; off when unset. Print mode can override it with `--max-time`."
     },
     {
+      "name": "meter.enabled",
+      "type": "boolean",
+      "default": "false",
+      "scope": "user, project",
+      "description": "Whether the model-context meter runs: when on, the model sees steps used/remaining, the turn's spend and the run's elapsed time on every call. Off by default, so an unconfigured request is byte for byte the unmetered one; select it here, in the project's settings or through a `meter.overlays` row for the run's class or mode. The TUI meter is the separate `meter.footer` key."
+    },
+    {
+      "name": "meter.footer",
+      "type": "boolean",
+      "default": "true",
+      "scope": "user, project",
+      "description": "Whether the status footer shows the meter segment: the person sees the same steps used/remaining, spend and elapsed time the model-context meter renders, even while `meter.enabled` leaves the request unmetered. On by default. A project file may set it too, and its value replaces the user's."
+    },
+    {
+      "name": "meter.overlays.*.class",
+      "type": "string",
+      "default": "unset",
+      "scope": "user, project",
+      "allowed": [
+        "frontier",
+        "standard",
+        "small"
+      ],
+      "description": "The prompt class one `meter.overlays` row applies to; any other value is refused at load so a typo cannot silently never apply. A row names a class, a mode or both and applies only to a run matching every axis it names; the run's class is `promptClass` of the chat profile the run selected, defaulting to `standard`."
+    },
+    {
+      "name": "meter.overlays.*.enabled",
+      "type": "boolean",
+      "default": "unset",
+      "scope": "user, project",
+      "description": "The model-context meter's on/off one `meter.overlays` row sets, replacing the earlier value of that field. The row composes after the shipped table and after `meter.enabled`, so the person's narrower row corrects their own default; a project's rows compose after the user's. The footer's switch is `meter.footer`, not an overlay field."
+    },
+    {
+      "name": "meter.overlays.*.mode",
+      "type": "string",
+      "default": "unset",
+      "scope": "user, project",
+      "allowed": [
+        "interactive",
+        "print"
+      ],
+      "description": "The mode one `meter.overlays` row applies to; any other value is refused at load. A mode row applies to every run launched in that mode, so a settings file can give print mode its own meter text."
+    },
+    {
+      "name": "meter.overlays.*.text",
+      "type": "string",
+      "default": "unset",
+      "scope": "user, project",
+      "description": "The meter's text template one `meter.overlays` row sets, with the same placeholders and the same validation as `meter.text`. The row composes after the shipped table and after `meter.text`, so the person's narrower row corrects their own default; a project's rows compose after the user's."
+    },
+    {
+      "name": "meter.text",
+      "type": "string",
+      "default": "[meter] steps {steps}/{max} \u00b7 {remaining} left \u00b7 {spend} \u00b7 {elapsed}",
+      "scope": "user, project",
+      "description": "The meter's text template, rendered by both layers. The placeholders `{steps}`, `{max}`, `{remaining}`, `{spend}` and `{elapsed}` are replaced culture-invariantly; any other placeholder is refused at load. A class or mode overlay can set its own text; the person's own `meter.overlays` row for the run's class or mode or this key replaces the shipped text. A project file may set it too, and its value replaces the user's."
+    },
+    {
       "name": "model",
       "type": "string",
       "default": "unset",
@@ -222,7 +280,7 @@
       "default": "standard",
       "scope": "user, project",
       "allowed": ["frontier", "standard", "small"],
-      "description": "The system prompt class the profile composes: `frontier`, `standard` or `small`, selecting the shipped class overlay added on top of the base prompt. Absent resolves to `standard`, which ships no overlay. A class changes prompt text only, never the tool set, a limit or the session format."
+      "description": "The system prompt class the profile composes: `frontier`, `standard` or `small`, selecting the shipped class overlay added on top of the base prompt. Absent resolves to `standard`, which ships no overlay. A class changes prompt text only, never the tool set, a limit or the session format. A `meter.overlays` row's `class` axis matches this class."
     },
     {
       "name": "profiles.*.provider",

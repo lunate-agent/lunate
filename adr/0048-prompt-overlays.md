@@ -8,9 +8,11 @@
 ## Context
 
 Lunate composes one embedded `system-prompt.md` into the system message: identity, the model-facing
-tools by name, the working rules, the `AGENTS.md` chain and the project notes, under 1,000 tokens.
-Every model and every mode gets those same bytes. That was right while the prompt was small and
-unmeasured, and it is now a compromise on two axes it cannot serve at once.
+tools by name, the working rules, the `AGENTS.md` chain and the project notes. The 1,000-token
+budget covers Lunate's own text only — the base plus every layer composed onto it — and not the
+`AGENTS.md` chain or the project notes, which are substituted into the base template and measured
+separately (decision 7). Every model and every mode gets those same bytes. That was right while the
+prompt was small and unmeasured, and it is now a compromise on two axes it cannot serve at once.
 
 The first axis is the model. A frontier model does not need the process rule set that a small model
 does, and paying for it costs tokens and attention on every turn; a small model without that text

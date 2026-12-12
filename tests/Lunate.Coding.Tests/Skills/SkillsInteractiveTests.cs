@@ -256,6 +256,7 @@ public sealed class SkillsInteractiveTests
 
         string userText = host
             .Client.Requests[0]
+            .WithoutMeter()
             .Single(message => message.Role == ChatRole.User)
             .Text;
         Assert.Contains("<skill name=\"greek\" dir=\"", userText, StringComparison.Ordinal);
@@ -296,7 +297,7 @@ public sealed class SkillsInteractiveTests
         await InteractiveSessionCommandTests.WaitForScrollbackAsync(host, "one");
         Assert.Contains(
             "Translate alpha beta now.",
-            host.Client.Requests[0].Single(m => m.Role == ChatRole.User).Text,
+            host.Client.Requests[0].WithoutMeter().Single(m => m.Role == ChatRole.User).Text,
             StringComparison.Ordinal
         );
 
@@ -304,7 +305,11 @@ public sealed class SkillsInteractiveTests
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(2);
         await InteractiveSessionCommandTests.WaitForScrollbackAsync(host, "two");
-        string second = host.Client.Requests[1].Last(m => m.Role == ChatRole.User).Text;
+        string second = host
+            .Client.Requests[1]
+            .WithoutMeter()
+            .Last(m => m.Role == ChatRole.User)
+            .Text;
         Assert.Contains("No token here.", second, StringComparison.Ordinal);
         Assert.Contains("ARGUMENTS: alpha beta\n", second, StringComparison.Ordinal);
 
@@ -328,7 +333,11 @@ public sealed class SkillsInteractiveTests
         host.Console.SendEnter();
         await host.Client.WaitForCallAsync(1);
         await InteractiveSessionCommandTests.WaitForScrollbackAsync(host, "one");
-        string text = host.Client.Requests[0].Single(m => m.Role == ChatRole.User).Text;
+        string text = host
+            .Client.Requests[0]
+            .WithoutMeter()
+            .Single(m => m.Role == ChatRole.User)
+            .Text;
         Assert.Contains("Translate  now.", text, StringComparison.Ordinal);
         Assert.DoesNotContain("$ARGUMENTS", text, StringComparison.Ordinal);
         Assert.DoesNotContain("ARGUMENTS: ", text, StringComparison.Ordinal);
@@ -515,7 +524,8 @@ public sealed class SkillsInteractiveTests
 
         string path = Assert.Single(Directory.GetFiles(host.Temp.File("sessions"), "*.jsonl"));
         SessionPromptSectionEntry section = Assert.Single(
-            Session.Load(path).Entries.OfType<SessionPromptSectionEntry>()
+            Session.Load(path).Entries.OfType<SessionPromptSectionEntry>(),
+            entry => entry.Section == "skills"
         );
         Assert.Equal("skills", section.Section);
         Assert.Contains("- greek:", section.Text, StringComparison.Ordinal);

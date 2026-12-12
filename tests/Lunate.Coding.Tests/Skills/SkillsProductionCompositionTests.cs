@@ -74,6 +74,7 @@ public sealed class SkillsProductionCompositionTests
         await InteractiveSessionCommandTests.WaitForScrollbackAsync(host, "done");
         string skillTurn = host
             .Client.Requests[1]
+            .WithoutMeter()
             .Last(message => message.Role == Microsoft.Extensions.AI.ChatRole.User)
             .Text;
         Assert.StartsWith(

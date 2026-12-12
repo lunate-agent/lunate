@@ -23,7 +23,9 @@ public sealed class ImageInputPrintModeTests
         Assert.Equal(0, exitCode);
         Assert.Empty(errors);
         IReadOnlyList<ChatMessage> request = Assert.Single(client.Requests);
-        ChatMessage user = Assert.Single(request, message => message.Role == ChatRole.User);
+        ChatMessage user = Assert.Single(request.WithoutMeter(), message =>
+            message.Role == ChatRole.User
+        );
         Assert.Contains("[image 1024x768]", user.Text, StringComparison.Ordinal);
         DataContent image = Assert.Single(user.Contents.OfType<DataContent>());
         Assert.Equal("image/png", image.MediaType);
@@ -69,7 +71,7 @@ public sealed class ImageInputPrintModeTests
 
         Assert.Equal(0, exitCode);
         Assert.Empty(errors);
-        ChatMessage user = Assert.Single(Assert.Single(client.Requests), message =>
+        ChatMessage user = Assert.Single(Assert.Single(client.Requests).WithoutMeter(), message =>
             message.Role == ChatRole.User
         );
         Assert.Contains("[image 640x480]", user.Text, StringComparison.Ordinal);

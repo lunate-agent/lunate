@@ -98,7 +98,10 @@ public sealed class InteractiveSessionViewerTests
 
         Assert.Equal(
             "hi",
-            host.Client.Requests[0].Single(message => message.Role == ChatRole.User).Text
+            host.Client.Requests[0]
+                .WithoutMeter()
+                .Single(message => message.Role == ChatRole.User)
+                .Text
         );
 
         host.Console.Complete();

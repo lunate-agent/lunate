@@ -203,6 +203,58 @@ suffix).
 [Print mode](print.md#cap-the-runs-steps-cost-and-time) owns the exit codes a limit produces and the
 budget an unattended run should carry.
 
+## The meter after every turn
+
+The meter's numbers are steps used and remaining, the turn's spend and the run's elapsed time:
+
+```text
+[meter] steps 3/50 · 47 left · $0.0123 · 1m02s
+```
+
+They appear in two independent layers. The **footer** layer is on by default, so you read those
+numbers while a run is in progress; `meter.footer` turns it off. The **model-context** layer is off
+by default: with it off the request is byte for byte the unmetered one, and `meter.enabled` (in your
+settings or the project's) turns it on so every model call carries the line after the conversation.
+The line is context, not history: it is appended to the request, never written to the session and
+never folded into the system prompt, so the cached prompt prefix does not move. Steps used counts
+the model calls that completed; steps remaining includes the call about to run, so a run at
+`49/50 · 1 left` knows its next call is the last. Spend is the current turn's priced usage over the
+main run and its subagents, in the footer's money format (`<$0.0001` for a positive amount below a
+tenth of a cent); a turn with unpriced usage reads `unpriced` rather than `$0`. Elapsed is the run's
+wall clock, reading `45s`, `2m03s` or `1h02m`.
+
+Change the wording with `meter.text`; see [Settings](settings.md#settings-reference) for the
+template's placeholders. Two kinds of overlay can carry their own on/off and text, and the
+composition order is ADR-0048's: the shipped default, a shipped class overlay, a shipped mode
+overlay, then your settings. Your own rows sit in `meter.overlays`, a layer name to the class or
+mode it applies to:
+
+```json
+{
+  "meter": {
+    "enabled": true,
+    "overlays": {
+      "mode/print": { "mode": "print", "text": "[meter] {steps}/{max} · {spend}" },
+      "class/small": { "class": "small", "enabled": false }
+    }
+  }
+}
+```
+
+A mode row applies to every run launched in that mode. A class row applies to a run of its class:
+the `profiles.<id>.promptClass` of the chat profile the run selected, or `standard` when that
+profile does not name one. A
+row names `class`, `mode` or both, and any other class or mode value is refused at load rather than
+silently never applied. Your own rows compose after `meter.enabled` and `meter.text`, so a row
+corrects your default for the run it names and your settings still win over the shipped overlays. A
+project's `.lunate/settings.json` may carry the same meter keys, because whether the model meter
+runs is a layer effect: the project's `enabled` and `text` replace yours and its rows compose after
+yours, so a repository can give its runs their own meter. A run with either meter layer configured
+records the layers it composed — by name, in order, defaulted or chosen, and both layers' final
+on/off — on the session; `/session` prints that record without a model call. In the footer the meter
+drops after the cost segment, so a narrow terminal loses the branch, directory, thinking, favourites
+and cost first.
+
 ## Run commands in a container
 
 `bash` normally runs on the host. `--env podman:<image>` or `--env docker:<image>`, or the

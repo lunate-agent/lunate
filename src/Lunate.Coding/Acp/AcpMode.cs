@@ -486,6 +486,15 @@ internal static class AcpMode
             SystemPrompt.RecordLayer(session, composed, promptClass);
         }
 
+        // The meter's layers are resolved once for the run: the model-context layer is off unless
+        // settings or an overlay select it, and the class this build composes the prompt with is
+        // what a class row matches. The session records the layers it ran with.
+        MeterResolution meter = MeterSettings.Resolve(
+            effective,
+            MeterSettings.InteractiveMode,
+            promptClass.Class
+        );
+        MeterSettings.Record(session, meter);
         var options = new AgentHarnessOptions
         {
             SystemPrompt = SystemPrompt.Compose(
@@ -507,6 +516,7 @@ internal static class AcpMode
             MaxSteps = effective.MaxSteps,
             MaxCostUsd = effective.MaxCostUsd,
             MaxTime = effective.MaxTime,
+            Meter = MeterSettings.Options(meter, observe: null),
             AllowUnpricedCost = directives.AllowUnpriced,
             ThinkingLevel = effective.Thinking,
             DecisionMode = effective.Decisions.Approvals,

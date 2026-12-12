@@ -84,7 +84,7 @@ public sealed class WebToolApprovalTests
             || string.Equals(tool.Name, "web_search", StringComparison.Ordinal)
         );
         FunctionResultContent result = Assert.Single(
-            client.Requests[1][^1].Contents.OfType<FunctionResultContent>()
+            client.Requests[1].WithoutMeter()[^1].Contents.OfType<FunctionResultContent>()
         );
         Assert.Contains(
             "Unknown tool 'web_fetch'",

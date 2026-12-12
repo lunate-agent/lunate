@@ -33,4 +33,10 @@ public sealed record StatusFooterModel(
     /// (<c>$0.0123</c>, <c>$1.24</c>, <c>&lt;$0.0001</c>); null or empty when the turn is unpriced.
     /// </summary>
     public string? TurnCost { get; init; }
+
+    /// <summary>
+    /// The harness's rendered turn meter, shown verbatim so the person reads the numbers the model
+    /// was given; null or empty when the meter is off or the turn has not made a request yet.
+    /// </summary>
+    public string? Meter { get; init; }
 }

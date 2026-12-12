@@ -100,7 +100,14 @@ public static partial class SettingsStore
 
                 if (
                     property.Name
-                    is not ("schemaVersion" or "profiles" or "usages" or "output" or "subagents")
+                    is not (
+                        "schemaVersion"
+                        or "profiles"
+                        or "usages"
+                        or "output"
+                        or "subagents"
+                        or "meter"
+                    )
                 )
                 {
                     problems.Add($"project settings key '{property.Name}' is not allowed");
@@ -113,7 +120,7 @@ public static partial class SettingsStore
             if (problems.Count > 0)
             {
                 throw new InvalidDataException(
-                    $"Invalid project settings in '{path}': {string.Join("; ", problems)}. Project settings may reference user providers and profiles or lower limits only. No settings were applied."
+                    $"Invalid project settings in '{path}': {string.Join("; ", problems)}. Project settings may reference user providers and profiles, lower limits or set the meter only. No settings were applied."
                 );
             }
         }

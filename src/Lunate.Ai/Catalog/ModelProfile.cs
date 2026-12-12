@@ -4,7 +4,10 @@ namespace Lunate.Ai;
 /// <see cref="ApiFamily"/> is the optional wire-name override (<c>openai-chat</c>,
 /// <c>openai-responses</c>, <c>anthropic-messages</c>, <c>google</c>, <c>systemone</c>) that pins
 /// which API family the model resolves to; it wins over discovery and the catalog. A
-/// <c>systemone</c> profile names the native decision transport and is refused as a chat usage.</summary>
+/// <c>systemone</c> profile names the native decision transport and is refused as a chat usage.
+/// <see cref="PromptClass"/> is the profile's prompt class (<c>frontier</c>, <c>standard</c> or
+/// <c>small</c>): the layer composer's class axis, and the axis a meter overlay row matches. A
+/// profile without one resolves as <c>standard</c>, ADR-0048's unknown-model default.</summary>
 internal sealed record ModelProfile(
     string Name,
     string Provider,

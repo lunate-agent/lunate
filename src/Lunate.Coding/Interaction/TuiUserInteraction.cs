@@ -40,6 +40,7 @@ internal sealed class TuiUserInteraction(LiveArea live) : IUserInteraction
                 FavoritePosition = status.FavoritePosition,
                 FavoriteCount = status.FavoriteCount,
                 TurnCost = status.TurnCost,
+                Meter = status.Meter,
             },
             [.. status.Widgets.Select(segment => segment.Text)]
         );

@@ -273,7 +273,11 @@ public sealed class InteractiveSessionApprovalSelectionTests
         /// <summary>The model's answer after a denial, as the harness passed it back.</summary>
         public string DenialResult() =>
             Assert
-                .Single(Host.Client.Requests[1][^1].Contents.OfType<FunctionResultContent>())
+                .Single(
+                    Host.Client.Requests[1]
+                        .WithoutMeter()[^1]
+                        .Contents.OfType<FunctionResultContent>()
+                )
                 .Result!.ToString()!;
 
         public async Task FinishAsync()
