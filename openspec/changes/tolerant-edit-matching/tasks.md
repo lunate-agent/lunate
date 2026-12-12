@@ -22,6 +22,9 @@
       it, and `StaleRead` composes the ledger's refusal with the located excerpt or the re-read ask.
 - [x] 2.4 `ReadLedger.Refusal` states the fact; `WriteTool` adds its own re-read instruction so the
       write refusal reads as before in substance.
+- [x] 2.5 `ReadLedger` licences the excerpt it hands out (`RecordExcerpt`/`IsExcerptRetry`), so the
+      retry over exactly those lines of that file version applies while any other stale edit is still
+      refused; `EditStaleReadTests` pins the licence's bounds and its expiry.
 
 ## 3. The report metric
 
@@ -38,6 +41,6 @@
       numbered closest region) and the edit-corpus case table.
 - [x] 4.2 `eval/README.md`: the failed-edit rate — where it comes from, how a step counts, and that
       an arm without a stream reports unknown.
-- [ ] 4.3 Run the touched test classes, `dotnet csharpier format .`, `openspec validate
+- [x] 4.3 Run the touched test classes, `dotnet csharpier format .`, `openspec validate
       tolerant-edit-matching --strict`.
-- [ ] 4.4 Add `changes/<pr>.md`, then archive the change as the last commit.
+- [x] 4.4 Add `changes/<pr>.md`, then archive the change as the last commit.
