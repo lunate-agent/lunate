@@ -467,6 +467,7 @@ The current run definition is pinned in `eval/swebench/`:
 | `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
 | `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, the providers' balance endpoints (`providerBalance`), and the committed baseline's version, alias and price registry. |
 | `frontier.json` | The frontier comparison's definition, in the shape of `run.json`: the #1044 Lunate arm `semantic-search-off` and the mini-swe-agent baseline on `opencode-go/gpt-6-luna`, over the 27-instance sample the run's evidence records (`runs/1044-frontier-luna/instances.txt`), with `providerBalance` for opencode-go (its quota endpoint) and the baseline alias's price pinned in the definition. |
+| `print-overlay.json` | The `-p` overlay's ADR-0048 gate, in the shape of `run.json`: four Lunate arms — the `printOverlay` row on and off, each on `opencode-go/gpt-6-luna` and on the budget model `opencode-go/deepseek-v4.1-flash` — over the 27-instance sample `runs/1044-frontier-luna/instances.txt` names, under one $7.50 cap, with the opencode-go quota endpoint, `semanticSearch: "off"` on every arm, and the `1044-frontier-framed` line (16 of 24 at 479 steps, with its per-phase steps) as the `reference` the report prints. |
 | `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 
@@ -508,6 +509,17 @@ export OPENCODE_GO_API_KEY=...
 python3 scripts/eval/swebench_run.py --arm lunate \
   --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
 python3 scripts/eval/swebench_run.py --arm merge --run-id <run-id>
+```
+
+The print overlay's gate has its own definition, `eval/swebench/print-overlay.json`: the same
+27-instance sample, the four Lunate arms above under one cap, and `1044-frontier-framed` as the
+`reference`. One pass runs all four arms and writes their rows, the per-phase step and token report,
+the paired gains and losses against each unframed arm and the pair's verdict into the run's
+`summary.json` and `summary.md` under `runs/<run-id>/`:
+
+```bash
+python3 scripts/eval/swebench_run.py --config eval/swebench/print-overlay.json --arm lunate \
+  --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
 ```
 
 `--arm all` runs every arm the definition names and then the baseline arms it names (none in the
