@@ -1,0 +1,3 @@
+lunate: --yolo disables the approval boundary: no tool call is shown before it runs, so the trust boundary goes with it.
+lunate: the bash guard is unavailable: bubblewrap was not found; setpriv's Landlock probe failed (/usr/bin/setpriv: unrecognized option '--landlock-access'); this command runs unconfined
+tool 'bash' failed: stderr:

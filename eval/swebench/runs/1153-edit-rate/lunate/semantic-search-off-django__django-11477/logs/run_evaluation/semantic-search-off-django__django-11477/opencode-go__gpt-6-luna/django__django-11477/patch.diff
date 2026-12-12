@@ -1,0 +1,38 @@
+diff --git a/django/urls/base.py b/django/urls/base.py
+index 0e1c3d909c..e15c7a94a9 100644
+--- a/django/urls/base.py
++++ b/django/urls/base.py
+@@ -172,7 +172,8 @@ def translate_url(url, lang_code):
+         to_be_reversed = "%s:%s" % (match.namespace, match.url_name) if match.namespace else match.url_name
+         with override(lang_code):
+             try:
+-                url = reverse(to_be_reversed, args=match.args, kwargs=match.kwargs)
++                kwargs = {key: value for key, value in match.kwargs.items() if value is not None}
++                url = reverse(to_be_reversed, args=match.args, kwargs=kwargs)
+             except NoReverseMatch:
+                 pass
+             else:
+diff --git a/tests/i18n/patterns/tests.py b/tests/i18n/patterns/tests.py
+index 6ed2c4ffeb..b803fc99da 100644
+--- a/tests/i18n/patterns/tests.py
++++ b/tests/i18n/patterns/tests.py
+@@ -153,6 +153,8 @@ class URLTranslationTests(URLTestCaseBase):
+         with translation.override('en'):
+             self.assertEqual(translate_url('/en/nonexistent/', 'nl'), '/en/nonexistent/')
+             self.assertEqual(translate_url('/en/users/', 'nl'), '/nl/gebruikers/')
++            self.assertEqual(translate_url('/en/optional/item/', 'nl'), '/nl/optional/item/')
++            self.assertEqual(translate_url('/en/optional/item/extra/', 'nl'), '/nl/optional/item/extra/')
+             # Namespaced URL
+             self.assertEqual(translate_url('/en/account/register/', 'nl'), '/nl/profiel/registreren/')
+             # path() URL pattern
+diff --git a/tests/i18n/patterns/urls/default.py b/tests/i18n/patterns/urls/default.py
+index b0c2f2585e..00500e2c78 100644
+--- a/tests/i18n/patterns/urls/default.py
++++ b/tests/i18n/patterns/urls/default.py
+@@ -16,5 +16,6 @@ urlpatterns += i18n_patterns(
+     path('prefixed/', view, name='prefixed'),
+     path('prefixed.xml', view, name='prefixed_xml'),
+     re_path(_(r'^users/$'), view, name='users'),
++    re_path(_(r'^optional/(?P<slug>[\w-]+)(?:/(?P<extra>[\w-]+))?/$'), view, name='optional'),
+     re_path(_(r'^account/'), include('i18n.patterns.urls.namespace', namespace='account')),
+ )

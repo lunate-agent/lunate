@@ -219,20 +219,32 @@ public sealed class EditTool(
                     return Error($"could not be read: {exception.Message}");
                 }
 
-                if (
-                    AgentToolContextState
-                        .ReadsFor(ctx)
-                        ?.Check(resolved.AbsolutePath, fileText, resolved.RelativePath) is
-                    { } staleRead
-                )
-                {
-                    return Error(staleRead);
-                }
-
                 var (fileLines, fileEndsWithNewline) = SplitRaw(fileText);
                 var (oldLines, _) = SplitRaw(oldText);
                 var (newRawLines, _) = SplitRaw(newText);
                 var newLines = StripTrailingCarriageReturns(newRawLines);
+
+                // Under a stale read the tool refuses, and the refusal carries the current text
+                // around the target: the retry over exactly those lines is licensed, so it costs no
+                // read. Anything else, a fuzzy tier included, still needs a re-read.
+                var reads = AgentToolContextState.ReadsFor(ctx);
+                var staleRead = reads?.Check(
+                    resolved.AbsolutePath,
+                    fileText,
+                    resolved.RelativePath
+                );
+
+                ToolResult StaleRefusal(string refusal)
+                {
+                    var located = EditMatcher.LocateTarget(fileLines, oldLines);
+                    reads?.RecordExcerpt(
+                        resolved.AbsolutePath,
+                        fileText,
+                        located,
+                        located is null ? 0 : oldLines.Length
+                    );
+                    return Error(EditMatcher.StaleRead(refusal, fileLines, oldLines, located));
+                }
 
                 var matches = EditMatcher.FindMatches(fileLines, oldLines, normalized: false);
                 var tier = "exact";
@@ -243,19 +255,22 @@ public sealed class EditTool(
                     tier = "normalized";
                 }
 
-                if (
-                    matches.Count == 0
-                    && !EditMatcher.IsWhitespaceSignificant(resolved.RelativePath)
-                )
+                if (matches.Count == 0)
                 {
-                    indentMatches = EditMatcher.FindIndentMatches(fileLines, oldLines);
+                    indentMatches = EditMatcher.FindIndentMatches(
+                        fileLines,
+                        oldLines,
+                        uniform: EditMatcher.IsWhitespaceSignificant(resolved.RelativePath)
+                    );
                     matches = [.. indentMatches.Select(match => match.Start)];
                     tier = "indent";
                 }
 
                 if (matches.Count == 0)
                 {
-                    return Error(EditMatcher.NotFound(fileLines, oldLines, resolved.RelativePath));
+                    return staleRead is { } stale
+                        ? StaleRefusal(stale)
+                        : Error(EditMatcher.NotFound(fileLines, oldLines, resolved.RelativePath));
                 }
 
                 var selected = matches;
@@ -272,7 +287,27 @@ public sealed class EditTool(
 
                 if (selected.Count > 1)
                 {
-                    return Error(EditMatcher.Ambiguity(matches, resolved.RelativePath));
+                    return staleRead is { } stale
+                        ? StaleRefusal(stale)
+                        : Error(EditMatcher.Ambiguity(matches, resolved.RelativePath));
+                }
+
+                if (staleRead is { } refusal)
+                {
+                    // Only the lines the last refusal handed over are licensed, and only as an exact
+                    // match: a fuzzy match could move an outdated memory to another block.
+                    var licensed =
+                        tier == "exact"
+                        && reads?.IsExcerptRetry(
+                            resolved.AbsolutePath,
+                            fileText,
+                            selected[0],
+                            oldLines.Length
+                        ) == true;
+                    if (!licensed)
+                    {
+                        return StaleRefusal(refusal);
+                    }
                 }
 
                 var start = selected[0];
@@ -345,6 +380,12 @@ public sealed class EditTool(
                     CultureInfo.InvariantCulture,
                     $"edited {resolved.RelativePath} lines {firstLine}\u2013{lastLine} (match: {tier})"
                 );
+                if (staleRead is not null)
+                {
+                    output +=
+                        "; the file had changed after your last read, so this matched it as it is now";
+                }
+
                 if (verification?.Notice is { } notice)
                 {
                     output += $"; {notice}";

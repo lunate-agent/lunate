@@ -1,0 +1,7 @@
+lunate: --yolo disables the approval boundary: no tool call is shown before it runs, so the trust boundary goes with it.
+lunate: the bash guard is unavailable: bubblewrap was not found; setpriv's Landlock probe failed (/usr/bin/setpriv: unrecognized option '--landlock-access'); this command runs unconfined
+tool 'bash' failed: drwxrwxrwx.   2 root root    20 Aug 13 01:01 .tx
+tool 'bash' failed: stderr:
+tool 'read' failed: offset 190 is past the end of django/urls/base.py (180 lines)
+tool 'edit' failed: could not find old_text in tests/i18n/patterns/urls/default.py
+tool 'edit' failed: tests/i18n/patterns/urls/default.py changed after your last read (an edit, bash, or another process).

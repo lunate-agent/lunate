@@ -1,0 +1,2 @@
+0.9.0+674addf54d14fa7c282c78d67f8fb5da51748f84
+home /lunate-run/lunate-home (LUNATE_HOME)

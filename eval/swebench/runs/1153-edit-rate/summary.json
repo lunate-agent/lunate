@@ -1,0 +1,311 @@
+{
+  "schemaVersion": 1,
+  "runId": "1153-edit-rate",
+  "dataset": "SWE-bench/SWE-bench_Verified",
+  "split": "test",
+  "subset": [
+    "astropy__astropy-12907",
+    "django__django-11095",
+    "django__django-11211",
+    "django__django-11477"
+  ],
+  "total": 4,
+  "maxCostUsd": 7.5,
+  "totalSpendUsd": 0.025154,
+  "pricedSpendUsd": 0.025154,
+  "unpricedInstances": [],
+  "capBasis": "all rows priced",
+  "capReached": false,
+  "failed": false,
+  "shortArms": [],
+  "infraFailure": null,
+  "balance": [
+    {
+      "provider": "opencode-go",
+      "endpoint": "https://opencode.ai/inference/go/v1/usage",
+      "kind": "quota",
+      "remainingUsd": null,
+      "remainingPercent": 9.0,
+      "resetsAt": "2026-12-14T00:00:00.000Z",
+      "window": "weekly",
+      "windows": {
+        "rolling": {
+          "remainingPercent": 73.0,
+          "remainingUsd": null,
+          "resetsAt": "2026-12-12T20:01:44.000Z"
+        },
+        "weekly": {
+          "remainingPercent": 9.0,
+          "remainingUsd": null,
+          "resetsAt": "2026-12-14T00:00:00.000Z"
+        },
+        "monthly": {
+          "remainingPercent": 29.0,
+          "remainingUsd": null,
+          "resetsAt": "2026-12-15T05:56:44.000Z"
+        }
+      },
+      "checked": true
+    }
+  ],
+  "reference": null,
+  "gate": null,
+  "arms": [
+    {
+      "arm": "lunate",
+      "tier": "frontier",
+      "model": "opencode-go/gpt-6-luna",
+      "instances": [
+        {
+          "instanceId": "astropy__astropy-12907",
+          "exitCode": 0,
+          "completed": true,
+          "hasPatch": true,
+          "resolved": true,
+          "spendUsd": 0.0035770299999999997,
+          "steps": 19,
+          "decisionSteps": 0,
+          "semanticSearchCalls": 0,
+          "embeddingCalls": 0,
+          "framing": null,
+          "tools": null,
+          "printOverlay": false,
+          "seconds": 50.0,
+          "inputTokens": 74688,
+          "outputTokens": 1766,
+          "phases": {
+            "explore": {
+              "steps": 9,
+              "inputTokens": 30356,
+              "outputTokens": 471
+            },
+            "edit": {
+              "steps": 2,
+              "inputTokens": 17362,
+              "outputTokens": 542
+            },
+            "verify": {
+              "steps": 2,
+              "inputTokens": 6814,
+              "outputTokens": 96
+            },
+            "after-fix": {
+              "steps": 6,
+              "inputTokens": 20156,
+              "outputTokens": 657
+            }
+          },
+          "editSteps": 2,
+          "failedEditSteps": 0,
+          "limit": null,
+          "failure": null,
+          "infraFailure": null,
+          "collectorExitCode": 0,
+          "collectorTraceback": null,
+          "workDir": "eval/swebench/runs/1153-edit-rate/lunate/semantic-search-off-astropy__astropy-12907"
+        },
+        {
+          "instanceId": "django__django-11095",
+          "exitCode": 0,
+          "completed": true,
+          "hasPatch": true,
+          "resolved": true,
+          "spendUsd": 0.00663862,
+          "steps": 25,
+          "decisionSteps": 0,
+          "semanticSearchCalls": 0,
+          "embeddingCalls": 0,
+          "framing": null,
+          "tools": null,
+          "printOverlay": false,
+          "seconds": 72.0,
+          "inputTokens": 144841,
+          "outputTokens": 4050,
+          "phases": {
+            "explore": {
+              "steps": 8,
+              "inputTokens": 34832,
+              "outputTokens": 795
+            },
+            "edit": {
+              "steps": 7,
+              "inputTokens": 54022,
+              "outputTokens": 2115
+            },
+            "verify": {
+              "steps": 3,
+              "inputTokens": 15942,
+              "outputTokens": 262
+            },
+            "after-fix": {
+              "steps": 7,
+              "inputTokens": 40045,
+              "outputTokens": 878
+            }
+          },
+          "editSteps": 7,
+          "failedEditSteps": 0,
+          "limit": null,
+          "failure": null,
+          "infraFailure": null,
+          "collectorExitCode": 0,
+          "collectorTraceback": null,
+          "workDir": "eval/swebench/runs/1153-edit-rate/lunate/semantic-search-off-django__django-11095"
+        },
+        {
+          "instanceId": "django__django-11211",
+          "exitCode": 0,
+          "completed": true,
+          "hasPatch": true,
+          "resolved": true,
+          "spendUsd": 0.006507040000000001,
+          "steps": 27,
+          "decisionSteps": 0,
+          "semanticSearchCalls": 0,
+          "embeddingCalls": 0,
+          "framing": null,
+          "tools": null,
+          "printOverlay": false,
+          "seconds": 65.0,
+          "inputTokens": 160340,
+          "outputTokens": 3301,
+          "phases": {
+            "explore": {
+              "steps": 9,
+              "inputTokens": 44552,
+              "outputTokens": 1140
+            },
+            "edit": {
+              "steps": 6,
+              "inputTokens": 45246,
+              "outputTokens": 1009
+            },
+            "verify": {
+              "steps": 2,
+              "inputTokens": 9602,
+              "outputTokens": 231
+            },
+            "after-fix": {
+              "steps": 10,
+              "inputTokens": 60940,
+              "outputTokens": 921
+            }
+          },
+          "editSteps": 6,
+          "failedEditSteps": 1,
+          "limit": null,
+          "failure": null,
+          "infraFailure": null,
+          "collectorExitCode": 0,
+          "collectorTraceback": null,
+          "workDir": "eval/swebench/runs/1153-edit-rate/lunate/semantic-search-off-django__django-11211"
+        },
+        {
+          "instanceId": "django__django-11477",
+          "exitCode": 0,
+          "completed": true,
+          "hasPatch": true,
+          "resolved": false,
+          "spendUsd": 0.00843166,
+          "steps": 31,
+          "decisionSteps": 0,
+          "semanticSearchCalls": 0,
+          "embeddingCalls": 0,
+          "framing": null,
+          "tools": null,
+          "printOverlay": false,
+          "seconds": 76.0,
+          "inputTokens": 194649,
+          "outputTokens": 4256,
+          "phases": {
+            "explore": {
+              "steps": 17,
+              "inputTokens": 98672,
+              "outputTokens": 1842
+            },
+            "edit": {
+              "steps": 5,
+              "inputTokens": 33165,
+              "outputTokens": 973
+            },
+            "verify": {
+              "steps": 1,
+              "inputTokens": 5982,
+              "outputTokens": 70
+            },
+            "after-fix": {
+              "steps": 8,
+              "inputTokens": 56830,
+              "outputTokens": 1371
+            }
+          },
+          "editSteps": 5,
+          "failedEditSteps": 2,
+          "limit": null,
+          "failure": "unresolved",
+          "infraFailure": null,
+          "collectorExitCode": 0,
+          "collectorTraceback": null,
+          "workDir": "eval/swebench/runs/1153-edit-rate/lunate/semantic-search-off-django__django-11477"
+        }
+      ],
+      "resolved": 3,
+      "attempted": 4,
+      "total": 4,
+      "spendUsd": 0.025154,
+      "pricedSpendUsd": 0.025154,
+      "steps": 102,
+      "decisionSteps": 0,
+      "semanticSearchCalls": 0,
+      "inputTokens": 574518,
+      "outputTokens": 13373,
+      "phases": {
+        "explore": {
+          "steps": 43,
+          "inputTokens": 208412,
+          "outputTokens": 4248
+        },
+        "edit": {
+          "steps": 20,
+          "inputTokens": 149795,
+          "outputTokens": 4639
+        },
+        "verify": {
+          "steps": 8,
+          "inputTokens": 38340,
+          "outputTokens": 659
+        },
+        "after-fix": {
+          "steps": 31,
+          "inputTokens": 177971,
+          "outputTokens": 3827
+        }
+      },
+      "editSteps": 20,
+      "failedEditSteps": 3,
+      "seconds": 263.0,
+      "costPerResolvedUsd": 0.008385,
+      "unpricedInstances": [],
+      "failures": [
+        {
+          "instanceId": "django__django-11477",
+          "reason": "unresolved"
+        }
+      ],
+      "armId": "semantic-search-off",
+      "tool": "lunate",
+      "framing": null,
+      "tools": null,
+      "printOverlay": false,
+      "semanticSearch": "off",
+      "sampleSize": 4,
+      "failed": false,
+      "shortfall": null
+    }
+  ],
+  "lunate": {
+    "startedAt": "2026-12-12T19:02:12Z",
+    "finishedAt": "2026-12-12T19:16:06Z"
+  },
+  "baseline": null
+}

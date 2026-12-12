@@ -18,6 +18,18 @@ internal interface IReadLedger
     /// <summary>Refreshes the live version after an agent file mutation succeeds.</summary>
     void Refresh(string path, string text, string displayPath);
 
+    /// <summary>
+    /// Records the excerpt a stale refusal handed the model: the lines it was shown, of the file
+    /// version it was shown from, so a retry over exactly them needs no read.
+    /// </summary>
+    void RecordExcerpt(string path, string text, int? start, int count);
+
+    /// <summary>
+    /// Whether a match is a retry over the excerpt last handed out for this path: the file is still
+    /// the version the excerpt came from, and the matched lines lie inside the excerpt.
+    /// </summary>
+    bool IsExcerptRetry(string path, string text, int start, int count);
+
     /// <summary>Call ids of read results that should be replaced in the in-memory request history.</summary>
     IReadOnlyDictionary<string, string> StaleReadNotices { get; }
 }

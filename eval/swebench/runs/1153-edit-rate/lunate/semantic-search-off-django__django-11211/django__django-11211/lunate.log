@@ -1,0 +1,6 @@
+lunate: --yolo disables the approval boundary: no tool call is shown before it runs, so the trust boundary goes with it.
+lunate: the bash guard is unavailable: bubblewrap was not found; setpriv's Landlock probe failed (/usr/bin/setpriv: unrecognized option '--landlock-access'); this command runs unconfined
+tool 'bash' failed: drwxrwxrwx.   2 root root    20 Aug 13 00:59 .tx
+tool 'read' failed: file not found: tests/generic_relations/fields.py
+tool 'edit' failed: could not find old_text in django/contrib/contenttypes/fields.py; closest region (lines 205-206):
+tool 'bash' failed: diff --git a/django/contrib/contenttypes/fields.py b/django/contrib/contenttypes/fields.py

@@ -1,0 +1,72 @@
+diff --git a/django/contrib/contenttypes/fields.py b/django/contrib/contenttypes/fields.py
+index ed98ecb48c..ccb005168f 100644
+--- a/django/contrib/contenttypes/fields.py
++++ b/django/contrib/contenttypes/fields.py
+@@ -202,8 +202,7 @@ class GenericForeignKey(FieldCacheMixin):
+             else:
+                 model = self.get_content_type(id=ct_id,
+                                               using=obj._state.db).model_class()
+-                return (model._meta.pk.get_prep_value(getattr(obj, self.fk_field)),
+-                        model)
++                return (model._meta.pk.to_python(getattr(obj, self.fk_field)), model)
+ 
+         return (
+             ret_val,
+diff --git a/tests/generic_relations/models.py b/tests/generic_relations/models.py
+index eec40e87a4..4e9c51c359 100644
+--- a/tests/generic_relations/models.py
++++ b/tests/generic_relations/models.py
+@@ -9,6 +9,8 @@ The canonical example is tags (although this example implementation is *far*
+ from complete).
+ """
+ 
++import uuid
++
+ from django.contrib.contenttypes.fields import (
+     GenericForeignKey, GenericRelation,
+ )
+@@ -146,3 +148,13 @@ class AllowsNullGFK(models.Model):
+     content_type = models.ForeignKey(ContentType, models.SET_NULL, null=True)
+     object_id = models.PositiveIntegerField(null=True)
+     content_object = GenericForeignKey()
++
++
++class UUIDModel(models.Model):
++    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
++
++
++class UUIDModelReference(models.Model):
++    content_type = models.ForeignKey(ContentType, models.CASCADE)
++    object_id = models.CharField(max_length=255)
++    content_object = GenericForeignKey()
+diff --git a/tests/generic_relations/tests.py b/tests/generic_relations/tests.py
+index 2e99c5b5cf..d8d12f148a 100644
+--- a/tests/generic_relations/tests.py
++++ b/tests/generic_relations/tests.py
+@@ -7,8 +7,8 @@ from django.test import SimpleTestCase, TestCase
+ from .models import (
+     AllowsNullGFK, Animal, Carrot, Comparison, ConcreteRelatedModel,
+     ForConcreteModelModel, ForProxyModelModel, Gecko, ManualPK, Mineral,
+-    ProxyRelatedModel, Rock, TaggedItem, ValuableRock, ValuableTaggedItem,
+-    Vegetable,
++    ProxyRelatedModel, Rock, TaggedItem, UUIDModel, UUIDModelReference,
++    ValuableRock, ValuableTaggedItem, Vegetable,
+ )
+ 
+ 
+@@ -101,6 +101,15 @@ class GenericRelationsTests(TestCase):
+         tagged_item = TaggedItem.objects.get(tag="salty")
+         self.assertEqual(tagged_item.content_object, self.bacon)
+ 
++    def test_prefetch_related_with_uuid_pk(self):
++        target = UUIDModel.objects.create()
++        reference = UUIDModelReference.objects.create(content_object=target)
++
++        reference = UUIDModelReference.objects.prefetch_related('content_object').get(
++            pk=reference.pk,
++        )
++        self.assertEqual(reference.content_object, target)
++
+     def test_query_content_object(self):
+         qs = TaggedItem.objects.filter(
+             animal__isnull=False).order_by('animal__common_name', 'tag')

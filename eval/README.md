@@ -115,6 +115,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/trajectory.jsonl` | The unmodified `lunate -p --json` event stream. |
 | `<instance-id>/patch.diff` | Baseline-aware `git diff HEAD --binary` from the image's `/testbed`. |
 | `<instance-id>/lunate.log` | Lunate diagnostics (stderr). |
+| `<instance-id>/lunate-version.txt` | The build the instance ran, as that binary's own `--version` printed it (`0.9.0+<commit>`), recorded in `run.json` as the instance's `lunateVersion`; absent when the binary printed nothing. |
 | `<instance-id>/exit-code` | Lunate's semantic exit code. |
 | `<instance-id>/collector.log` | The patch collector's stdout and stderr. |
 | `<instance-id>/collector-exit-code` | The patch collector's exit code; a nonzero value is a collector failure, not an empty patch. |
@@ -578,6 +579,24 @@ prints it there, because a `-p` overlay is measured against the unframed arm whi
 reproduces (`1044-frontier-framed` for the print overlay) is the reference, never the base. Every
 print-mode arm runs the mode's four work tools, so the on and off arms differ only in the overlay
 section the row selects; the tool limit is not a second variable.
+
+The same report measures the edit tool's own refusals: a `Failed edits` column beside each arm's
+steps prints the arm's failed edit steps over its edit steps, and `summary.json` carries the pair as
+`editSteps` and `failedEditSteps`. A step counts once as an edit step when it issued `edit` or
+`write` — the same step the `edit` phase counts, so the denominator is that phase's count — and
+once as a failed edit step when every one of those calls returned an error: a step that issued a
+refused edit and an applied one is an edit step, not a failed one. The counts are read from the same
+event stream as the phase split: a `tool_call_start` naming `edit`/`write` opens the call and the
+`tool_call_result` whose `isError` is set closes it as a failure. An arm whose rows carry no
+edit-step counts (mini-swe-agent) reports the rate as `unknown`, never as zero, exactly like its
+token lanes. A merge pass carries the arm's recorded counts through unchanged, so a run tree written
+before the column existed renders `unknown` (issue #1146). Each instance's evidence records the
+build it ran — the binary's own `--version` text in `lunate-version.txt` and the instance's
+`lunateVersion` in `run.json` — so a measured rate names the implementation behind it. The next-run
+measurement is committed at
+[`eval/swebench/runs/1153-edit-rate/`](swebench/runs/1153-edit-rate/README.md): four instances of
+the frontier sample, 3 failed edit steps over 20 edit steps (`3/20 (15.0%)`), and the repeated
+measurements of those four that show why four instances cannot resolve a few points.
 
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the

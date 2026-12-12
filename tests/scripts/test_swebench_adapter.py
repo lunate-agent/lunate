@@ -77,6 +77,55 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertIn("FAKE_API_KEY", environment)
         self.assertNotIn(SECRET, environment)
 
+    def test_the_instance_records_the_binary_version_it_ran(self) -> None:
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-version",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_LUNATE_VERSION=(
+                    "0.9.0+deadbeef\nhome /lunate-run/lunate-home (LUNATE_HOME)\n"
+                )
+            ),
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        instance = self.run_root("run-version") / "alpha__one-1"
+        self.assertIn(
+            "/opt/lunate/lunate --version > /lunate-run/lunate-version.txt 2> /dev/null",
+            (instance / "run.sh").read_text(),
+        )
+        self.assertEqual(
+            "0.9.0+deadbeef\nhome /lunate-run/lunate-home (LUNATE_HOME)",
+            (instance / "lunate-version.txt").read_text().strip(),
+        )
+        run = json.loads((self.run_root("run-version") / "run.json").read_text())
+        self.assertEqual("0.9.0+deadbeef", run["instances"][0]["lunateVersion"])
+
+    def test_a_binary_without_a_version_leaves_the_record_absent(self) -> None:
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-no-version",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(FAKE_LUNATE_VERSION=""),
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        run = json.loads((self.run_root("run-no-version") / "run.json").read_text())
+        self.assertIsNone(run["instances"][0]["lunateVersion"])
+
     def framing(self, text: str) -> Path:
         path = self.tmp / "framing.md"
         path.write_text(text, encoding="utf-8")
