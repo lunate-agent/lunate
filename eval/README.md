@@ -586,10 +586,10 @@ steps prints the arm's failed edit steps over its edit steps, and `summary.json`
 once as a failed edit step when every one of those calls returned an error: a step that issued a
 refused edit and an applied one is an edit step, not a failed one. The counts are read from the same
 event stream as the phase split: a `tool_call_start` naming `edit`/`write` opens the call and the
-`tool_call_result` whose `isError` is set closes it as a failure. An arm whose rows carry no stream
-(mini-swe-agent) reports the rate as `unknown`, never as zero, exactly like its token lanes. Run
-`--arm merge` over an existing run tree to re-render the rate from rows that recorded it; rows
-written before the column existed render `unknown` (issue #1146).
+`tool_call_result` whose `isError` is set closes it as a failure. An arm whose rows carry no
+edit-step counts (mini-swe-agent) reports the rate as `unknown`, never as zero, exactly like its
+token lanes. A merge pass carries the arm's recorded counts through unchanged, so a run tree written
+before the column existed renders `unknown` (issue #1146).
 
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the

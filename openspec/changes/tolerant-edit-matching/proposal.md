@@ -65,3 +65,7 @@ None.
   `tests/scripts/test_swebench_run.py`.
 - Documentation: `docs/dev/guide.md` and `eval/README.md`.
 - No public API change, no new package, no settings key.
+- Measurement: the failed-edit rate is the metric this change makes reportable; the number itself
+  comes from the next benchmark run, which needs the SWE-bench images and the opencode-go credential
+  on the run host, so no rate is claimed in this change. That run's report
+  (`--config eval/swebench/frontier.json`, or the overlay definition) prints it per arm.

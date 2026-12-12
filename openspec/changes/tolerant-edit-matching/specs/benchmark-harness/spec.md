@@ -9,8 +9,9 @@ the count equals the arm's `edit` phase step count; a failed edit step SHALL be 
 edit is an edit step but not a failed edit step. Both counts SHALL be read from the same run event
 stream the phase split is read from — a `tool_call_result` whose error flag is set, matched to the
 call its `tool_call_start` named — and the report SHALL print the failed and total edit steps with
-their percentage to one decimal place. An arm whose rows carry no event stream SHALL report the rate
-as unknown, never as zero and never as a percentage.
+their percentage to one decimal place. An arm whose rows carry no edit-step counts — a
+mini-swe-agent arm, whose harness records no such stream — SHALL report the rate as unknown, never
+as zero and never as a percentage.
 
 #### Scenario: The report prints each Lunate arm's failed-edit rate
 
@@ -27,6 +28,6 @@ as unknown, never as zero and never as a percentage.
 
 #### Scenario: An arm without a stream reports the rate as unknown
 
-- **GIVEN** a mini-swe-agent arm whose rows carry no event stream
+- **GIVEN** a mini-swe-agent arm whose rows carry no edit-step counts
 - **WHEN** the orchestrator summarizes the arm
 - **THEN** its failed-edit rate is reported as unknown, not as zero
