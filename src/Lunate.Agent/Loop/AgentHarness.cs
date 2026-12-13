@@ -658,6 +658,14 @@ public sealed partial class AgentHarness
                 AdvanceProjectionTurn();
                 DrainSteering(runId, channel);
                 await CompactBeforeRequestAsync(runId, channel, sections, ct);
+                // The summarization this request just paid for may have reached a limit exactly;
+                // the chat request it was meant to precede must not run.
+                if (TryEndForRunLimit(runId, channel))
+                {
+                    terminalEmitted = true;
+                    return;
+                }
+
                 // Steps used counts the calls that completed; remaining includes the call about to
                 // run, so a model at the ceiling's last step reads "1 left" before it spends it.
                 TurnMeter? meter = _options.Meter is null
@@ -702,15 +710,22 @@ public sealed partial class AgentHarness
                     AppendHistoryMessage(persisted, stream.ModelId, stream.Usage);
                 }
 
+                // The calls are registered before the limit check so the early exit repairs them:
+                // a result the run appended must not leave its function calls unanswered.
+                List<FunctionCallContent> calls = DistinctCalls(stream.Updates);
+                _danglingCalls.Clear();
+                _danglingCalls.AddRange(calls);
+
                 // The usage this turn just accounted may have reached a limit exactly; stop before
-                // the tool batch and before another request.
+                // the tool batch and before another request. No tool starts, so each returned call
+                // gets a history-only synthetic result and a resumed request stays valid.
                 if (TryEndForRunLimit(runId, channel))
                 {
+                    ShieldUnstartedCallRepair(runId);
                     terminalEmitted = true;
                     return;
                 }
 
-                List<FunctionCallContent> calls = DistinctCalls(stream.Updates);
                 if (calls.Count == 0)
                 {
                     if (_options.Hooks is { } turnHook)
@@ -738,8 +753,6 @@ public sealed partial class AgentHarness
                     return;
                 }
 
-                _danglingCalls.Clear();
-                _danglingCalls.AddRange(calls);
                 if (CanRunReadOnlyBatch(calls))
                 {
                     await ExecuteReadOnlyBatchAsync(runId, calls, channel, ct);
@@ -786,11 +799,18 @@ public sealed partial class AgentHarness
     /// about to emit (the in-memory half of the repair always succeeds). Anything else the mirror
     /// throws is recorded as a warning trace.
     /// </summary>
-    private void ShieldDanglingCallRepair(string runId, bool cancelled)
+    private void ShieldDanglingCallRepair(string runId, bool cancelled) =>
+        ShieldCallRepair(runId, () => RepairDanglingCalls(runId, cancelled));
+
+    /// <summary>The same shield for the calls a cost limit left unstarted (no tool event went out).</summary>
+    private void ShieldUnstartedCallRepair(string runId) =>
+        ShieldCallRepair(runId, () => RepairUnstartedCallsAtCostLimit(runId));
+
+    private static void ShieldCallRepair(string runId, Action repair)
     {
         try
         {
-            RepairDanglingCalls(runId, cancelled);
+            repair();
         }
         catch (Exception exception)
         {

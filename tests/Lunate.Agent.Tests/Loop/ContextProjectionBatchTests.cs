@@ -114,6 +114,113 @@ public sealed class ContextProjectionBatchTests
         Assert.Contains("[stale:", oldRead.Result!.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task A_stale_read_is_projected_before_the_compaction_estimate()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("session.jsonl"), temp.Root);
+        AppendReadTurn(session, "Read first version", "read-old", new string('x', 6_000));
+        AppendReadTurn(session, "Read second version", "read-new", "new contents");
+        var chatClient = new ScriptedChatClient().Enqueue(
+            LoopScripts.Text("Continue"),
+            LoopScripts.Stop()
+        );
+        var compactionClient = new ScriptedChatClient();
+        var harness = new AgentHarness(
+            chatClient,
+            new ToolRegistry(),
+            new AgentHarnessOptions
+            {
+                Session = session,
+                WorkingDirectory = temp.Root,
+                ModelId = TestCatalog.ModelId,
+                ModelCatalog = TestCatalog.WithWindow(1_000),
+                CompactionKeepTurns = 1,
+                ProjectionBatchTurns = 1,
+                UsageModels = new Dictionary<string, UsageModelClient>(StringComparer.Ordinal)
+                {
+                    ["compaction"] = new(
+                        compactionClient,
+                        "compact-profile",
+                        "openai",
+                        new ModelInfo("compact-model", "openai", null, 1_000, SupportsTools: true)
+                    ),
+                },
+            }
+        );
+
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        List<AgentEvent> events = await harness.RunAsync("Continue", ct).ToListAsync(ct);
+
+        // The stale read's full text alone is over the 80% threshold; its one-line notice is not.
+        // The estimate runs over the projected history, so no summarization is due.
+        Assert.Empty(events.OfType<CompactionApplied>());
+        Assert.Empty(compactionClient.Requests);
+        Assert.Empty(session.Entries.OfType<SessionCompactionEntry>());
+        FunctionResultContent oldRead = chatClient
+            .Requests.Single()
+            .Messages.SelectMany(message => message.Contents)
+            .OfType<FunctionResultContent>()
+            .Single(result => result.CallId == "read-old");
+        Assert.Contains("[stale:", oldRead.Result!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Projection_is_applied_before_the_compaction_trigger()
+    {
+        using var temp = new TempDirectory();
+        Session session = Session.Create(temp.File("session.jsonl"), temp.Root);
+        session.AppendMessage(new ChatMessage(ChatRole.User, "first question"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "first answer"));
+        session.AppendMessage(new ChatMessage(ChatRole.User, "second question"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "second answer"));
+        AppendReadTurn(session, "Read first version", "read-old", new string('x', 6_000));
+        AppendReadTurn(session, "Read second version", "read-new", "new contents");
+        session.AppendMessage(new ChatMessage(ChatRole.User, "fourth question"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "fourth answer"));
+        var chatClient = new ScriptedChatClient().Enqueue(
+            LoopScripts.Text("Continue"),
+            LoopScripts.Stop()
+        );
+        var compactionClient = new ScriptedChatClient();
+        var harness = new AgentHarness(
+            chatClient,
+            new ToolRegistry(),
+            new AgentHarnessOptions
+            {
+                Session = session,
+                WorkingDirectory = temp.Root,
+                ModelId = TestCatalog.ModelId,
+                ModelCatalog = TestCatalog.WithWindow(1_000),
+                ProjectionBatchTurns = 1,
+                UsageModels = new Dictionary<string, UsageModelClient>(StringComparer.Ordinal)
+                {
+                    ["compaction"] = new(
+                        compactionClient,
+                        "compact-profile",
+                        "openai",
+                        new ModelInfo("compact-model", "openai", null, 1_000, SupportsTools: true)
+                    ),
+                },
+            }
+        );
+
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        List<AgentEvent> events = await harness.RunAsync("Continue", ct).ToListAsync(ct);
+
+        // The old read alone pushes the raw estimate over 80% of the window, but the request the
+        // turn will send carries its one-line notice: the trigger measures the projected history.
+        Assert.Empty(events.OfType<CompactionApplied>());
+        Assert.Empty(compactionClient.Requests);
+        Assert.Empty(session.Entries.OfType<SessionCompactionEntry>());
+        FunctionResultContent oldRead = chatClient
+            .Requests.Single()
+            .Messages.SelectMany(message => message.Contents)
+            .OfType<FunctionResultContent>()
+            .Single(result => result.CallId == "read-old");
+        Assert.Contains("[stale:", oldRead.Result!.ToString(), StringComparison.Ordinal);
+    }
+
     private static (AgentHarness Harness, ScriptedChatClient Client) CreateHarness(
         string root,
         int batchTurns = 4

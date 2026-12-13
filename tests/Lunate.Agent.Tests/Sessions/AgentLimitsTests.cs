@@ -117,6 +117,149 @@ public sealed class AgentLimitsTests
     }
 
     [Fact]
+    public async Task A_compaction_usage_that_reaches_the_cost_limit_prevents_the_chat_request()
+    {
+        using var temp = new TempDirectory();
+        ModelInfo model = PricedModel();
+        var compactionModel = new ModelInfo("compact-priced", "fixture", null, 1_000, true)
+        {
+            Pricing = new ModelPricing(Input: 1_000_000m, Output: 0m),
+        };
+        Session session = Session.Create(temp.File("s.jsonl"), "/work");
+        session.AppendMessage(new ChatMessage(ChatRole.User, "one " + new string('x', 4_000)));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "noted one"));
+        session.AppendMessage(new ChatMessage(ChatRole.User, "two"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "noted two"));
+        session.AppendMessage(new ChatMessage(ChatRole.User, "three"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "noted three"));
+        session.AppendMessage(new ChatMessage(ChatRole.User, "four"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "noted four"));
+        var chat = new ScriptedChatClient().Enqueue(LoopScripts.Text("Done"), LoopScripts.Stop());
+        var compaction = new ScriptedChatClient().Enqueue(CompactionSummary(input: 1));
+        var harness = new AgentHarness(
+            chat,
+            new ToolRegistry(),
+            new AgentHarnessOptions
+            {
+                Session = session,
+                Model = model,
+                ModelId = model.Id,
+                ModelCatalog = ModelCatalog.Single(model, compactionModel),
+                MaxCostUsd = 1m,
+                UsageModels = new Dictionary<string, UsageModelClient>(StringComparer.Ordinal)
+                {
+                    ["compaction"] = new(compaction, "compact-profile", "fixture", compactionModel),
+                },
+            }
+        );
+
+        List<AgentEvent> events = await Run(harness);
+
+        // The summarization's one priced input token costs exactly the cap; the chat request it
+        // preceded must not run.
+        Assert.Empty(EventSequenceValidator.Validate(events));
+        Assert.Single(compaction.Requests);
+        Assert.Empty(chat.Requests);
+        CostLimitReached limit = Assert.Single(events.OfType<CostLimitReached>());
+        Assert.Equal(1m, limit.SpendUsd);
+        Assert.Equal(
+            StopReasons.CostLimit,
+            Assert.IsType<RunFinished>(events[^1].Value).StopReason
+        );
+    }
+
+    [Fact]
+    public async Task The_cost_limit_repairs_unstarted_calls_in_session_history()
+    {
+        using var temp = new TempDirectory();
+        ModelInfo model = PricedModel();
+        string path = temp.File("s.jsonl");
+        Session session = Session.Create(
+            path,
+            "/work",
+            new FixedTimeProvider(DateTimeOffset.UnixEpoch)
+        );
+        var client = new ScriptedChatClient().Enqueue(
+            LoopScripts.Usage(1, 0),
+            LoopScripts.Call("call_1", "read", LoopScripts.Args(("path", "a.txt"))),
+            LoopScripts.ToolCalls()
+        );
+        var harness = new AgentHarness(
+            client,
+            Registry(ReadTool("contents")),
+            new AgentHarnessOptions
+            {
+                Session = session,
+                Model = model,
+                ModelId = model.Id,
+                ModelCatalog = ModelCatalog.Single(model),
+                MaxCostUsd = 1m,
+            }
+        );
+
+        List<AgentEvent> events = await Run(harness);
+
+        // No tool started, so no tool event goes out; the persisted conversation still answers the
+        // assistant's call, or a resumed provider request would be invalid.
+        Assert.Empty(events.OfType<ToolCallStart>());
+        Assert.Empty(events.OfType<ToolCallResult>());
+        Assert.Equal(
+            StopReasons.CostLimit,
+            Assert.IsType<RunFinished>(events[^1].Value).StopReason
+        );
+        Session loaded = Session.Load(path);
+        List<ChatMessage> history = loaded.ToHistory();
+        int call = history.FindIndex(message =>
+            message
+                .Contents.OfType<FunctionCallContent>()
+                .Any(content => content.CallId == "call_1")
+        );
+        Assert.True(call >= 0);
+        Assert.Equal(ChatRole.Tool, history[call + 1].Role);
+        FunctionResultContent repaired = Assert.Single(
+            history[call + 1].Contents.OfType<FunctionResultContent>()
+        );
+        Assert.Equal("call_1", repaired.CallId);
+        Assert.Contains("cost limit", repaired.Result!.ToString(), StringComparison.Ordinal);
+
+        var resumedClient = new ScriptedChatClient().Enqueue(
+            LoopScripts.Text("Done"),
+            LoopScripts.Stop()
+        );
+        var resumed = new AgentHarness(
+            resumedClient,
+            new ToolRegistry(),
+            new AgentHarnessOptions
+            {
+                Session = loaded,
+                Model = model,
+                ModelId = model.Id,
+                ModelCatalog = ModelCatalog.Single(model),
+                MaxCostUsd = 100m,
+            }
+        );
+
+        await Run(resumed);
+
+        ScriptedRequest request = Assert.Single(resumedClient.Requests);
+        int resumedCall = request
+            .Messages.ToList()
+            .FindIndex(message =>
+                message
+                    .Contents.OfType<FunctionCallContent>()
+                    .Any(content => content.CallId == "call_1")
+            );
+        Assert.True(resumedCall >= 0);
+        Assert.Equal(ChatRole.Tool, request.Messages[resumedCall + 1].Role);
+        Assert.Equal(
+            "call_1",
+            Assert
+                .Single(request.Messages[resumedCall + 1].Contents.OfType<FunctionResultContent>())
+                .CallId
+        );
+    }
+
+    [Fact]
     public async Task Spend_below_the_cost_limit_finishes_normally()
     {
         ModelInfo model = PricedModel();
@@ -363,6 +506,20 @@ public sealed class AgentLimitsTests
         new("priced", "fixture", null, 1_000, true)
         {
             Pricing = new ModelPricing(Input: 1_000_000m, Output: 0m),
+        };
+
+    private static ChatResponseUpdate CompactionSummary(long input) =>
+        new(
+            ChatRole.Assistant,
+            [
+                new TextContent("Summary"),
+                new UsageContent(
+                    new UsageDetails { InputTokenCount = input, OutputTokenCount = 0 }
+                ),
+            ]
+        )
+        {
+            FinishReason = ChatFinishReason.Stop,
         };
 
     private sealed class AdvancingChatClient(ManualTimeProvider clock, TimeSpan advance)
