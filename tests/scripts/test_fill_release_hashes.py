@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -327,19 +328,14 @@ class ChannelGuardScopeTests(unittest.TestCase):
         shutil.copytree(FIXTURE / "before", root, dirs_exist_ok=True)
         sums = self.sums(root)
         subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        # A runner has no global identity: the tree carries its own so every commit in it works.
+        subprocess.run(["git", "config", "user.name", "guard-test"], cwd=root, check=True)
+        subprocess.run(
+            ["git", "config", "user.email", "guard-test@example.com"], cwd=root, check=True
+        )
         subprocess.run(["git", "add", "-A"], cwd=root, check=True)
         subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=guard-test",
-                "-c",
-                "user.email=guard-test@example.com",
-                "commit",
-                "-q",
-                "-m",
-                "the 0.3.0 channel manifests",
-            ],
+            ["git", "commit", "-q", "-m", "the 0.3.0 channel manifests"],
             cwd=root,
             check=True,
         )
@@ -400,6 +396,33 @@ class ChannelGuardScopeTests(unittest.TestCase):
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn(SCOOP, result.stderr)
         self.assertIn("SHA256SUMS says", result.stderr)
+
+    def test_the_scratch_tree_commits_without_an_ambient_identity(self) -> None:
+        """A CI runner has no global git identity, so the tree carries its own (#1174)."""
+        root, _ = self.committed_tree()
+        text = (root / SCOOP).read_text(encoding="utf-8")
+        write(root / SCOOP, text.replace('"hash": "3b9e', '"hash": "0b9e', 1))
+        # No global or system config and no inference from the machine: the identity a commit needs
+        # has to come from the tree itself, which is what a bare runner has.
+        environment = {
+            key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+        }
+        environment.update(
+            {
+                "GIT_CONFIG_GLOBAL": str(root / "no-global-gitconfig"),
+                "GIT_CONFIG_NOSYSTEM": "1",
+            }
+        )
+
+        result = subprocess.run(
+            ["git", "-c", "user.useConfigOnly=true", "commit", "-qam", "a second commit"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            env=environment,
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
 
     def test_a_base_the_checkout_cannot_read_is_strict(self) -> None:
         root, sums = self.committed_tree()
