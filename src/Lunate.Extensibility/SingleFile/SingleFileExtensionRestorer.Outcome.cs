@@ -104,6 +104,15 @@ public sealed partial class SingleFileExtensionRestorer
         IReadOnlyList<string> graph = existing.Lock is { } onDisk
             ? SingleFileLockDiff.Between(onDisk, resolved)
             : ["the lock file on disk was refused and would be replaced"];
+
+        // The canonical graph bytes already differ, so the diff must never be empty: a change
+        // confined to a field the abbreviated line list does not name (sources, dependency edges,
+        // resolved assets) is still a graph change and still a trust question.
+        if (graph.Count == 0)
+        {
+            graph = ["the resolved package graph changed"];
+        }
+
         return new Comparison(graph, [.. toolset, .. graph]);
     }
 

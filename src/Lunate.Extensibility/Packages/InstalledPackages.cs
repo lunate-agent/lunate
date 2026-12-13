@@ -53,7 +53,9 @@ internal sealed record InstalledPackageProvenance
 /// <summary>
 /// One install record that cannot be believed (design D8): the record's path, the package directory
 /// it sits in (the only name left when the document cannot be read) and the parser's one-line
-/// reason. A broken record is a fact the trust boundary acts on, not a record it ignores.
+/// reason. A package store that cannot be enumerated at all is reported the same way, with the
+/// packages directory as its path and directory, because the store then cannot say which directories
+/// it owns. A broken record is a fact the trust boundary acts on, not a record it ignores.
 /// </summary>
 internal sealed record BrokenInstallRecord(
     string RecordPath,
@@ -133,6 +135,16 @@ internal sealed class InstalledPackages
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            // The store cannot be enumerated, so it cannot say which directories it owns: every
+            // user-scope extension would look hand-placed. Record the packages root itself as
+            // broken so a load fails closed instead of trusting by placement.
+            broken.Add(
+                new BrokenInstallRecord(
+                    packages,
+                    Path.GetFileName(packages),
+                    $"the packages directory could not be read: {exception.Message}"
+                )
+            );
             return new InstalledPackages(storeRoot, found, broken);
         }
 

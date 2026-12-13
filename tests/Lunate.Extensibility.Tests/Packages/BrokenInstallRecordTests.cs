@@ -71,6 +71,61 @@ public sealed class BrokenInstallRecordTests
     }
 
     [Fact]
+    public async Task A_packages_root_that_cannot_be_enumerated_leaves_the_extension_unloaded()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip(
+                "file permissions are POSIX-only; Windows has no equivalent of a directory nothing may list"
+            );
+            return;
+        }
+
+        using var temp = new TempDirectory();
+        string store = temp.Subdirectory("store");
+        string extension = TestExtensions.InstallHelloExtension(temp, "hello");
+        _ = HealthyRecord(store, extension, "acme.toolkit", "hello");
+        string packages = Path.Combine(store, "packages");
+        UnixFileMode mode = File.GetUnixFileMode(packages);
+        File.SetUnixFileMode(packages, UnixFileMode.None);
+        try
+        {
+            // The store cannot say which directories it owns, so an install-shaped extension must
+            // not read as hand-placed: the read reports the root itself as broken.
+            BrokenInstallRecord broken = Assert.Single(InstalledPackages.Read(store).Broken);
+            Assert.Equal(packages, broken.RecordPath);
+            Assert.Contains("packages directory", broken.Reason, StringComparison.Ordinal);
+
+            var log = new RecordingExtensionLog();
+            var loader = new ExtensionLoader(TestExtensions.Options(store, log));
+            loader.Discover(temp.Root, "repo-1");
+            var prompt = new FakeExtensionTrustPrompt(approve: true);
+
+            ExtensionLoadException refused = await Assert.ThrowsAsync<ExtensionLoadException>(() =>
+                loader.Load(
+                    "hello",
+                    temp.Root,
+                    "repo-1",
+                    prompt,
+                    TestContext.Current.CancellationToken
+                )
+            );
+
+            Assert.Contains(packages, refused.Message, StringComparison.Ordinal);
+            Assert.Contains("broken", refused.Message, StringComparison.Ordinal);
+            Assert.Contains("reinstall", refused.Message, StringComparison.Ordinal);
+            Assert.Equal(0, prompt.Calls);
+            Assert.DoesNotContain(log.Messages, message =>
+                message.Contains("created hello instance", StringComparison.Ordinal)
+            );
+        }
+        finally
+        {
+            File.SetUnixFileMode(packages, mode);
+        }
+    }
+
+    [Fact]
     public async Task A_healthy_record_still_loads_with_the_normal_trust_question()
     {
         using var temp = new TempDirectory();

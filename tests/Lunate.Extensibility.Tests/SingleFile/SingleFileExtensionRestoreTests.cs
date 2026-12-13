@@ -199,6 +199,84 @@ public sealed class SingleFileExtensionRestoreTests
     }
 
     [Fact]
+    public async Task An_asset_only_graph_change_still_requires_approval()
+    {
+        using var temp = new TempDirectory();
+        var fixture = new SingleFileFixture(temp);
+        string path = fixture.WriteGlobal("acme.cs", WithPackage);
+        SingleFileTarget original = SingleFileTarget.Of(
+            new Version(10, 0, 13),
+            SingleFileTarget.Current().Rid
+        );
+        SingleFileRestoreOutcome first = await RestoreOnce(fixture, path, original);
+        string lockPath = first.LockPath!;
+        byte[] lockedBytes = File.ReadAllBytes(lockPath);
+        string bound = RecordedDigest(fixture, path);
+
+        // Same id, version and nupkg hash: only the compile asset a target selects changed, which
+        // is still a different resolution and a different thing to approve.
+        ExtensionLockPackage changed = FakePackage.Create("Octokit", "14.0.0") with
+        {
+            Compile = ["lib/net10.0/Octokit.Changed.dll"],
+        };
+        var engine = new CountingRestoreEngine(_ =>
+            Result("Octokit", "14.0.0") with
+            {
+                Packages = [changed],
+            }
+        );
+        var prompt = new RecordingSingleFilePrompt(false);
+        SingleFileTarget patched = SingleFileTarget.Of(new Version(10, 0, 14), original.Rid);
+
+        SingleFileRestoreOutcome outcome = await fixture
+            .Restorer(new CountingEngineFactory(engine), prompt, patched)
+            .EnsureRestoredAsync(path, ExtensionScope.Global, prompt, Ct);
+
+        Assert.Equal(SingleFileRestoreStatus.Denied, outcome.Status);
+        Assert.Equal(1, prompt.Calls);
+        Assert.Contains("the resolved package graph changed", prompt.Requests[0].LockChanges);
+        Assert.Equal(lockedBytes, File.ReadAllBytes(lockPath));
+        Assert.Equal(bound, RecordedDigest(fixture, path));
+    }
+
+    [Fact]
+    public async Task A_sources_only_graph_change_still_requires_approval()
+    {
+        using var temp = new TempDirectory();
+        var fixture = new SingleFileFixture(temp);
+        string path = fixture.WriteGlobal("acme.cs", WithPackage);
+        SingleFileTarget original = SingleFileTarget.Of(
+            new Version(10, 0, 13),
+            SingleFileTarget.Current().Rid
+        );
+        SingleFileRestoreOutcome first = await RestoreOnce(fixture, path, original);
+        string lockPath = first.LockPath!;
+        byte[] lockedBytes = File.ReadAllBytes(lockPath);
+        string bound = RecordedDigest(fixture, path);
+
+        // The same packages from a different feed: the graph names its sources, so the resolution
+        // is not the one the user approved.
+        var engine = new CountingRestoreEngine(_ =>
+            Result("Octokit", "14.0.0") with
+            {
+                Sources = ["mirror"],
+            }
+        );
+        var prompt = new RecordingSingleFilePrompt(false);
+        SingleFileTarget patched = SingleFileTarget.Of(new Version(10, 0, 14), original.Rid);
+
+        SingleFileRestoreOutcome outcome = await fixture
+            .Restorer(new CountingEngineFactory(engine), prompt, patched)
+            .EnsureRestoredAsync(path, ExtensionScope.Global, prompt, Ct);
+
+        Assert.Equal(SingleFileRestoreStatus.Denied, outcome.Status);
+        Assert.Equal(1, prompt.Calls);
+        Assert.Contains("the resolved package graph changed", prompt.Requests[0].LockChanges);
+        Assert.Equal(lockedBytes, File.ReadAllBytes(lockPath));
+        Assert.Equal(bound, RecordedDigest(fixture, path));
+    }
+
+    [Fact]
     public async Task A_toolset_change_rebuilds_the_lock_without_a_question()
     {
         using var temp = new TempDirectory();
