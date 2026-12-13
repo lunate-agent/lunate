@@ -1,0 +1,149 @@
+"""Pins the base the platform gate judges a change by (#1174).
+
+The two release-state checks -- the channel-manifest guard and the README's version region -- are
+green on a tree that did not move them, even when a release was published after that tree's base.
+That tolerance is only sound when the base is the change's own base. On a push to `main` the full
+checkout puts `origin/main` at the pushed head, so `scripts/verify.sh`'s fallback would compare the
+tree with itself: `manifests_moved` would see nothing moved and a change that moves `packaging/**`
+or the version region would never be held to the release it carries.
+
+The `platform` job therefore supplies the base to the gate: the pushed range's start on a push and
+the base commit on a pull request. The nightly supplies none, so a channel update that was never
+merged is still red within a day.
+
+These tests read the workflow and the script as text. There is no YAML parser in the gate's Python,
+and the assertions are about wiring -- which event, which base, which step order -- not about a
+parsed document.
+"""
+
+import re
+import unittest
+from pathlib import Path
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+CI_WORKFLOW = REPOSITORY_ROOT / ".github" / "workflows" / "ci.yml"
+VERIFY = REPOSITORY_ROOT / "scripts" / "verify.sh"
+
+ZERO_SHA = "0" * 40
+
+
+def text_of(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def without_comments(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
+def job_block(text: str, job: str) -> str:
+    """One job's block, from its two-space key to the next two-space key."""
+    lines = []
+    inside = False
+    for line in without_comments(text).splitlines():
+        if line == f"  {job}:":
+            inside = True
+            continue
+        if inside and re.fullmatch(r"  [A-Za-z0-9_-]+:", line):
+            break
+        if inside:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def function_body(text: str, name: str) -> str:
+    """The body of a shell function, from its opening line to its closing brace."""
+    start = text.index(f"{name}() {{")
+    end = text.index("\n}\n", start)
+    return text[start:end]
+
+
+class PlatformJobBaseTests(unittest.TestCase):
+    def platform_job(self) -> str:
+        block = job_block(text_of(CI_WORKFLOW), "platform")
+        self.assertTrue(block, "ci.yml has no `platform` job")
+        return block
+
+    def test_the_platform_job_supplies_the_pushed_range_start(self) -> None:
+        # `origin/main` is the pushed head on a push to main: the base has to come from the event.
+        block = self.platform_job()
+
+        self.assertIn("${{ github.event.before }}", block)
+
+    def test_the_platform_job_supplies_the_pull_requests_base_commit(self) -> None:
+        block = self.platform_job()
+
+        self.assertIn("${{ github.event.pull_request.base.sha }}", block)
+
+    def test_the_base_reaches_the_gate_through_the_environment(self) -> None:
+        # `scripts/verify.sh` reads GITHUB_BASE_SHA (release_base), so the job exports that name.
+        block = self.platform_job()
+
+        self.assertIn('echo "GITHUB_BASE_SHA=${base}" >>"${GITHUB_ENV}"', block)
+
+    def test_the_base_is_resolved_before_the_gate_runs(self) -> None:
+        block = self.platform_job()
+
+        self.assertLess(
+            block.index('echo "GITHUB_BASE_SHA=${base}"'),
+            block.index("scripts/verify.sh --profile platform"),
+        )
+
+    def test_a_refs_first_push_passes_no_base(self) -> None:
+        # An all-zero `before` is a first push: there is no range, so the strict verdict applies
+        # rather than a diff against a revision the checkout does not carry.
+        block = self.platform_job()
+
+        self.assertIn(ZERO_SHA, block)
+
+    def test_the_platform_job_still_carries_the_pushed_range(self) -> None:
+        block = self.platform_job()
+
+        self.assertIn("fetch-depth: 0", block)
+
+    def test_the_nightly_is_not_given_a_base(self) -> None:
+        # A channel update that was never merged must still red the nightly within a day.
+        block = self.platform_job()
+
+        self.assertNotIn("schedule", block)
+        self.assertIn('pull_request) base="${PULL_REQUEST_BASE_SHA}"', block)
+
+    def test_a_failing_base_step_fails_the_job(self) -> None:
+        block = self.platform_job()
+
+        self.assertNotIn("continue-on-error", block)
+        self.assertNotIn("|| true", block)
+
+
+class ReleaseBaseTests(unittest.TestCase):
+    def release_base(self) -> str:
+        body = function_body(without_comments(text_of(VERIFY)), "release_base")
+        self.assertTrue(body, "verify.sh has no `release_base` helper")
+        return body
+
+    def test_the_gate_reads_the_supplied_base(self) -> None:
+        body = self.release_base()
+
+        self.assertIn("GITHUB_BASE_SHA", body)
+
+    def test_the_nightly_keeps_the_strict_verdict(self) -> None:
+        body = self.release_base()
+
+        self.assertIn('"schedule"', body)
+        self.assertIn('echo ""', body)
+
+    def test_a_local_run_keeps_origin_main(self) -> None:
+        body = self.release_base()
+
+        self.assertIn("origin/main", body)
+
+
+class WiringTests(unittest.TestCase):
+    def test_the_platform_profile_runs_this_test(self) -> None:
+        """An unrun test is not a check: the platform job proves the base on every run."""
+        text = without_comments(text_of(VERIFY))
+
+        self.assertIn("tests/scripts/test_verify_base.py", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

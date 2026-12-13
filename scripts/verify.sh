@@ -546,6 +546,12 @@ platform_checks() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_published_release.py"
   python3 "${SCRIPT_DIR}/check-channel-manifests.py" --self-test
 
+  # The base both release-state checks are held to is supplied by the job that runs this profile: on
+  # a push to `main` `origin/main` is the pushed head, so a diff against it would prove nothing
+  # (#1174).
+  step "the release-state checks are held to the change's base"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_verify_base.py"
+
   step "channel manifests"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_fill_release_hashes.py"
   python3 "${SCRIPT_DIR}/check-channel-manifests.py" --root "$PWD" --base "$(release_base)"
