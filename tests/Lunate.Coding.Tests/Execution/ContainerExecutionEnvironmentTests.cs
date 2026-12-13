@@ -378,13 +378,13 @@ public sealed class ContainerExecutionEnvironmentTests
         var elapsed = Stopwatch.StartNew();
         Task<ProcessRunResult> run = environment.RunAsync(Request("echo hi"), cancel.Token);
         await host.CreationStarted.Task.WaitAsync(
-            TimeSpan.FromSeconds(15),
+            WaitBudgets.InProcess,
             TestContext.Current.CancellationToken
         );
         cancel.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            run.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken)
+            run.WaitAsync(WaitBudgets.InProcess, TestContext.Current.CancellationToken)
         );
         elapsed.Stop();
 
@@ -395,7 +395,7 @@ public sealed class ContainerExecutionEnvironmentTests
         Assert.Contains(host.Requests, request => IsRemove(request, "lunate-test"));
         Assert.DoesNotContain(host.Requests, IsToolCommand);
         Assert.True(
-            elapsed.Elapsed < TimeSpan.FromSeconds(15),
+            elapsed.Elapsed < WaitBudgets.CreationCancellation,
             "the cancel waited for the two-minute creation timeout instead of cancelling"
         );
     }
@@ -416,13 +416,13 @@ public sealed class ContainerExecutionEnvironmentTests
             cancel.Token
         );
         await host.CreationStarted.Task.WaitAsync(
-            TimeSpan.FromSeconds(15),
+            WaitBudgets.InProcess,
             TestContext.Current.CancellationToken
         );
         cancel.Cancel();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            start.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken)
+            start.WaitAsync(WaitBudgets.InProcess, TestContext.Current.CancellationToken)
         );
 
         Assert.True(
