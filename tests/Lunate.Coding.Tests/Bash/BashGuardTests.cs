@@ -144,6 +144,108 @@ public sealed class BashGuardTests
     }
 
     [Fact]
+    public void The_bwrap_plan_masks_auth_json_that_does_not_exist_yet()
+    {
+        using var temp = new TempDirectory();
+        string state = Path.Combine(temp.Root, "state");
+        string auth = Path.Combine(state, "auth.json");
+        string ws = Path.Combine(temp.Root, "ws");
+        var target = new GuardTarget(state, auth, Path.Combine(temp.Root, "prefix"), temp.Root);
+        bool authExists = false;
+        // The state root exists; only the credential file is still missing when the guard resolves.
+        GuardProbe probe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap") with
+        {
+            FileExists = path =>
+                path.EndsWith("auth.json", StringComparison.Ordinal) ? authExists : true,
+        };
+        var guard = new BashGuard(target, probe);
+
+        var before = guard.Wrap(Shell, ws);
+        authExists = true;
+        var after = guard.Wrap(Shell, ws);
+
+        string mask = $"--ro-bind /dev/null {auth}";
+        Assert.True(before.Wrapped);
+        Assert.Contains(mask, string.Join(' ', before.ArgumentsPrefix));
+        // The second plan is a resolution, not the cached first one: the mask must be there for the
+        // file that now exists, exactly as it is for a guard that resolved with it in place.
+        Assert.True(after.Wrapped);
+        Assert.Contains(mask, string.Join(' ', after.ArgumentsPrefix));
+    }
+
+    [Fact]
+    public void A_bwrap_that_cannot_create_the_auth_mount_point_leaves_it_out_until_the_file_exists()
+    {
+        // bubblewrap creates a missing mount point in the new root, but not under a read-only bind:
+        // it dies with "Can't create file <auth>: Read-only file system". The plan asks for the
+        // mask anyway; a mechanism that refuses it is retried without it, and only while there is
+        // no credential file to deny — the resolution after the file appears masks it.
+        using var temp = new TempDirectory();
+        string state = Path.Combine(temp.Root, "state");
+        string auth = Path.Combine(state, "auth.json");
+        string ws = Path.Combine(temp.Root, "ws");
+        var target = new GuardTarget(state, auth, Path.Combine(temp.Root, "prefix"), temp.Root);
+        string mask = $"--ro-bind /dev/null {auth}";
+        bool authExists = false;
+        GuardProbe probe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap") with
+        {
+            FileExists = path =>
+                path.EndsWith("auth.json", StringComparison.Ordinal) ? authExists : true,
+            Run = (fileName, arguments) =>
+                fileName.Contains("bwrap", StringComparison.Ordinal)
+                && !authExists
+                && arguments.Contains(auth)
+                    ? (1, $"bwrap: Can't create file {auth}: Read-only file system")
+                    : (0, string.Empty),
+        };
+        var guard = new BashGuard(target, probe);
+
+        var before = guard.Wrap(Shell, ws);
+        authExists = true;
+        var after = guard.Wrap(Shell, ws);
+
+        Assert.True(before.Wrapped);
+        Assert.DoesNotContain(mask, string.Join(' ', before.ArgumentsPrefix));
+        Assert.True(after.Wrapped);
+        Assert.Contains(mask, string.Join(' ', after.ArgumentsPrefix));
+    }
+
+    [Fact]
+    public void A_credential_file_removed_after_the_guard_resolved_is_dropped_from_the_next_plan()
+    {
+        // The mirror image: a plan resolved with the mask over a file that has since been removed
+        // cannot start at all, because bubblewrap refuses the mount point it cannot create under
+        // the read-only state root. The resolution follows the file in both directions.
+        using var temp = new TempDirectory();
+        string state = Path.Combine(temp.Root, "state");
+        string auth = Path.Combine(state, "auth.json");
+        string ws = Path.Combine(temp.Root, "ws");
+        var target = new GuardTarget(state, auth, Path.Combine(temp.Root, "prefix"), temp.Root);
+        string mask = $"--ro-bind /dev/null {auth}";
+        bool authExists = true;
+        GuardProbe probe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap") with
+        {
+            FileExists = path =>
+                path.EndsWith("auth.json", StringComparison.Ordinal) ? authExists : true,
+            Run = (fileName, arguments) =>
+                fileName.Contains("bwrap", StringComparison.Ordinal)
+                && !authExists
+                && arguments.Contains(auth)
+                    ? (1, $"bwrap: Can't create file {auth}: Read-only file system")
+                    : (0, string.Empty),
+        };
+        var guard = new BashGuard(target, probe);
+
+        var before = guard.Wrap(Shell, ws);
+        authExists = false;
+        var after = guard.Wrap(Shell, ws);
+
+        Assert.Contains(mask, string.Join(' ', before.ArgumentsPrefix));
+        Assert.True(after.Wrapped);
+        Assert.DoesNotContain(mask, string.Join(' ', after.ArgumentsPrefix));
+    }
+
+    [Fact]
     public void A_missing_target_is_masked_with_a_tmpfs_and_never_created_on_the_host()
     {
         using var temp = new TempDirectory();
