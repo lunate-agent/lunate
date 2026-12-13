@@ -290,7 +290,16 @@ public sealed class InteractiveSessionUsageProfileTests
         );
         ProviderStore.Save(
             AuthStore.ProviderStoreFilePath(host.Temp.File("auth.json")),
-            [Provider("opencode-go", "opencode-go")]
+            [
+                // The preset's own base URL: this entry is its template, so the preset's System
+                // One URL still routes. A user instance would have to declare
+                // `baseUrls.systemone`, and the refusal would name that key (#1162).
+                Provider(
+                    "opencode-go",
+                    "opencode-go",
+                    "https://opencode.ai/inference/go/openai/v1"
+                ),
+            ]
         );
         Task run = host.RunAsync();
 
@@ -355,12 +364,12 @@ public sealed class InteractiveSessionUsageProfileTests
         await run;
     }
 
-    private static ProviderEntry Provider(string name, string kind)
+    private static ProviderEntry Provider(string name, string kind, string? endpoint = null)
     {
         bool valid = ProviderEntry.TryCreate(
             name,
             kind,
-            new Uri("https://provider.example.test/v1"),
+            new Uri(endpoint ?? "https://provider.example.test/v1"),
             $"auth:{name}",
             headers: null,
             region: null,

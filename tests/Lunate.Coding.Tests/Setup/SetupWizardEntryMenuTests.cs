@@ -602,7 +602,10 @@ public sealed class SetupWizardEntryMenuTests
             ProviderEntry.TryCreate(
                 "opencode-go",
                 "opencode-go",
-                new Uri("https://opencode.ai/inference/go/v1"),
+                // The preset's own base URL: this entry is its template, so the preset's System
+                // One URL still routes to the decision profile below. A user instance would have
+                // to declare `baseUrls.systemone`, and the refusal would name that key (#1162).
+                new Uri("https://opencode.ai/inference/go/openai/v1"),
                 "auth:opencode-go",
                 headers: null,
                 region: null,
