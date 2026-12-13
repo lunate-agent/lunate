@@ -721,11 +721,7 @@ public sealed class ExtensionTrustStore
         {
             if (
                 string.Equals(path, entryKey, StringComparison.Ordinal)
-                || !string.Equals(
-                    StandardConfigLocation(path),
-                    location,
-                    StringComparison.Ordinal
-                )
+                || !string.Equals(StandardConfigLocation(path), location, StringComparison.Ordinal)
             )
             {
                 continue;
@@ -753,7 +749,8 @@ public sealed class ExtensionTrustStore
         }
 
         string? directory = Path.GetFileName(Path.GetDirectoryName(path));
-        return string.Equals(fileName, "mcp.json", StringComparison.Ordinal)
+        return
+            string.Equals(fileName, "mcp.json", StringComparison.Ordinal)
             && directory is ".lunate" or ".agents"
             ? $"{directory}/{fileName}"
             : path;
