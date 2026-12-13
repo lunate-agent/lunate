@@ -1013,6 +1013,79 @@ def short_sample(arm: dict, sample: int) -> str | None:
     return None
 
 
+def build_commit(version: object) -> str | None:
+    """The commit a build's version string names, or None: `0.9.0+674addf5` names `674addf5`.
+
+    The product's informational version carries the commit it was published from after a `+`, so a
+    version without one names no build and cannot be traced to a head (#1166).
+    """
+    if not isinstance(version, str):
+        return None
+    name, separator, commit = version.strip().partition("+")
+    commit = commit.strip().lower()
+    return commit if name.strip() and separator and commit else None
+
+
+def same_build(commit: object, expected_head: object) -> bool:
+    """Whether a build's commit is the expected head, either one being the other's prefix.
+
+    A version string carries the short commit while the head is a full one (or the other way
+    round), so the comparison is by prefix, not by equality.
+    """
+    if not isinstance(commit, str) or not isinstance(expected_head, str):
+        return False
+    left, right = commit.strip().lower(), expected_head.strip().lower()
+    if not left or not right:
+        return False
+    return left == right or left.startswith(right) or right.startswith(left)
+
+
+def build_record(rows: list[dict], expected_head: object = None) -> dict:
+    """The build an arm's rows recorded, and whether it is the head the run expected.
+
+    A row's build is the version string its binary printed; a row that recorded none is listed as
+    absent, because an absent record is not a match and must never read as one. The status is
+    `absent` when no row recorded a build, `mismatch` when one names another commit than the
+    expected head (or names no commit at all), `partial` when some rows recorded none and the rest
+    name the expected head, `match` only when every row recorded a build that names the expected
+    head, and `unchecked` when the run recorded no head to compare against.
+    """
+    versions: list[str] = []
+    absent: list[str] = []
+    for row in rows:
+        version = row.get("lunateVersion")
+        version = version.strip() if isinstance(version, str) else ""
+        if not version:
+            absent.append(str(row.get("instanceId")))
+            continue
+        if version not in versions:
+            versions.append(version)
+    head = (
+        expected_head.strip()
+        if isinstance(expected_head, str) and expected_head.strip()
+        else None
+    )
+    mismatched = head is not None and any(
+        not same_build(build_commit(version), head) for version in versions
+    )
+    if not versions:
+        status = "absent" if rows else "unchecked"
+    elif mismatched:
+        status = "mismatch"
+    elif absent:
+        status = "partial"
+    elif head is not None:
+        status = "match"
+    else:
+        status = "unchecked"
+    return {
+        "versions": versions,
+        "absentInstances": absent,
+        "expectedHead": head,
+        "status": status,
+    }
+
+
 def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     spend_values = [row["spendUsd"] for row in rows if row.get("spendUsd") is not None]
     priced_rows = [row for row in rows if row.get("spendUsd") is not None]
@@ -1188,16 +1261,23 @@ def render_markdown(summary: dict) -> str:
         if summary["totalSpendUsd"] is None
         else f"${summary['totalSpendUsd']:.4f}"
     )
+    expected_head = summary.get("expectedHead")
+    head_line = (
+        [f"Expected head: `{expected_head}`; an arm's build is flagged when it names another commit."]
+        if isinstance(expected_head, str) and expected_head
+        else []
+    )
     lines = [
         f"# SWE-bench first run — {summary['runId']}",
         "",
         f"Dataset: `{summary['dataset']}` (`{summary['split']}`), subset: {summary['total']} instances.",
         f"Cost cap: ${summary['maxCostUsd']:.2f}; reported spend: {total}.",
+        *head_line,
         "",
-        "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Resolved "
+        "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Build | Resolved "
         "| Spend | Steps | In / out tokens | Explore / edit / verify / after-fix "
         "| Failed edits | Search calls | Wall time | $/resolved | Failures | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -1231,7 +1311,7 @@ def render_markdown(summary: dict) -> str:
             status = f"failed ({arm['shortfall']})" if arm.get("shortfall") else "failed"
         lines.append(
             f"| {name} | `{arm['model']}` | {decision} | {framing} | {tools} | {overlay} "
-            f"| {arm['tier']} | "
+            f"| {arm['tier']} | {build_cell(arm.get('build'))} | "
             f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
             f"{format_token_pair(arm.get('inputTokens'), arm.get('outputTokens'))} | "
             f"{phase_steps_cell(arm.get('phases'))} | "
@@ -1246,6 +1326,20 @@ def render_markdown(summary: dict) -> str:
             "",
             f"The run failed: {short} attempted fewer instances than the sample of "
             f"{summary['total']}. This is not a complete comparison.",
+        ]
+    # A build that is not the head the run expected is the report's flag, not the run's failure:
+    # the numbers are real, they were just produced by another binary (#1166).
+    other_builds = [
+        arm.get("armId") or arm["arm"]
+        for arm in summary["arms"]
+        if isinstance(arm.get("build"), dict) and arm["build"].get("status") == "mismatch"
+    ]
+    if other_builds:
+        names = ", ".join(other_builds)
+        lines += [
+            "",
+            f"The build recorded for {names} is not the expected head `{expected_head}`: those "
+            "numbers came from another binary.",
         ]
     infra = summary.get("infraFailure")
     if infra:
@@ -1294,6 +1388,29 @@ def edit_rate_cell(failed: object, total: object) -> str:
     if total == 0:
         return f"{failed}/0"
     return f"{failed}/{total} ({100.0 * failed / total:.1f}%)"
+
+
+def build_cell(build: object) -> str:
+    """The build an arm ran, with what the row's own numbers can be traced to.
+
+    A recorded version is shown as the binary printed it; the cell says when it is not the head the
+    run expected, and an arm that recorded no build reads `absent` rather than looking like one.
+    """
+    if not isinstance(build, dict):
+        return "unknown"
+    versions = [version for version in build.get("versions") or [] if isinstance(version, str)]
+    absent = build.get("absentInstances") or []
+    recorded = ", ".join(f"`{version}`" for version in versions)
+    missing = f"absent in {len(absent)} instance" + ("" if len(absent) == 1 else "s")
+    if not versions:
+        return "absent" if build.get("status") == "absent" else "unknown"
+    if build.get("status") == "mismatch":
+        return "; ".join([f"{recorded} — not the expected head"] + ([missing] if absent else []))
+    if absent:
+        return f"{recorded}; {missing}"
+    if build.get("status") != "match":
+        return f"{recorded}; not compared"
+    return recorded
 
 
 def phase_steps_cell(phases: dict | None) -> str:
