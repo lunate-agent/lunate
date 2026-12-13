@@ -71,16 +71,20 @@ public sealed class CredentialRedactorTests
         );
         Func<string, string?> environment = Environment.Of(("MY_SEARCH_KEY", SearchKey));
         AgentSettings settings = SettingsStore.Resolve(settingsPath, environment);
-        CredentialRedactor redactor = CredentialRedactorSource.Collect(
-            AuthStore.Load(temp.File("auth.json"), Environment.Of()),
-            environment,
-            temp.Root,
-            [],
-            webSearchCredential: settings.Tools.WebSearch.Credential
-        );
-
         string workspace = temp.File("workspace");
         Directory.CreateDirectory(workspace);
+        // The session redactor is the one the host builds for both the tools and persistence, so a
+        // break in that wiring (not only in the collector) fails here.
+        CredentialRedactor redactor = HarnessFactory.CollectRedaction(
+            temp.File("auth.json"),
+            environment,
+            temp.Root,
+            workspace,
+            mcpConfigPath: temp.File("global-mcp.json"),
+            mcpAgentsConfigPath: temp.File("agents-mcp.json"),
+            providerStorePath: temp.File("providers.json"),
+            webSearchCredential: settings.Tools.WebSearch.Credential
+        );
         Session session = Session.Create(temp.File("sessions/s.jsonl"), workspace);
         session.Redactor = redactor;
         var client = new ScriptedChatClient()
