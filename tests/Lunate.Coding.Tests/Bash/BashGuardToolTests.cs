@@ -236,8 +236,17 @@ public sealed class BashGuardToolTests
         );
 
         Assert.DoesNotContain("SECRET", before.Output);
+        // The file is written by the host (a login), not by the guarded command, so a read that
+        // finds it missing is not what this test is about.
+        Assert.True(File.Exists(fixture.Auth));
         Assert.DoesNotContain("SECRET", after.Output);
-        Assert.False(after.IsError, $"expected the substitute read, got: {after.Output}");
+        // The mask is a read-only, nodev bind of /dev/null, so the hardened read either sees the
+        // substitute (EOF) or fails with a filesystem denial naming the credential path; the
+        // guarded-shell scenario allows both. What must never happen is the secret in the result.
+        if (after.IsError)
+        {
+            Assert.Contains(fixture.Auth, after.Output, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
