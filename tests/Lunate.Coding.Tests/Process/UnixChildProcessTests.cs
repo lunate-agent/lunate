@@ -106,6 +106,24 @@ public sealed class UnixChildProcessTests
         await ChildProcessProbe.AssertEventuallyDeadAsync(await watched);
     }
 
+    [Fact]
+    public async Task A_tree_killed_child_reports_the_kill_signal_as_an_exit_code()
+    {
+        SkipOnWindowsBecausePosixSpawnPinningIsPosixOnly();
+
+        using var temp = new TempDirectory();
+        var request = new ProcessRunRequest("/bin/sh", ["-c", "sleep 30"], temp.Root);
+        using Lunate.Coding.ChildProcess child = UnixChildProcess.Spawn(request);
+
+        // The tree kill reaps with waitpid, whose encoded status carries the signal in its low
+        // bits; reading the high byte alone reported a SIGKILLed child as a successful exit 0
+        // (#1156). 128 + SIGKILL is the shell's 137.
+        await child.KillTreeAsync();
+        int exit = await child.WaitForExitAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(137, exit);
+    }
+
     private static async Task<string> PidFileAsync(string pidFile)
     {
         var deadline = DateTime.UtcNow + WaitBudgets.SpawnWindow;
