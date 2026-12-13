@@ -99,7 +99,7 @@ internal sealed class RemoteTestWorkspace : IDisposable
 
     public Task<LoadedExtension> LoadAsync(
         ExtensionLoader loader,
-        ScriptedTrustPrompt? prompt = null
+        IExtensionTrustPrompt? prompt = null
     ) =>
         loader.Load(
             "remote-sample",

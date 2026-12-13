@@ -134,9 +134,11 @@ public sealed class ExtensionTrustStore
     /// The project mcp.json file record: the same per-repository/hash semantics as extension
     /// trust, kept in a distinct section so extension trust is never weakened or shared with a
     /// config file. Each of the standard project files is its own record, keyed by the config
-    /// file's path (three files in one worktree must not overwrite each other). A repository
-    /// object without the entries map — a store written by a layout that predates the keying —
-    /// cannot answer the question, so it prompts like an unknown repository.
+    /// file's path (three files in one worktree must not overwrite each other). A new worktree
+    /// inherits the decision only for the same location and exactly the same bytes; an unseen path
+    /// or changed content is a new decision. A repository object without the entries map — a store
+    /// written by a layout that predates the keying — cannot answer the question, so it prompts like
+    /// an unknown repository.
     /// </summary>
     public ExtensionTrustDecision EvaluateMcpConfig(
         string repositoryIdentity,
@@ -163,6 +165,50 @@ public sealed class ExtensionTrustStore
             skillName,
             contentHash
         );
+
+    /// <summary>
+    /// Whether this repository approved this same extension id with different bytes anywhere —
+    /// the only state in which a re-prompt may say the files changed. A first decision for an id is
+    /// not a change, even when other extensions of the repository are already trusted: nothing about
+    /// this id was approved before. A worktree stored as a flat digest predates keying by id, so it
+    /// cannot say whose bytes it approved and does not count.
+    /// </summary>
+    public bool WasApprovedWithOtherContent(
+        string repositoryIdentity,
+        string extensionId,
+        string contentHash
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryIdentity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(extensionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
+
+        JsonObject document = ReadDocument();
+        if (
+            document[RepositoriesSection] is not JsonObject repositories
+            || repositories[repositoryIdentity] is not JsonObject repository
+            || repository[WorktreesKey] is not JsonObject worktrees
+        )
+        {
+            return false;
+        }
+
+        foreach ((string _, JsonNode? node) in worktrees)
+        {
+            if (
+                node is JsonObject entries
+                && entries.TryGetPropertyValue(extensionId, out JsonNode? recorded)
+                && recorded is JsonValue value
+                && value.TryGetValue<string>(out string? recordedHash)
+                && !string.Equals(recordedHash, contentHash, StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The per-server approval record: keyed by repository identity and the canonical hash of the
@@ -616,7 +662,9 @@ public sealed class ExtensionTrustStore
     /// <summary>
     /// The project <c>mcp.json</c> record keeps its own flat shape — one config-file path per
     /// digest, never nested under a worktree — so it gets its own reader rather than sharing the
-    /// worktree-keyed one. A missing entry is the new-worktree decision it always was.
+    /// worktree-keyed one. An unseen path is a new-worktree decision only when another record for
+    /// the same standard project-config location holds exactly these bytes: trusting one file never
+    /// answers another, and trust never travels without the content that was approved.
     /// </summary>
     private ExtensionTrustDecision EvaluateFile(
         string entriesKey,
@@ -645,12 +693,67 @@ public sealed class ExtensionTrustStore
             || !recorded.TryGetValue<string>(out string? recordedHash)
         )
         {
-            return ExtensionTrustDecision.NewWorktree;
+            return TrustedAtAnotherWorktree(entries, entryKey, contentHash)
+                ? ExtensionTrustDecision.NewWorktree
+                : ExtensionTrustDecision.Prompt;
         }
 
         return string.Equals(recordedHash, contentHash, StringComparison.Ordinal)
             ? ExtensionTrustDecision.Trusted
             : ExtensionTrustDecision.Prompt;
+    }
+
+    /// <summary>
+    /// Whether this repository approved these exact bytes for the same standard project-config
+    /// location in another worktree. The records are keyed by the config file's full path and do not
+    /// store the worktree, so the location is the part of the path a checkout keeps: the root
+    /// <c>.mcp.json</c>, or <c>mcp.json</c> inside the <c>.lunate</c> and <c>.agents</c> directories.
+    /// Any other path only ever answers for itself.
+    /// </summary>
+    private static bool TrustedAtAnotherWorktree(
+        JsonObject entries,
+        string entryKey,
+        string contentHash
+    )
+    {
+        string location = StandardConfigLocation(entryKey);
+        foreach ((string path, JsonNode? node) in entries)
+        {
+            if (
+                string.Equals(path, entryKey, StringComparison.Ordinal)
+                || !string.Equals(StandardConfigLocation(path), location, StringComparison.Ordinal)
+            )
+            {
+                continue;
+            }
+
+            if (
+                node is JsonValue value
+                && value.TryGetValue<string>(out string? recordedHash)
+                && string.Equals(recordedHash, contentHash, StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string StandardConfigLocation(string path)
+    {
+        string fileName = Path.GetFileName(path);
+        if (string.Equals(fileName, ".mcp.json", StringComparison.Ordinal))
+        {
+            return ".mcp.json";
+        }
+
+        string? directory = Path.GetFileName(Path.GetDirectoryName(path));
+        return
+            string.Equals(fileName, "mcp.json", StringComparison.Ordinal)
+            && directory is ".lunate" or ".agents"
+            ? $"{directory}/{fileName}"
+            : path;
     }
 
     private void RecordFile(
