@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -24,6 +25,8 @@ from swebench_run_support import (  # noqa: E402
     arm_tool,
     arm_tools,
     arm_tools_flag,
+    build_commit,
+    build_record,
     decision_home_files,
     decision_model_id,
     elapsed_seconds,
@@ -39,6 +42,7 @@ from swebench_run_support import (  # noqa: E402
     provider_preset,
     record_spend,
     render_markdown,
+    same_build,
     semantic_search_enabled,
     semantic_search_home_files,
     summarize_arm,
@@ -1793,6 +1797,224 @@ class SwebenchRunSummaryTests(unittest.TestCase):
 
             self.assertEqual(1, counts["resolved"])
             self.assertEqual(["alpha__one-1"], counts["resolvedIds"])
+
+
+class SwebenchRunBuildTests(unittest.TestCase):
+    """The build each arm ran: recorded per instance, printed per arm, flagged when not the head."""
+
+    BUILD_ADAPTER = """\
+import json
+import sys
+from pathlib import Path
+
+args = sys.argv[1:]
+def value(flag):
+    return args[args.index(flag) + 1]
+
+if "--collector-preflight" in args:
+    sys.exit(0)
+
+instance = value("--instance")
+output = Path(value("--output-dir"))
+run_dir = output / value("--run-id")
+(run_dir / instance).mkdir(parents=True, exist_ok=True)
+(run_dir / instance / "trajectory.jsonl").write_text(
+    json.dumps({"type": "usage_updated", "usage": {"inputTokenCount": 1000000, "outputTokenCount": 0}, "costUsd": 0.01}) + "\\n",
+    encoding="utf-8",
+)
+(run_dir / "run.json").write_text(
+    json.dumps({"instances": [{"instanceId": instance, "exitCode": 0, "hasPatch": True, "lunateVersion": @VERSION@}]}),
+    encoding="utf-8",
+)
+(run_dir / "official-results.json").write_text(
+    json.dumps({"resolved_instances": 1, "unresolved_instances": 0, "dataset_instances": 1, "resolved_ids": [instance]}),
+    encoding="utf-8",
+)
+"""
+
+    def summary(self, rows: list[dict], expected: object = "abc1234") -> dict:
+        arm = summarize_arm("lunate", "budget", "opencode-go/budget", rows)
+        arm["armId"] = "framed"
+        arm["build"] = build_record(rows, expected)
+        return {
+            "runId": "run-1",
+            "dataset": "SWE-bench/SWE-bench_Verified",
+            "split": "test",
+            "total": len(rows),
+            "maxCostUsd": 4.0,
+            "totalSpendUsd": 0.05,
+            "expectedHead": expected,
+            "capReached": False,
+            "arms": [arm],
+        }
+
+    def rows(self, *versions: object) -> list[dict]:
+        return [
+            {
+                "instanceId": f"alpha__one-{index}",
+                "resolved": True,
+                "spendUsd": 0.05,
+                "steps": 3,
+                "decisionSteps": 0,
+                "seconds": 10.0,
+                "failure": None,
+                "lunateVersion": version,
+            }
+            for index, version in enumerate(versions, start=1)
+        ]
+
+    def run_harness(self, root: Path, version: str | None, *extra: str) -> None:
+        """Write a one-instance definition and run the Lunate arm, then a merge over it."""
+        (root / "instances.txt").write_text("alpha__one-1\n", encoding="utf-8")
+        (root / "run.json").write_text(
+            json.dumps(
+                {
+                    "dataset": "SWE-bench/SWE-bench_Verified",
+                    "split": "test",
+                    "instancesFile": "instances.txt",
+                    "limits": {"maxCostUsd": 2, "maxTimeSeconds": 60},
+                    "instanceTimeoutSeconds": 60,
+                    "models": [
+                        {
+                            "tier": "budget",
+                            "id": "opencode-go/deepseek-v4.1-flash",
+                            "credential": "FAKE_KEY",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        adapter = root / "fake_adapter.py"
+        adapter.write_text(
+            self.BUILD_ADAPTER.replace("@VERSION@", json.dumps(version)), encoding="utf-8"
+        )
+        binary = root / "lunate"
+        binary.write_bytes(b"\x7fELF" + b"\x00" * 64)
+        binary.chmod(0o755)
+        commands = [
+            [
+                "--arm",
+                "lunate",
+                "--adapter",
+                str(adapter),
+                "--lunate-bin",
+                str(binary),
+                # The fake adapter runs no container, so there is no image to remove.
+                "--keep-images",
+                *extra,
+            ],
+            ["--arm", "merge"],
+        ]
+        for command in commands:
+            code = swebench_run.main(
+                [
+                    "--config",
+                    str(root / "run.json"),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root / "summary"),
+                    "--run-id",
+                    "run-build",
+                    *command,
+                ]
+            )
+            self.assertEqual(0, code)
+
+    def test_the_report_prints_the_build_each_arm_ran(self) -> None:
+        rows = self.rows("0.9.0+abc1234", "0.9.0+abc1234")
+
+        record = build_record(rows, "abc1234")
+        markdown = render_markdown(self.summary(rows))
+        _, rendered = table_rows(markdown)
+
+        self.assertEqual("match", record["status"])
+        self.assertEqual("0.9.0+abc1234", rendered[0]["Build"].strip("`"))
+        self.assertIn("Expected head: `abc1234`", markdown)
+        self.assertNotIn("not the expected head", markdown)
+
+    def test_a_build_from_another_commit_is_flagged(self) -> None:
+        rows = self.rows("0.9.0+def5678")
+
+        record = build_record(rows, "abc1234")
+        markdown = render_markdown(self.summary(rows))
+        _, rendered = table_rows(markdown)
+
+        self.assertEqual("mismatch", record["status"])
+        self.assertEqual(["0.9.0+def5678"], record["versions"])
+        self.assertIn("not the expected head", rendered[0]["Build"])
+        self.assertIn(
+            "The build recorded for framed is not the expected head `abc1234`", markdown
+        )
+
+    def test_an_absent_build_is_reported_as_absent(self) -> None:
+        rows = self.rows(None)
+
+        record = build_record(rows, "abc1234")
+        _, rendered = table_rows(render_markdown(self.summary(rows)))
+
+        self.assertEqual("absent", record["status"])
+        self.assertEqual([], record["versions"])
+        self.assertNotEqual("match", record["status"])
+        self.assertEqual("absent", rendered[0]["Build"])
+
+    def test_a_build_missing_from_some_rows_is_not_a_match(self) -> None:
+        rows = self.rows("0.9.0+abc1234", None)
+
+        record = build_record(rows, "abc1234")
+        _, rendered = table_rows(render_markdown(self.summary(rows)))
+
+        self.assertEqual("partial", record["status"])
+        self.assertEqual(["alpha__one-2"], record["absentInstances"])
+        self.assertIn("absent in 1 instance", rendered[0]["Build"])
+
+    def test_the_commit_compares_by_prefix_and_a_version_without_one_never_matches(self) -> None:
+        self.assertTrue(same_build(build_commit("0.9.0+674addf5"), "674addf5a1b2c3"))
+        self.assertFalse(same_build(build_commit("0.9.0"), "674addf5"))
+
+        record = build_record(self.rows("0.9.0"), "674addf5")
+
+        self.assertEqual("mismatch", record["status"])
+
+    def test_a_run_without_an_expected_head_compares_nothing(self) -> None:
+        rows = self.rows("0.9.0+abc1234")
+
+        record = build_record(rows, None)
+        _, rendered = table_rows(render_markdown(self.summary(rows, None)))
+
+        self.assertEqual("unchecked", record["status"])
+        self.assertNotEqual("match", record["status"])
+        self.assertIn("not compared", rendered[0]["Build"])
+
+    def test_the_expected_head_travels_from_the_arm_file_to_the_merged_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            self.run_harness(root, "0.9.0+abc1234", "--expect-head", "abc1234")
+
+            arm = json.loads((root / "summary" / "run-build.lunate.json").read_text())
+            summary = json.loads((root / "summary" / "summary.json").read_text())
+            markdown = (root / "summary" / "summary.md").read_text()
+            _, rendered = table_rows(markdown)
+
+        self.assertEqual("abc1234", arm["expectedHead"])
+        self.assertEqual("match", arm["arms"][0]["build"]["status"])
+        self.assertEqual("abc1234", summary["expectedHead"])
+        self.assertEqual("0.9.0+abc1234", rendered[0]["Build"].strip("`"))
+
+    def test_a_mismatched_build_is_flagged_without_failing_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            self.run_harness(root, "0.9.0+def5678", "--expect-head", "abc1234")
+
+            summary = json.loads((root / "summary" / "summary.json").read_text())
+            markdown = (root / "summary" / "summary.md").read_text()
+
+        self.assertFalse(summary["failed"])
+        self.assertEqual("mismatch", summary["arms"][0]["build"]["status"])
+        self.assertIn("The build recorded for lunate is not the expected head", markdown)
 
 
 class SwebenchRunOrchestrationTests(unittest.TestCase):
