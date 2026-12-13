@@ -107,7 +107,9 @@ internal static class ModelProfileResolver
                 provider.Name,
                 model.Id
             );
-            endpoint = provider.UrlFor(family) ?? model.Endpoint ?? TemplateUrlFor(provider, family);
+            endpoint = provider.UrlFor(family)
+                ?? model.Endpoint
+                ?? TemplateUrlFor(provider, family);
         }
         catch (InvalidOperationException exception)
         {

@@ -76,10 +76,13 @@ as the `openai-chat` family and loading it does not rewrite the file. New writes
 
 Endpoint precedence follows the same intent: a provider entry's declared `baseUrls` URL for the
 resolved family (or its `baseUrl` for the default family) wins, otherwise the model's discovered
-`endpoint` is kept, and only then does the preset's family URL apply. A custom provider's discovered
-endpoint and redirects must stay on its configured host, scheme and port; a preset may use its
-first-party per-family endpoints. See [ADR-0029](../adr/0029-provider-api-families.md) for the
-accepted provider-family decision.
+`endpoint` is kept. Only an entry named after its kind's preset — the built-in template the setup
+wizard writes, without a user instance of its own — then applies the preset's family URL. A
+custom-named instance is refused when it declares no URL for the family the model speaks, naming
+the `baseUrls` key to add, so its credential never reaches a vendor endpoint it never named. A
+custom provider's discovered endpoint and redirects must stay on its configured host, scheme and
+port; a preset may use its first-party per-family endpoints. See
+[ADR-0029](../adr/0029-provider-api-families.md) for the accepted provider-family decision.
 
 `~/.lunate/providers.json` holds named instances: a name, the preset `kind` it uses as a template, one
 base URL per family, and a `credentialReference`. Credentials are references (`auth:` or `env:`),

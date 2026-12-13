@@ -514,10 +514,7 @@ public sealed class ModelProfileResolutionTests
 
         Assert.Equal("systemone", resolved.Model.ApiFamily);
         Assert.Equal("native", resolved.Model.ApiType);
-        Assert.Equal(
-            new Uri("https://openrouter.ai/api/v1/systemone"),
-            resolved.Model.Endpoint
-        );
+        Assert.Equal(new Uri("https://openrouter.ai/api/v1/systemone"), resolved.Model.Endpoint);
     }
 
     [Fact]
