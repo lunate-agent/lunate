@@ -44,7 +44,9 @@ Exactly one of `entryAssembly` (in-process) or `runtime` (out-of-process) is req
   `PATHEXT`, `HOME`, `USERPROFILE`, `SystemRoot`, `ComSpec`, `TEMP`, `TMP`, `TMPDIR`, `APPDATA`,
   `LOCALAPPDATA`, `LANG`) plus the pass-through names plus the `env` values. Nothing else is
   inherited; Lunate's provider keys never leak.
-- `callTimeout` — the per-call timeout in seconds for host → child requests (default 60).
+- `callTimeout` — the per-call timeout in seconds for host → child requests (default 60); it covers
+  writing the request frame and waiting for its answer, so a child that stops reading its stdin
+  cannot stretch a call past it.
 - `startup` — `background` starts the process after the interactive UI is ready; omitted starts it
   lazily on the extension's first use (a forwarded hook or a service call). A manifest that
   declares `events` is the one exception: it starts at session start, `background` or not, so its

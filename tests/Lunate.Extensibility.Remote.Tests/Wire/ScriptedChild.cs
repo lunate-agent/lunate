@@ -140,6 +140,18 @@ internal sealed class ScriptedChild : IAsyncDisposable
                     : CommandResult.Notice("pong " + request.Argument)
             );
 
+    /// <summary>
+    /// True makes every host-to-child write block until the child exits, as a child that stopped
+    /// reading its stdin does once its pipe fills. The block ignores cancellation, like a pipe
+    /// write already in progress: the host cannot withdraw it. It is set after the handshake, so
+    /// the start itself still writes normally.
+    /// </summary>
+    public bool BlockHostWrites { get; set; }
+
+    /// <summary>Completes once a blocked host write is waiting (the test's ordering signal).</summary>
+    public TaskCompletionSource WritesBlocked { get; } =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     /// <summary>The event kinds every session of this child has received, in arrival order.</summary>
     public IReadOnlyList<string> ObservedEventKinds()
     {
@@ -238,6 +250,9 @@ internal sealed class ScriptedChild : IAsyncDisposable
     {
         private readonly ScriptedChild _child;
         private readonly (InMemoryLineChannel Host, InMemoryLineChannel Guest) _pair;
+        private readonly TaskCompletionSource _blockedWrite = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
 
         public ChildSession(ScriptedChild child, ProcessSessionRequest request)
         {
@@ -285,6 +300,9 @@ internal sealed class ScriptedChild : IAsyncDisposable
         /// <summary>Ends both streams, so the host reads EOF and the child wire's loop ends.</summary>
         private void End()
         {
+            // A blocked host write ends with the process: releasing it keeps the test from
+            // leaking the writer task the kill made irrelevant.
+            _blockedWrite.TrySetResult();
             _pair.Host.DisposeAsync().AsTask().GetAwaiter().GetResult();
             _pair.Guest.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
@@ -375,8 +393,16 @@ internal sealed class ScriptedChild : IAsyncDisposable
         public ValueTask<string?> ReadErrorLineAsync(CancellationToken cancellationToken) =>
             ValueTask.FromResult<string?>(null);
 
-        public ValueTask WriteInputLineAsync(string line, CancellationToken cancellationToken) =>
-            _pair.Host.WriteLineAsync(line, cancellationToken);
+        public ValueTask WriteInputLineAsync(string line, CancellationToken cancellationToken)
+        {
+            if (_child.BlockHostWrites)
+            {
+                _child.WritesBlocked.TrySetResult();
+                return new ValueTask(_blockedWrite.Task);
+            }
+
+            return _pair.Host.WriteLineAsync(line, cancellationToken);
+        }
 
         public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
         {

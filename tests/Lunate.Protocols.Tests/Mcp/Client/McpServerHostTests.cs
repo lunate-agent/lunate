@@ -300,6 +300,48 @@ public sealed class McpServerHostTests
         Assert.False(host.Started);
     }
 
+    [Fact]
+    public async Task A_server_that_hangs_the_initial_tool_list_fails_at_the_stall_bound()
+    {
+        // The listing is part of starting, so the stall bound covers it: a server that answers the
+        // handshake and then goes silent must fail the start, not leave it pending for ever behind
+        // the host's gate (and the disposal that waits on the same gate).
+        using var temp = new TempDirectory();
+        var marker = temp.File("marker.txt");
+        var stallBound = TimeSpan.FromSeconds(5);
+        var options = McpTestEnvironment.Options(marker) with
+        {
+            Environment = new Dictionary<string, string>
+            {
+                ["LUNATE_TEST_MCP_MARKER"] = marker,
+                ["LUNATE_TEST_MCP_HANG_INITIAL_LIST"] = "1",
+            },
+        };
+        await using var host = new McpServerHost(options, stallBound);
+
+        // The caller's token is not cancelled: only the stall bound can end this start.
+        var elapsed = Stopwatch.StartNew();
+        var exception = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            host.GetToolsAsync(CancellationToken.None).AsTask()
+        );
+        elapsed.Stop();
+
+        Assert.Contains("stopped responding", exception.Message, StringComparison.Ordinal);
+        Assert.True(
+            elapsed.Elapsed < stallBound + TimeSpan.FromSeconds(15),
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"the start took {elapsed.Elapsed} before reporting the stall"
+            )
+        );
+        Assert.False(host.Started);
+
+        // The failed start leaves no child behind.
+        var pid = TestMcpServer.StartedPid(marker);
+        await TestMcpServer.WaitForProcessExitAsync(pid, TimeSpan.FromSeconds(10));
+        Assert.False(TestMcpServer.IsProcessAlive(pid));
+    }
+
     private static IReadOnlyList<string> StartedLines(string markerPath) =>
         TestMcpServer
             .MarkerLines(markerPath)
