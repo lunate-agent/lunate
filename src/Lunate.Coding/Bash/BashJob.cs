@@ -226,14 +226,7 @@ internal sealed partial class BashJob
         // gap (#1155); a job its own timeout or `bash_kill` ended has had its tree ended.
         if (!endedByUs)
         {
-            try
-            {
-                await _process.CancelAsync().ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                // The environment's kill is best effort; the completion below still settles the job.
-            }
+            await KillEnvironmentAsync().ConfigureAwait(false);
         }
 
         try
@@ -254,6 +247,26 @@ internal sealed partial class BashJob
     }
 
     private async Task KillProcessAsync()
+    {
+        await KillEnvironmentAsync().ConfigureAwait(false);
+
+        try
+        {
+            await _finished.Task.WaitAsync(SettleTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The kill itself was awaited; the pumps are bounded by the stream closing.
+        }
+    }
+
+    /// <summary>
+    /// Ends the job's tree through the environment: the handle's own kill, then the environment's
+    /// additional step. A container environment puts its container-side group kill in that step,
+    /// so a job whose shell exited on its own has to run it too — otherwise the descendant the
+    /// shell left behind keeps running inside the container after the host client is gone.
+    /// </summary>
+    private async Task KillEnvironmentAsync()
     {
         try
         {
@@ -276,15 +289,6 @@ internal sealed partial class BashJob
                 // The host tree is already gone; a container-side step that cannot prove the
                 // group gone resets its own container, so there is no second action here.
             }
-        }
-
-        try
-        {
-            await _finished.Task.WaitAsync(SettleTimeout).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            // The kill itself was awaited; the pumps are bounded by the stream closing.
         }
     }
 

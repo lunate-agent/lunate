@@ -1,5 +1,3 @@
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using Lunate.Extensibility.Abstractions;
 
@@ -557,17 +555,18 @@ public sealed class ProcessRunnerTests
         );
 
     /// <summary>
-    /// Waits for the pid a command wrote to a file to be gone. The command's own shell exits at once,
-    /// so it is usually already gone before a <see cref="ChildProcessProbe"/> could pin it: the
-    /// number in the file is the question here, and the test cancels only once the root is reaped
-    /// and the child it backgrounded is all that holds the captured pipes (#1155).
+    /// Waits until the pid a command wrote to a file has exited, observing the exit without reaping
+    /// it. The command's own shell exits at once, so it is usually already a zombie before a
+    /// <see cref="ChildProcessProbe"/> could pin it: the number in the file is the question here,
+    /// and the test cancels only once the root has exited and the child it backgrounded is all that
+    /// holds the captured pipes (#1155).
     /// </summary>
     private static async Task WaitForPidExitAsync(string pidFile)
     {
         DateTime deadline = DateTime.UtcNow + WaitBudgets.ProcessExit;
         while (true)
         {
-            if (ReadPid(pidFile) is { } pid && !IsStillRunning(pid))
+            if (ReadPid(pidFile) is { } pid && ChildProcessProbe.HasExitedUnreaped(pid))
             {
                 return;
             }
@@ -599,20 +598,6 @@ public sealed class ProcessRunnerTests
         catch (IOException)
         {
             return null;
-        }
-    }
-
-    private static bool IsStillRunning(int pid)
-    {
-        try
-        {
-            using Process process = Process.GetProcessById(pid);
-            return !process.HasExited;
-        }
-        catch (Exception exception)
-            when (exception is ArgumentException or InvalidOperationException or Win32Exception)
-        {
-            return false;
         }
     }
 

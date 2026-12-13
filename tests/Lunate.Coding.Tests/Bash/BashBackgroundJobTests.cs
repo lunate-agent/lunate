@@ -162,6 +162,28 @@ public sealed partial class BashBackgroundJobTests
     }
 
     [Fact]
+    public async Task A_command_that_ends_on_its_own_still_runs_the_environments_extra_kill()
+    {
+        // A container environment installs its container-side group kill as the background
+        // handle's extra step. A shell that exits on its own leaves a descendant inside the
+        // container, so the natural-exit path has to run that step too (#1155).
+        var process = new EndedProcess();
+        var afterKillCalls = 0;
+        BashJob job = BashJob.Start("job-1", "true", new StartedBackgroundProcess(process, () =>
+            {
+                Interlocked.Increment(ref afterKillCalls);
+                return Task.CompletedTask;
+            }), TimeSpan.Zero);
+
+        BashJobRead read = await job.ReadAsync();
+
+        Assert.Equal(1, process.CancelCalls);
+        Assert.Equal(1, Volatile.Read(ref afterKillCalls));
+        Assert.False(read.Running);
+        Assert.Equal(0, read.ExitCode);
+    }
+
+    [Fact]
     public async Task The_schema_offers_background_and_rejects_a_non_boolean_value()
     {
         using var temp = new TempDirectory();

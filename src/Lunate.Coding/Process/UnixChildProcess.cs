@@ -31,8 +31,23 @@ internal sealed class UnixChildProcess : ChildProcess
         ? (short)0x4000
         : (short)0;
     private const int OpenReadOnly = 0;
+    private const int PidTypePid = 1;
     private const int WaitNoHang = 1;
+    private const int WaitExited = 4;
     private const int SignalKill = 9;
+    private const int InterruptedSystemCall = 4;
+    private const int NoChildProcess = 10;
+    private const int SigInfoCodeOffset = 8;
+    private const int SigInfoPidOffset = 12;
+    private const int SigInfoStatusOffset = 20;
+    private const int SigInfoBufferBytes = 256;
+    private const int ChildExited = 1;
+
+    // WNOWAIT is the one wait flag whose value differs: Darwin's <sys/wait.h> uses 0x20, while
+    // glibc and musl pass the kernel's own 0x01000000. It is what leaves the root unreaped after
+    // an observed exit, so its pid — and with it the process group id it leads — stays reserved
+    // until the group has been killed (#1155).
+    private static readonly int WaitNoWait = OperatingSystem.IsLinux() ? 0x01000000 : 0x00000020;
     private static readonly TimeSpan ReapTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan WaitPoll = TimeSpan.FromMilliseconds(10);
     private static readonly System.Text.UTF8Encoding Utf8 = new(
@@ -46,6 +61,8 @@ internal sealed class UnixChildProcess : ChildProcess
     private readonly AnonymousPipeServerStream? _stdoutPipe;
     private readonly AnonymousPipeServerStream? _stderrPipe;
     private readonly AnonymousPipeServerStream? _stdinPipe;
+    private bool _exited;
+    private int _exitCode;
     private bool _reaped;
     private bool _disposed;
 
@@ -262,20 +279,50 @@ internal sealed class UnixChildProcess : ChildProcess
 
     public override async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
     {
+        var info = new byte[SigInfoBufferBytes];
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            int reaped = waitpid(_pid, out int status, WaitNoHang);
-            if (reaped == _pid)
+            if (_exited || _reaped)
             {
-                _reaped = true;
-                return status >> 8;
+                return _exitCode;
             }
 
-            if (reaped < 0)
+            // WNOWAIT observes the exit without reaping the root. A reaped pid is available to a
+            // new process, and a process that leaves the group empty while the root is a zombie
+            // cannot hand the group id to a stranger: the zombie still holds the number, so a
+            // later `kill(-pid)` can only name this command's own group (#1155).
+            int observed = waitid(PidTypePid, _pid, info, WaitExited | WaitNoHang | WaitNoWait);
+            if (observed != 0)
             {
-                _reaped = true;
+                int error = Marshal.GetLastPInvokeError();
+                if (error == InterruptedSystemCall)
+                {
+                    continue;
+                }
+
+                if (error == NoChildProcess)
+                {
+                    // Something else reaped the root, so the pid no longer reserves the group id;
+                    // there is no safe group to signal after this point.
+                    _exited = true;
+                    _exitCode = -1;
+                    _reaped = true;
+                    return -1;
+                }
+
                 return -1;
+            }
+
+            if (MemoryMarshal.Read<int>(info.AsSpan(SigInfoPidOffset)) == _pid)
+            {
+                int code = MemoryMarshal.Read<int>(info.AsSpan(SigInfoCodeOffset));
+                int status = MemoryMarshal.Read<int>(info.AsSpan(SigInfoStatusOffset));
+                _exited = true;
+                // waitid reports the exit status itself, while waitpid encoded it in the high
+                // byte; a signal-terminated child keeps the old path's 0 rather than the signal.
+                _exitCode = code == ChildExited ? status : 0;
+                return _exitCode;
             }
 
             await Task.Delay(WaitPoll, cancellationToken).ConfigureAwait(false);
@@ -286,24 +333,47 @@ internal sealed class UnixChildProcess : ChildProcess
     {
         if (_reaped)
         {
-            // The root is already reaped, so a `ps` walk from it finds nothing: a descendant that
-            // outlived the root was reparented away from it but is still in the group the root
-            // created, and the group is the only handle left on it (#1155).
-            KillOwnedGroup();
+            // The group was already killed before the root was reaped; signalling it again could
+            // name a group that received the number after the reap (#1155).
             return;
         }
 
-        ProcessRunner.KillPosixTree(_pid);
-        // The walk reaches the tree the root still parents, children before parents; the group
-        // kill reaches what the walk cannot see — a descendant that was reparented to init while
-        // the walk ran, or one whose parent had already gone (#1155).
+        if (!_exited)
+        {
+            // The walk reaches the tree the root still parents, children before parents. A root
+            // that already exited has no children to walk (they were reparented), and its zombie
+            // still reserves the group id for the signal below.
+            ProcessRunner.KillPosixTree(_pid);
+        }
+
+        // The group kill reaches what the walk cannot see — a descendant that was reparented to
+        // init while the walk ran, or one whose parent had already gone (#1155). It runs before
+        // the reap, so the group id still belongs to this command whatever the walk saw.
         KillOwnedGroup();
         var deadline = DateTime.UtcNow + ReapTimeout;
         while (DateTime.UtcNow < deadline)
         {
-            int reaped = waitpid(_pid, out _, WaitNoHang);
-            if (reaped == _pid || reaped < 0)
+            int reaped = waitpid(_pid, out int status, WaitNoHang);
+            if (reaped == _pid)
             {
+                if (!_exited)
+                {
+                    _exitCode = status >> 8;
+                    _exited = true;
+                }
+
+                _reaped = true;
+                return;
+            }
+
+            if (reaped < 0)
+            {
+                if (Marshal.GetLastPInvokeError() == InterruptedSystemCall)
+                {
+                    await Task.Delay(WaitPoll).ConfigureAwait(false);
+                    continue;
+                }
+
                 _reaped = true;
                 return;
             }
@@ -316,13 +386,13 @@ internal sealed class UnixChildProcess : ChildProcess
     /// Kills the process group this child leads. The spawn makes the child a session and group
     /// leader (<c>POSIX_SPAWN_SETSID</c>), so its pid is its group id, and the group outlives the
     /// leader while anything stays in it — a backgrounded grandchild the shell started keeps the
-    /// id after the shell is reaped. The number can be handed to another process once the leader is
-    /// reaped, which is the one way this could name a stranger; the alternative is leaving the
-    /// command's own descendants running with the captured pipes, which is what #1155 was.
+    /// id after the shell itself has exited. The leader is still unreaped here (an exited one is
+    /// left as a zombie until this point), so its number cannot have been handed to another
+    /// process and the group id cannot name a stranger (#1155).
     /// </summary>
     private void KillOwnedGroup()
     {
-        if (_pid > 0)
+        if (_pid > 0 && !_reaped)
         {
             _ = kill(-_pid, SignalKill);
         }
@@ -336,6 +406,14 @@ internal sealed class UnixChildProcess : ChildProcess
         }
 
         _disposed = true;
+        if (!_reaped && _exited)
+        {
+            // The exit was observed with WNOWAIT; the handle's owner did not need a tree kill, so
+            // reap the root here instead of leaving a zombie behind. A root that has not exited is
+            // left as before: this layer never reaps a process it has not killed or seen exit.
+            int reaped = waitpid(_pid, out _, WaitNoHang);
+            _reaped = reaped == _pid || reaped < 0;
+        }
         try
         {
             _stdin?.Dispose();
@@ -490,6 +568,9 @@ internal sealed class UnixChildProcess : ChildProcess
 
     [DllImport("libc", SetLastError = true)]
     private static extern int waitpid(int pid, out int status, int options);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int waitid(int idType, int id, [In, Out] byte[] info, int options);
 
     [DllImport("libc", SetLastError = true)]
     private static extern int kill(int pid, int signal);

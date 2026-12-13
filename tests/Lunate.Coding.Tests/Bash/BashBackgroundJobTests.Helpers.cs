@@ -106,6 +106,47 @@ public sealed partial class BashBackgroundJobTests
     private static JsonElement JobArgs(string id) =>
         JsonSerializer.SerializeToElement(new { job_id = id });
 
+    /// <summary>
+    /// A background process whose command has already ended: its streams are at end-of-file and
+    /// its exit is immediate, which is the state a natural shell exit leaves behind.
+    /// </summary>
+    private sealed class EndedProcess : IExecutionProcess
+    {
+        private readonly StreamReader _stdout;
+        private readonly StreamReader _stderr;
+
+        public int CancelCalls { get; private set; }
+
+        public int Id => 4242;
+
+        public StreamReader StandardOutput => _stdout;
+
+        public StreamReader StandardError => _stderr;
+
+        public StreamWriter? StandardInput => null;
+
+        public EndedProcess()
+        {
+            _stdout = new StreamReader(new MemoryStream());
+            _stderr = new StreamReader(new MemoryStream());
+        }
+
+        public Task<int> WaitForExitAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(0);
+
+        public ValueTask CancelAsync()
+        {
+            CancelCalls++;
+            return ValueTask.CompletedTask;
+        }
+
+        public void Dispose()
+        {
+            _stdout.Dispose();
+            _stderr.Dispose();
+        }
+    }
+
     private static JsonElement Args(string arguments) =>
         JsonDocument.Parse(arguments).RootElement.Clone();
 
