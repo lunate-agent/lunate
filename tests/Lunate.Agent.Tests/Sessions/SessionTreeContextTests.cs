@@ -92,6 +92,54 @@ public sealed class SessionTreeContextTests
     }
 
     [Fact]
+    public void Model_usage_entries_stay_on_the_active_parent_chain()
+    {
+        using var temp = new TempDirectory();
+        string path = temp.File("s.jsonl");
+        Session session = Session.Create(
+            path,
+            "/work",
+            new FixedTimeProvider(SessionImageTestData.Start)
+        );
+        session.AppendMessage(new ChatMessage(ChatRole.User, "one"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "two"));
+        session.AppendModelUsage("fixture-model", new SessionUsage(10, 5), null);
+        session.AppendMessage(new ChatMessage(ChatRole.User, "three"));
+
+        // The usage entry is a chain node of its own: it is on the path, and it carries the next
+        // message's parent instead of ending the chain.
+        Assert.Equal(["e_01", "e_02", "e_03", "e_04"], session.ActivePath.Select(e => e.Id));
+        Assert.Equal(["one", "two", "three"], Texts(session.ToHistory()));
+
+        Session firstLoad = Session.Load(path);
+        Session secondLoad = Session.Load(path);
+
+        Assert.Equal(["e_01", "e_02", "e_03", "e_04"], firstLoad.ActivePath.Select(e => e.Id));
+        Assert.Equal(Texts(session.ToHistory()), Texts(firstLoad.ToHistory()));
+        Assert.Equal(Texts(firstLoad.ToHistory()), Texts(secondLoad.ToHistory()));
+    }
+
+    [Fact]
+    public void A_resumed_session_whose_last_entry_is_a_model_usage_entry_keeps_its_history()
+    {
+        using var temp = new TempDirectory();
+        string path = temp.File("s.jsonl");
+        Session session = Session.Create(
+            path,
+            "/work",
+            new FixedTimeProvider(SessionImageTestData.Start)
+        );
+        session.AppendMessage(new ChatMessage(ChatRole.User, "one"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "two"));
+        session.AppendModelUsage("fixture-model", new SessionUsage(10, 5), null);
+
+        Session resumed = Session.Load(path);
+
+        Assert.Equal("e_03", resumed.ActiveLeafId);
+        Assert.Equal(["one", "two"], Texts(resumed.ToHistory()));
+    }
+
+    [Fact]
     public void A_session_with_a_cycle_in_its_chain_stops_instead_of_looping()
     {
         List<SessionEntry> entries =
@@ -147,6 +195,9 @@ public sealed class SessionTreeContextTests
     }
 
     private static string Describe(ChatMessage message) => message.Role.Value + ":" + message.Text;
+
+    private static string[] Texts(List<ChatMessage> messages) =>
+        [.. messages.Select(message => message.Text ?? string.Empty)];
 
     private static AgentHarness Harness(ScriptedChatClient client, Session session) =>
         new(

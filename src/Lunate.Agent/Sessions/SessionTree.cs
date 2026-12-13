@@ -147,6 +147,7 @@ internal static class SessionTree
         {
             SessionMessageEntry message => message.ParentId,
             SessionCompactionEntry compaction => compaction.ParentId,
+            SessionModelUsageEntry modelUsage => modelUsage.ParentId,
             SessionModelChangeEntry modelChange => modelChange.ParentId,
             SessionActiveToolsEntry activeTools => activeTools.ParentId,
             SessionPromptSectionEntry promptSection => promptSection.ParentId,
