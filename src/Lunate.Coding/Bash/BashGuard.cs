@@ -93,6 +93,11 @@ internal sealed partial class BashGuard
     private BashGuardStatus? _status;
     private string? _workspace;
 
+    /// <summary>Whether <c>auth.json</c> existed when each cached plan was resolved; null until
+    /// that plan is resolved.</summary>
+    private bool? _commandAuth;
+    private bool? _hostAuth;
+
     internal BashGuard()
         : this(GuardTarget.Resolve(), GuardProbe.Current) { }
 
@@ -121,23 +126,30 @@ internal sealed partial class BashGuard
 
     /// <summary>
     /// How the given shell is wrapped on this machine, resolved once per guard and reused (the
-    /// workspace is fixed per tool instance, and a relative denial target is anchored to it).
+    /// workspace is fixed per tool instance, and a relative denial target is anchored to it),
+    /// except when whether <c>auth.json</c> exists changes: the credential mask is a mount, so a
+    /// plan resolved while the file was absent must not outlive the login that creates it.
     /// A shell that does not exist is never wrapped: the missing shell must surface through the
     /// tool's own spawn error, not through the mechanism failing to exec it.
     /// </summary>
     internal GuardCommand Wrap(ResolvedShell shell, string workspace)
     {
         _workspace = workspace;
-        if (_command is { } command)
+        if (_command is { } command && !AuthStateChanged(_commandAuth))
         {
             return command;
         }
 
+        _status = null;
+        // Recorded before the resolution, so a credential file that appears while it runs is not
+        // mistaken for the one the plan was resolved against on the next command.
+        bool authAtResolve = _probe.FileExists(_target.AuthPath);
         _command =
             _probe.IsWindows ? UnsupportedWindows(shell)
             : !_probe.FileExists(shell.ExecutablePath) ? Unwrapped(shell, "none", notice: null)
             : _probe.IsMacOs ? ResolveMacOs(shell)
             : ResolveLinux(shell, workspace);
+        _commandAuth = authAtResolve;
         _status = Status;
         return _command;
     }
@@ -146,24 +158,32 @@ internal sealed partial class BashGuard
     /// The same guard around the host client a container environment starts (its engine), resolved
     /// separately from the shell wrap: the client is what Lunate spawns on the host, and the command
     /// inside the container is never guarded. The engine name is resolved through PATH first,
-    /// because a mechanism execs an absolute path.
+    /// because a mechanism execs an absolute path. Like the shell wrap it resolves again when the
+    /// credential file appears or disappears.
     /// </summary>
     internal GuardCommand WrapHostClient(string executable, string workspace)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executable);
-        if (_hostCommand is { } cached)
+        if (_hostCommand is { } cached && !AuthStateChanged(_hostAuth))
         {
             return cached;
         }
 
         string resolved = _probe.FindOnPath(executable) ?? executable;
         var client = new ResolvedShell(ShellKind.Sh, resolved, resolved, []);
+        bool authAtResolve = _probe.FileExists(_target.AuthPath);
         _hostCommand =
             _probe.IsWindows ? UnsupportedWindows(client)
             : _probe.IsMacOs ? ResolveMacOs(client)
             : ResolveLinux(client, workspace);
+        _hostAuth = authAtResolve;
         return _hostCommand;
     }
+
+    /// <summary>Whether <c>auth.json</c> exists now differs from when a plan was resolved against
+    /// it. A plan that recorded no state is never stale: the caller resolves one first.</summary>
+    private bool AuthStateChanged(bool? resolvedAgainst) =>
+        resolvedAgainst is { } seen && seen != _probe.FileExists(_target.AuthPath);
 
     private static string NormalizedMechanism(string mechanism) =>
         mechanism switch

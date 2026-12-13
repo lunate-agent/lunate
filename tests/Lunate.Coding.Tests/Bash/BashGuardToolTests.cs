@@ -194,6 +194,53 @@ public sealed class BashGuardToolTests
     }
 
     [Fact]
+    public async Task On_linux_a_credential_file_created_after_the_guard_resolved_is_still_masked()
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return;
+        }
+
+        using var fixture = new GuardFixture();
+        if (!fixture.GuardReady)
+        {
+            Assert.Fail(
+                $"the guard did not resolve on this Linux runner; its report: {fixture.Notice}"
+            );
+        }
+
+        // One tool, so one cached guard: the first command resolves it while there is no
+        // credential file, the way a session that starts before a login does.
+        var tool = new BashTool(
+            new Workspace(fixture.Workspace),
+            null,
+            null,
+            null,
+            new BashGuard(fixture.Target, GuardProbe.Current)
+        );
+
+        ToolResult before = await tool.ExecuteAsync(
+            CommandArgs($"cat {fixture.Auth}"),
+            Context,
+            CancellationToken.None
+        );
+        Assert.False(File.Exists(fixture.Auth));
+
+        // A login writes the credential file afterwards; the same guard must not keep the plan it
+        // resolved before that, the one a later command would read the secret through.
+        File.WriteAllText(fixture.Auth, "SECRET");
+        ToolResult after = await tool.ExecuteAsync(
+            CommandArgs($"cat {fixture.Auth}"),
+            Context,
+            CancellationToken.None
+        );
+
+        Assert.DoesNotContain("SECRET", before.Output);
+        Assert.DoesNotContain("SECRET", after.Output);
+        Assert.False(after.IsError, $"expected the substitute read, got: {after.Output}");
+    }
+
+    [Fact]
     public async Task On_macos_the_auth_store_file_is_readable_neither_plain_nor_silently()
     {
         if (!OperatingSystem.IsMacOS())

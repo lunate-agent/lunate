@@ -119,12 +119,30 @@ internal sealed partial class BashGuard
         string? bwrap = _probe.FindOnPath("bwrap");
         if (bwrap is { } found)
         {
-            (int probeExit, string probeOutput) = _probe.Run(found, [.. BwrapBase(), "/bin/true"]);
+            List<string> plan = BwrapBase(maskAuth: true);
+            (int probeExit, string probeOutput) = _probe.Run(found, [.. plan, "/bin/true"]);
+            if (probeExit != 0 && !_probe.FileExists(_target.AuthPath))
+            {
+                // bubblewrap cannot create a mount point under a read-only bind ("Can't create
+                // file <auth>: Read-only file system"), so a credential file that does not exist
+                // yet cannot be masked while the state root is bound read-only. The plan asks for
+                // the mask anyway; the mechanism's own refusal is what removes it, and only while
+                // there is no file to deny. Wrap resolves again the moment one appears, so no
+                // command ever runs against an existing auth.json through a plan resolved
+                // without the mask.
+                List<string> withoutAuthMask = BwrapBase(maskAuth: false);
+                (probeExit, probeOutput) = _probe.Run(found, [.. withoutAuthMask, "/bin/true"]);
+                if (probeExit == 0)
+                {
+                    plan = withoutAuthMask;
+                }
+            }
+
             if (probeExit == 0)
             {
                 IReadOnlyList<string> prefix =
                 [
-                    .. BwrapBase(),
+                    .. plan,
                     shell.ExecutablePath,
                     .. shell.ArgumentsPrefix,
                 ];
@@ -219,15 +237,24 @@ internal sealed partial class BashGuard
     /// allows. <c>/dev</c> is re-bound so device access behaves outside the mount namespace, and
     /// the sandbox dies with the parent so an orphaned child cannot outlive the tool call.
     /// </summary>
-    private List<string> BwrapBase()
+    /// <param name="maskAuth">Whether to mask <c>auth.json</c>. The plan asks for the mask
+    /// always; <see cref="ResolveLinux"/> replans without it only after bubblewrap itself refuses
+    /// the mount point it cannot create under the read-only state root, and only while no
+    /// credential file exists.</param>
+    private List<string> BwrapBase(bool maskAuth = true)
     {
         List<string> arguments = ["--bind", "/", "/"];
         arguments.AddRange(TargetBind("--ro-bind", _target.StateRoot));
         arguments.AddRange(TargetBind("--ro-bind", _target.Prefix));
-        if (_probe.FileExists(_target.AuthPath))
+        if (maskAuth)
         {
             // The read-deny: bind an empty file over auth.json, so reads see `/dev/null`, and
-            // writes to it land there too.
+            // writes to it land there too. It stays part of the plan whether or not the file
+            // exists yet: bubblewrap creates a missing mount point, and a guard resolved before a
+            // login must never inherit a plan without the mask for the file that login writes.
+            // The one case bubblewrap itself cannot set up — a mount point under the read-only
+            // state root — is replanned in ResolveLinux, and Wrap resolves the mask back in as
+            // soon as the file exists.
             arguments.AddRange(["--ro-bind", "/dev/null", _target.AuthPath]);
         }
 
