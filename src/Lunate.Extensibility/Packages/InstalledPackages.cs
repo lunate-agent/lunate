@@ -128,10 +128,15 @@ internal sealed class InstalledPackages
             return new InstalledPackages(storeRoot, found, broken);
         }
 
-        IEnumerable<string> directories;
+        List<string> directories;
         try
         {
-            directories = Directory.EnumerateDirectories(packages).Order(StringComparer.Ordinal);
+            // Materialise inside the try: enumeration is deferred, so the failure the store cannot
+            // distinguish would otherwise surface in the loop below, past this catch.
+            directories =
+            [
+                .. Directory.EnumerateDirectories(packages).Order(StringComparer.Ordinal),
+            ];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

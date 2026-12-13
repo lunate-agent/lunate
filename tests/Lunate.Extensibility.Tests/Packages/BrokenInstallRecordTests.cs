@@ -91,7 +91,8 @@ public sealed class BrokenInstallRecordTests
         try
         {
             // The store cannot say which directories it owns, so an install-shaped extension must
-            // not read as hand-placed: the read reports the root itself as broken.
+            // not read as hand-placed: the read reports the root itself as broken. The read
+            // enumerates the root inside its guard, so a deferred enumeration cannot escape it.
             BrokenInstallRecord broken = Assert.Single(InstalledPackages.Read(store).Broken);
             Assert.Equal(packages, broken.RecordPath);
             Assert.Contains("packages directory", broken.Reason, StringComparison.Ordinal);
