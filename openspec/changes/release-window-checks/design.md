@@ -82,6 +82,15 @@ on a push and a pull request, and no base when `GITHUB_EVENT_NAME` is `schedule`
 that was never merged is therefore still red within a day, which is what the nightly exists for (the
 same reason it keeps the path-filtered PowerShell leg honest).
 
+**The job supplies a base the change made.** `origin/main` is not a base on a push to `main`: the
+checkout puts it at the pushed head, so `manifests_moved` would see nothing moved and a change that
+moves the manifests or the region would be tolerated instead of held to the release it carries. The
+`platform` job therefore exports `GITHUB_BASE_SHA` before it runs the gate -- `github.event.before`
+on a push, `github.event.pull_request.base.sha` on a pull request, neither on the nightly -- so the
+script's `origin/main` fallback is what a local run gets, not what CI gets. `tests/scripts/
+test_verify_base.py` pins that wiring: a base that is not the change's own makes every scenario in
+the delta look green for the wrong reason.
+
 **Say what was verified.** A tolerated tree prints one line naming the release it was verified
 against and the base it was compared with, so the job log of a green window explains itself instead
 of looking like a check that did not run.
@@ -90,5 +99,8 @@ of looking like a check that did not run.
 
 - A channel update that is never merged is no longer red on a push; the nightly and the next
   release's smoke (`smoke.yml` reads the tap and the bucket back) still catch it.
-- The window's green depends on the base being the change's own base. The nightly keeps one strict
-  run per day, and the review of a channel pull request still proves the fill.
+- The window's green depends on the base being the change's own base. The `platform` job supplies
+  it (`GITHUB_BASE_SHA`) and `tests/scripts/test_verify_base.py` pins that; without it the fallback on
+  a push to `main` is the pushed head, which would tolerate a channel update that never landed. The
+  nightly keeps one strict run per day, and the review of a channel pull request still proves the
+  fill.

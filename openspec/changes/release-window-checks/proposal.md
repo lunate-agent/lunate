@@ -25,7 +25,9 @@ release blocks unrelated merges until its channel update lands.
 - The gate passes the change's base to both: `scripts/verify.sh` (platform and docs profiles, from
   `GITHUB_BASE_SHA`/`origin/main`; the nightly passes none, so it stays strict),
   `scripts/tree-checks.sh` (its pushed range) and the `docs-region` job of `process.yml` (the pull
-  request's base).
+  request's base). The `platform` job supplies `GITHUB_BASE_SHA` itself — the pushed range's start on
+  a push, the base commit on a pull request — because on a push to `main` `origin/main` is the pushed
+  head, and a tree compared with itself would never be held to the release it carries.
 - `docs/dev/distribution.md` states the rule.
 
 ## Capabilities
@@ -42,9 +44,11 @@ None.
 ## Impact
 
 - `scripts/check-channel-manifests.py`, `scripts/docs-sync`, `scripts/verify.sh`,
-  `scripts/tree-checks.sh`, `.github/workflows/process.yml`, `docs/dev/distribution.md`.
-- Tests: `tests/scripts/test_fill_release_hashes.py`, `tests/scripts/test_tree_checks.py`, and the
-  `docs-sync --self-test` and `check-channel-manifests.py --self-test` cases the platform profile
-  already runs.
-- No product code, no public API, no session format, no new dependency, no workflow job or trigger
-  change: the same steps run on the same events and can still fail.
+  `scripts/tree-checks.sh`, `.github/workflows/ci.yml`, `.github/workflows/process.yml`,
+  `docs/dev/distribution.md`.
+- Tests: `tests/scripts/test_fill_release_hashes.py`, `tests/scripts/test_tree_checks.py`,
+  `tests/scripts/test_verify_base.py`, and the `docs-sync --self-test` and
+  `check-channel-manifests.py --self-test` cases the platform profile already runs.
+- No product code, no public API, no session format, no new dependency, no job, trigger or matrix
+  entry is added or removed: the same steps run on the same events and can still fail. The `platform`
+  job gains one step that exports the base the gate is judged by.

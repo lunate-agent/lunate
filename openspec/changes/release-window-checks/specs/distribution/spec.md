@@ -27,10 +27,14 @@ that strict verdict rather than pass. A tolerated region or manifest set SHALL b
 with the release it was verified against and the base it was compared with, so a green step says
 what it proved.
 
-The gate SHALL pass the change's base to both: the platform and docs profiles of `scripts/verify.sh`
-from `GITHUB_BASE_SHA` or `origin/main`, `scripts/tree-checks.sh` from its own `--base` (a push's
-range, the queue's base), and the always-on `docs-region` job from the pull request's base. The
-nightly SHALL pass none, so a channel update that was never merged is still red within a day.
+The gate SHALL pass the change's own base to both, never a revision the change itself produced.
+`scripts/verify.sh` takes it from `GITHUB_BASE_SHA`, falling back to `origin/main` when nothing is
+supplied (and to none on the nightly), so the job that runs it SHALL supply the base it judges the
+change by: the `platform` job SHALL set `GITHUB_BASE_SHA` to the pushed range's start on a push
+(`github.event.before`, never the pushed head, which `origin/main` is on `main`) and to the pull
+request's base commit on a pull request. `scripts/tree-checks.sh` takes its own `--base` (a push's
+range, the queue's base), and the always-on `docs-region` job the pull request's base. The nightly
+SHALL pass none, so a channel update that was never merged is still red within a day.
 
 #### Scenario: A push that predates a published release is not red
 
@@ -45,6 +49,22 @@ nightly SHALL pass none, so a channel update that was never merged is still red 
 - **WHEN** the two checks run with that tree's base
 - **THEN** both hold the moved manifests and region to the newest published release, so a wrong
   hash, a wrong version or a stale line fails as before
+
+#### Scenario: A push to main is judged against the commit it pushed onto
+
+- **GIVEN** a push to `main` whose tree moves `packaging/**` or the README's version region, onto a
+  base that named the previous stable release
+- **WHEN** the `platform` job runs the two checks
+- **THEN** the base it supplies is the pushed range's start, not the pushed head, so both checks see
+  the move and hold the tree to the newest published release
+
+#### Scenario: A pull request is judged against its base commit
+
+- **GIVEN** a pull request that does not move `packaging/**` or the version region, and a release
+  published after its base commit
+- **WHEN** the `platform` job runs the two checks
+- **THEN** the base it supplies is the pull request's base commit, so the release is not held against
+  a tree that predates it
 
 #### Scenario: A wrong hash fails whatever the base is
 

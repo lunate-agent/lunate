@@ -28,6 +28,11 @@
 - [x] 3.3 `.github/workflows/process.yml`: fetch the pull request's base commit and pass it to
       `docs-sync --check`.
 - [x] 3.4 `tests/scripts/test_tree_checks.py`: pin the new command line.
+- [x] 3.5 `.github/workflows/ci.yml`: the `platform` job exports `GITHUB_BASE_SHA` as the pushed
+      range's start on a push and the base commit on a pull request (neither on the nightly), so the
+      gate is not left with `origin/main`, which on a push to `main` is the pushed head.
+- [x] 3.6 `tests/scripts/test_verify_base.py`: pin that wiring, and that the platform profile runs the
+      test.
 
 ## 4. Docs, changelog and archive
 
