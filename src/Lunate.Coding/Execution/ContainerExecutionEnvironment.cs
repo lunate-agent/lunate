@@ -164,7 +164,7 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
         ArgumentException.ThrowIfNullOrWhiteSpace(request.WorkingDirectory);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string? failure = await EnsureContainerAsync().ConfigureAwait(false);
+        string? failure = await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
         if (failure is not null)
         {
             throw new ExecutionEnvironmentUnavailableException(Unavailable(failure));
@@ -206,7 +206,7 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
         ArgumentException.ThrowIfNullOrWhiteSpace(request.WorkingDirectory);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string? failure = await EnsureContainerAsync().ConfigureAwait(false);
+        string? failure = await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
         if (failure is not null)
         {
             throw new ExecutionEnvironmentUnavailableException(Unavailable(failure));
@@ -260,7 +260,7 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
     )
     {
         ArgumentNullException.ThrowIfNull(request);
-        string? failure = await EnsureContainerAsync().ConfigureAwait(false);
+        string? failure = await EnsureContainerAsync(cancellationToken).ConfigureAwait(false);
         if (failure is not null)
         {
             throw new ExecutionEnvironmentUnavailableException(Unavailable(failure));
@@ -458,11 +458,13 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
     /// <summary>
     /// One creation attempt per environment, awaited by the first command that needs it. A failed
     /// creation stays failed: a selected environment never retries itself into a host fallback, and
-    /// a new session is the way to try again.
+    /// a new session is the way to try again. The caller's token reaches the engine client, so a
+    /// cancel ends a creation that is still running — a slow image pull included — instead of
+    /// waiting out the creation timeout and creating the container anyway.
     /// </summary>
-    private async Task<string?> EnsureContainerAsync()
+    private async Task<string?> EnsureContainerAsync(CancellationToken cancellationToken)
     {
-        await _lifecycle.WaitAsync().ConfigureAwait(false);
+        await _lifecycle.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             lock (_gate)
@@ -472,10 +474,18 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
 
             if (_creation is null)
             {
-                _creation = CreateContainerAsync();
+                _creation = CreateContainerAsync(cancellationToken);
             }
 
-            return await _creation.ConfigureAwait(false);
+            try
+            {
+                return await _creation.ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await CancelCreationAsync().ConfigureAwait(false);
+                throw;
+            }
         }
         finally
         {
@@ -483,7 +493,28 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
         }
     }
 
-    private async Task<string?> CreateContainerAsync()
+    /// <summary>
+    /// The cleanup after a cancelled creation. The engine client's tree is already dead — its run
+    /// was the one the token cancelled — but <c>run -d</c> may have created the container server
+    /// side before the cancel landed, so it is removed by name. A cancelled attempt is not a failed
+    /// one: the memoised task is cleared so the next command creates the container instead of
+    /// meeting a cancelled task, while one attempt at a time still holds.
+    /// </summary>
+    private async Task CancelCreationAsync()
+    {
+        _creation = null;
+        SetStatus(ExecutionEnvironmentStatus.StartingFor(Description));
+        try
+        {
+            await RemoveContainerAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // Best effort, like disposal: the caller's cancel is what the command needs to see.
+        }
+    }
+
+    private async Task<string?> CreateContainerAsync(CancellationToken cancellationToken)
     {
         ProcessRunResult result = await _host
             .RunAsync(
@@ -506,7 +537,7 @@ internal sealed class ContainerExecutionEnvironment : IExecutionEnvironment, IAs
                     _workspace,
                     Timeout: CreationTimeout
                 ),
-                CancellationToken.None,
+                cancellationToken,
                 afterCancel: null
             )
             .ConfigureAwait(false);

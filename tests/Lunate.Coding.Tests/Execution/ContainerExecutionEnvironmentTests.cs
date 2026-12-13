@@ -364,6 +364,75 @@ public sealed class ContainerExecutionEnvironmentTests
     }
 
     [Fact]
+    public async Task Cancelling_the_first_command_cancels_the_creation_and_removes_the_container()
+    {
+        // The creation is a host run of its own: a `docker run` that is still pulling its image has
+        // to see the caller's cancel, and the command behind it must never start.
+        var host = new FakeHost { BlockCreate = true };
+        await using ContainerExecutionEnvironment environment = Environment(
+            host,
+            containerName: "lunate-test"
+        );
+        using var cancel = new CancellationTokenSource();
+
+        var elapsed = Stopwatch.StartNew();
+        Task<ProcessRunResult> run = environment.RunAsync(Request("echo hi"), cancel.Token);
+        await host.CreationStarted.Task.WaitAsync(
+            TimeSpan.FromSeconds(15),
+            TestContext.Current.CancellationToken
+        );
+        cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            run.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken)
+        );
+        elapsed.Stop();
+
+        Assert.True(
+            host.CreationCancelled.Task.IsCompleted,
+            "the creation run never saw the caller's token"
+        );
+        Assert.Contains(host.Requests, request => IsRemove(request, "lunate-test"));
+        Assert.DoesNotContain(host.Requests, IsToolCommand);
+        Assert.True(
+            elapsed.Elapsed < TimeSpan.FromSeconds(15),
+            "the cancel waited for the two-minute creation timeout instead of cancelling"
+        );
+    }
+
+    [Fact]
+    public async Task Cancelling_a_background_start_cancels_the_creation_it_waits_for()
+    {
+        // The background start takes the same creation path, so it owns the same cancel.
+        var host = new FakeHost { BlockCreate = true };
+        await using ContainerExecutionEnvironment environment = Environment(
+            host,
+            containerName: "lunate-test"
+        );
+        using var cancel = new CancellationTokenSource();
+
+        Task<StartedBackgroundProcess> start = environment.StartBackgroundAsync(
+            Request("sleep 60"),
+            cancel.Token
+        );
+        await host.CreationStarted.Task.WaitAsync(
+            TimeSpan.FromSeconds(15),
+            TestContext.Current.CancellationToken
+        );
+        cancel.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            start.WaitAsync(TimeSpan.FromSeconds(15), TestContext.Current.CancellationToken)
+        );
+
+        Assert.True(
+            host.CreationCancelled.Task.IsCompleted,
+            "the creation run never saw the caller's token"
+        );
+        Assert.Contains(host.Requests, request => IsRemove(request, "lunate-test"));
+    }
+
+    [Fact]
     public void The_environment_announces_that_it_starts_a_host_client()
     {
         ContainerExecutionEnvironment environment = Environment(new FakeHost());
@@ -449,20 +518,49 @@ public sealed class ContainerExecutionEnvironmentTests
 
         public bool CancelToolCommand { get; init; }
 
+        /// <summary>
+        /// True makes the creation run wait on its token and never finish on its own — a slow image
+        /// pull — so a test can prove the caller's cancel reaches it.
+        /// </summary>
+        public bool BlockCreate { get; init; }
+
+        /// <summary>Completes once a blocking creation run is waiting.</summary>
+        public TaskCompletionSource CreationStarted { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Completes when the blocking creation run's token fires.</summary>
+        public TaskCompletionSource CreationCancelled { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public Task<ProcessRunResult> RunAsync(
             ProcessRunRequest request,
             CancellationToken cancellationToken,
             Func<Task>? afterCancel
-        ) => RunCoreAsync(request, afterCancel);
+        ) => RunCoreAsync(request, cancellationToken, afterCancel);
 
         private async Task<ProcessRunResult> RunCoreAsync(
             ProcessRunRequest request,
+            CancellationToken cancellationToken,
             Func<Task>? afterCancel
         )
         {
             Requests.Add(request);
             if (IsCreate(request))
             {
+                if (BlockCreate)
+                {
+                    CreationStarted.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.Infinite, cancellationToken);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        CreationCancelled.TrySetResult();
+                        throw;
+                    }
+                }
+
                 return Create is { } create
                     ? create(request)
                     : new ProcessRunResult(0, "container-id", string.Empty, TimedOut: false);
