@@ -273,7 +273,6 @@ internal sealed class TrustInventory
         string storePath = seams?.StorePath ?? ExtensionHostOptions.Default.StorePath;
         var store = new ExtensionTrustStore(new ExtensionHostOptions { StorePath = storePath });
         IReadOnlyList<TrustRecord> records = store.Records(identity);
-        bool filesChanged = records.Any(record => record.Section is TrustSection.Extensions);
 
         List<PendingExtension> extensions = [];
         InstalledPackages installed = InstalledPackages.Read(storePath);
@@ -317,7 +316,12 @@ internal sealed class TrustInventory
                 }
 
                 extensions.Add(
-                    new PendingExtension(descriptor, hash, filesChanged, decision)
+                    new PendingExtension(
+                        descriptor,
+                        hash,
+                        store.WasApprovedWithOtherContent(identity, descriptor.Id, hash),
+                        decision
+                    )
                     {
                         FromPackage = provenance?.QuestionLine,
                     }

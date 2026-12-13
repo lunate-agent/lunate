@@ -66,7 +66,9 @@ public sealed partial class AgentHarness
     /// <summary>
     /// Evaluates the trigger before a model request. The estimate is UTF-8 bytes / 4 of the composed
     /// request, corrected by the last reported input-token usage when no compaction happened since;
-    /// the check is O(1) against the running byte counter. Request-local context added by the
+    /// the check is O(1) against the running byte counter. A projection batch this turn made due
+    /// lands first, so the estimate measures the request as it will be sent — stale-read notices and
+    /// mask stubs included, never the text they replace. Request-local context added by the
     /// <c>ContextBuilding</c> hook is not part of the estimate.
     /// </summary>
     private async ValueTask CompactBeforeRequestAsync(
@@ -76,6 +78,7 @@ public sealed partial class AgentHarness
         CancellationToken ct
     )
     {
+        ApplyProjectionBatchIfDue();
         int window = ResolveContextWindow();
         long current = _historyUtf8 + SystemPromptUtf8(sections);
         long estimate = _lastInputTokens is { } baseline

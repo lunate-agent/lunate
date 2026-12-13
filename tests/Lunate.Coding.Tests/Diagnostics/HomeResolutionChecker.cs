@@ -79,6 +79,13 @@ internal static class HomeResolutionChecker
             Resolution.LunateDirectory,
             "project-scoped: the worktree's `.lunate/mcp.json`, a file the repository owns"
         ),
+        // The trust store keys the standard project config files by location, and one of those
+        // locations is the repository's own `.lunate/mcp.json`: project-scoped, not the state root.
+        new(
+            "ExtensionTrustStore.cs",
+            Resolution.LunateDirectory,
+            "project-scoped: keys the worktree's own `.lunate/mcp.json` by its path"
+        ),
         new(
             "SkillScanner.cs",
             Resolution.LunateDirectory,

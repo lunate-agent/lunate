@@ -161,6 +161,81 @@ public sealed class McpConfigTrustStoreTests
     }
 
     [Fact]
+    public void A_config_added_beside_a_trusted_one_prompts_even_with_the_same_bytes()
+    {
+        using var temp = new TempDirectory();
+        var store = new ExtensionTrustStore(TestExtensions.Options(temp.Subdirectory("store")));
+
+        store.RecordMcpConfigTrusted(
+            "repo-1",
+            "/worktree/.lunate/mcp.json",
+            "approved-hash",
+            DateTimeOffset.UtcNow
+        );
+
+        // Trusting one standard project file never answers another, in the same worktree and with
+        // the same content included: each file is its own pending decision.
+        Assert.Equal(
+            ExtensionTrustDecision.Prompt,
+            store.EvaluateMcpConfig("repo-1", "/worktree/.mcp.json", "approved-hash")
+        );
+        Assert.Equal(
+            ExtensionTrustDecision.Prompt,
+            store.EvaluateMcpConfig("repo-1", "/worktree/.agents/mcp.json", "approved-hash")
+        );
+    }
+
+    [Fact]
+    public void A_new_worktree_answers_only_for_the_same_location_and_the_same_bytes()
+    {
+        using var temp = new TempDirectory();
+        var store = new ExtensionTrustStore(TestExtensions.Options(temp.Subdirectory("store")));
+
+        store.RecordMcpConfigTrusted(
+            "repo-1",
+            "/one/.lunate/mcp.json",
+            "approved-hash",
+            DateTimeOffset.UtcNow
+        );
+
+        Assert.Equal(
+            ExtensionTrustDecision.NewWorktree,
+            store.EvaluateMcpConfig("repo-1", "/two/.lunate/mcp.json", "approved-hash")
+        );
+
+        // Different bytes in the new worktree are a change nobody approved: prompt, never record.
+        Assert.Equal(
+            ExtensionTrustDecision.Prompt,
+            store.EvaluateMcpConfig("repo-1", "/two/.lunate/mcp.json", "changed-hash")
+        );
+
+        // A different file is a different decision, even when another worktree trusted its bytes.
+        Assert.Equal(
+            ExtensionTrustDecision.Prompt,
+            store.EvaluateMcpConfig("repo-1", "/two/.mcp.json", "approved-hash")
+        );
+    }
+
+    [Fact]
+    public void A_different_repository_is_never_answered_by_another()
+    {
+        using var temp = new TempDirectory();
+        var store = new ExtensionTrustStore(TestExtensions.Options(temp.Subdirectory("store")));
+
+        store.RecordMcpConfigTrusted(
+            "repo-1",
+            "/one/.mcp.json",
+            "approved-hash",
+            DateTimeOffset.UtcNow
+        );
+
+        Assert.Equal(
+            ExtensionTrustDecision.Prompt,
+            store.EvaluateMcpConfig("repo-2", "/two/.mcp.json", "approved-hash")
+        );
+    }
+
+    [Fact]
     public void A_missing_file_hashes_to_the_empty_hash() =>
         Assert.Equal(
             ExtensionTrustStore.ComputeFileContentHash(Path.Combine("no", "such", "mcp.json")),

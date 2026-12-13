@@ -286,17 +286,24 @@ public sealed partial class AgentHarness
         _danglingCalls.Remove(call);
     }
 
-    private void RepairDanglingCalls(string runId, bool cancelled)
+    private void RepairDanglingCalls(string runId, bool cancelled) =>
+        RepairDanglingCalls(runId, call => SyntheticOutput(call, cancelled));
+
+    /// <summary>
+    /// Repairs calls the run registered but never started because a run limit ended it. No tool
+    /// event goes out for them — none started — so only the mirrored history gets their result.
+    /// </summary>
+    private void RepairUnstartedCallsAtLimit(string runId, string limit) =>
+        RepairDanglingCalls(runId, call => LimitOutput(call.Name ?? string.Empty, limit));
+
+    private void RepairDanglingCalls(string runId, Func<FunctionCallContent, string> output)
     {
         foreach (FunctionCallContent call in _danglingCalls)
         {
             string callId = call.CallId ?? string.Empty;
             RecordObservation(callId, true);
             AppendHistoryMessage(
-                new ChatMessage(
-                    ChatRole.Tool,
-                    [new FunctionResultContent(callId, SyntheticOutput(call, cancelled))]
-                )
+                new ChatMessage(ChatRole.Tool, [new FunctionResultContent(callId, output(call))])
             );
         }
 
@@ -310,6 +317,9 @@ public sealed partial class AgentHarness
         cancelled
             ? $"Tool call ({toolName}) was cancelled by the user and was not executed."
             : $"Tool call ({toolName}) was not executed: the run failed. Do not retry it.";
+
+    private static string LimitOutput(string toolName, string limit) =>
+        $"Tool call ({toolName}) was not executed: the run reached its {limit} limit before it could start. Continue without it or raise the limit.";
 
     private async Task<ToolResult> RunToolAsync(
         string runId,

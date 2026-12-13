@@ -475,35 +475,62 @@ public sealed partial class ExtensionLoader
                 // A handler is a veto, never an approval: Allow changes nothing here, and only the
                 // person answering the prompt below records a decision. A global extension must
                 // not be able to say yes on the user's behalf.
-                bool filesChanged = store
-                    .Records(repositoryIdentity)
-                    .Any(record => record.Section is TrustSection.Extensions);
-                bool approved = await prompt
-                    .ApproveAsync(
-                        new ExtensionTrustRequest(descriptor, filesChanged)
-                        {
-                            FromPackage = provenance?.QuestionLine,
-                        },
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
-                if (!approved)
+                //
+                // The approval covers the bytes the question described. The directory can change
+                // while the question is open, so re-hash what would actually load: changed bytes
+                // ask again instead of being recorded against the earlier decision. A bounded
+                // number of changes refuses rather than chasing a writer forever.
+                for (int rechecks = 0; ; rechecks++)
                 {
-                    throw new ExtensionTrustDeniedException(
-                        $"extension '{descriptor.Id}' was not trusted for repository '{repositoryIdentity}'; it was not loaded. Approve the trust prompt to load it."
+                    bool filesChanged = store.WasApprovedWithOtherContent(
+                        repositoryIdentity,
+                        descriptor.Id,
+                        contentHash
                     );
-                }
+                    bool approved = await prompt
+                        .ApproveAsync(
+                            new ExtensionTrustRequest(descriptor, filesChanged)
+                            {
+                                FromPackage = provenance?.QuestionLine,
+                            },
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (!approved)
+                    {
+                        throw new ExtensionTrustDeniedException(
+                            $"extension '{descriptor.Id}' was not trusted for repository '{repositoryIdentity}'; it was not loaded. Approve the trust prompt to load it."
+                        );
+                    }
 
-                store.RecordTrusted(
-                    repositoryIdentity,
-                    worktreePath,
-                    descriptor.Id,
-                    contentHash,
-                    DateTimeOffset.UtcNow
-                );
-                return;
+                    string approvedHash = Installed.BindTrustDigest(
+                        ExtensionTrustStore.ComputeContentHash(descriptor.Directory!),
+                        provenance
+                    );
+                    if (string.Equals(approvedHash, contentHash, StringComparison.Ordinal))
+                    {
+                        store.RecordTrusted(
+                            repositoryIdentity,
+                            worktreePath,
+                            descriptor.Id,
+                            contentHash,
+                            DateTimeOffset.UtcNow
+                        );
+                        return;
+                    }
+
+                    contentHash = approvedHash;
+                    if (rechecks + 1 >= TrustRecheckLimit)
+                    {
+                        throw new ExtensionTrustDeniedException(
+                            $"extension '{descriptor.Id}' was not trusted for repository '{repositoryIdentity}': its directory kept changing while the question was shown, so no answer covers the bytes that would load. It was not loaded."
+                        );
+                    }
+                }
         }
     }
+
+    private const int TrustRecheckLimit = 3;
 
     private IReadOnlyCollection<string> GlobalLoadedIds() =>
         [
