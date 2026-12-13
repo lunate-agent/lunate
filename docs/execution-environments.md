@@ -178,6 +178,10 @@ measured the reason this matters: the host-side tree kill alone left `sleep 4271
 container, while killing the reported process group removed it. Cancel therefore ends the command in
 both places, not only the host client.
 
+Cancelling the session's first command also cancels the container creation, an image pull
+included: the engine client is tree-killed, a container the engine had already created is removed by
+name, and the command never starts. The next command creates the container again.
+
 ## Platform support
 
 Only what has been measured is claimed. The same absolute-path mount is the intended shape on Linux
