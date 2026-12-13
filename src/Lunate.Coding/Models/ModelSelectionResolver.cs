@@ -135,7 +135,20 @@ internal static class ModelSelectionResolver
     {
         ProviderPreset preset = ProviderPresets.Find(kind)
             ?? throw new InvalidOperationException($"Unknown provider kind '{kind}'.");
-        return new ProviderEntry(preset.Id, preset.Id, preset.BaseUrl, $"auth:{preset.Id}");
+        // The no-instance path is the built-in template: it declares every family URL the preset
+        // does, so a preset family (System One among them) still routes without a user entry. A
+        // configured entry stays limited to its own declarations (#1162).
+        Dictionary<ProviderApiFamily, Uri> baseUrls = preset.Families.ToDictionary(
+            static family => family,
+            family => preset.UrlFor(family) ?? preset.BaseUrl
+        );
+        return new ProviderEntry(
+            preset.Id,
+            preset.Id,
+            preset.BaseUrl,
+            $"auth:{preset.Id}",
+            BaseUrls: baseUrls
+        );
     }
 
     private static string SelectionProfileName(

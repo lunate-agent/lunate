@@ -127,6 +127,32 @@ public sealed class ModelSelectionResolverTests
         Assert.Contains("qualified id", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void A_preset_family_routes_on_the_no_instance_default_provider()
+    {
+        using var temp = new TempDirectory();
+        ModelCatalog catalog = Catalog(
+            temp,
+            """
+            { "id": "openrouter/typesafe/jev-1.14", "provider": "openrouter",
+              "wireId": "typesafe/jev-1.14", "contextWindow": 65536,
+              "supportsTools": false, "supportsVision": true,
+              "apiType": "native", "apiFamily": "systemone" }
+            """
+        );
+
+        ResolvedModelProfile resolved = ModelSelectionResolver.ResolveChatModel(
+            "openrouter/typesafe/jev-1.14",
+            new AgentSettings(),
+            [],
+            catalog
+        );
+
+        Assert.Equal("openrouter", resolved.Provider.Name);
+        Assert.Equal("systemone", resolved.Model.ApiFamily);
+        Assert.Equal(new Uri("https://openrouter.ai/api/v1/systemone"), resolved.Model.Endpoint);
+    }
+
     private static AgentSettings Settings(
         IReadOnlyList<string> profiles,
         IReadOnlyDictionary<string, string> usages
