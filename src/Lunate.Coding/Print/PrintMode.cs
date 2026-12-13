@@ -883,7 +883,8 @@ internal static class PrintMode
             workspace.WorktreeRoot,
             options.McpConfigPath,
             options.McpAgentsConfigPath,
-            AuthStore.ProviderStoreFilePath(options.AuthPath)
+            AuthStore.ProviderStoreFilePath(options.AuthPath),
+            settings.Tools.WebSearch.Credential
         );
         WebSearchConfiguration webSearch = HarnessFactory.CreateWebSearch(
             settings,

@@ -192,6 +192,46 @@ public sealed class WizardModelCheckWireTests
     }
 
     [Fact]
+    public async Task A_query_placed_credential_survives_neither_raw_nor_encoded_in_a_failure_detail()
+    {
+        using var temp = new TempDirectory();
+        // A query-placed credential is escaped into the request URI, so an error that echoes the
+        // URI carries the encoded form: replacing only the raw value would leave the whole key in
+        // the recorded detail, which the notice and the summary print.
+        const string Key = "abc/def +ghi";
+        var wire = new FailingWire(request => new HttpRequestException(
+            $"request {request.RequestUri!.AbsoluteUri} failed"
+        ));
+        ModelCatalog catalog = ModelCatalog.Load(temp.File("models.json"));
+        SetupWizardModel wizard = CustomWizard(
+            "relay",
+            "http://127.0.0.1:11434/v1",
+            "test-model",
+            "openai-chat",
+            new CredentialPlacement("key", CredentialPlacementTarget.Query),
+            Key
+        );
+
+        WizardCheckResult result = await WizardModelCheck.RunAsync(
+            wizard,
+            catalog,
+            wire.Factory(),
+            AuthStore.Load(temp.File("auth.json"), _ => null),
+            _ => null,
+            () => Key,
+            context: null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(WizardProgress.Failed, result.Outcome);
+        Assert.Contains(Uri.EscapeDataString(Key), wire.AbsoluteUri!, StringComparison.Ordinal);
+        string detail = result.Detail!;
+        Assert.DoesNotContain(Key, detail, StringComparison.Ordinal);
+        Assert.DoesNotContain(Uri.EscapeDataString(Key), detail, StringComparison.Ordinal);
+        Assert.Contains("[redacted]", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_compatible_openai_chat_check_sends_max_tokens()
     {
         using var temp = new TempDirectory();
@@ -262,7 +302,9 @@ public sealed class WizardModelCheckWireTests
         string providerId,
         string endpoint,
         string modelId,
-        string family
+        string family,
+        CredentialPlacement? placement = null,
+        string key = "sk-test"
     )
     {
         var wizard = new SetupWizardModel();
@@ -273,11 +315,11 @@ public sealed class WizardModelCheckWireTests
                 Region: null,
                 Endpoint: new Uri(endpoint),
                 ApiFamily: family,
-                Placement: CredentialPlacement.Bearer,
+                Placement: placement ?? CredentialPlacement.Bearer,
                 ModelsUrl: null
             )
         );
-        wizard.RecordCredential(new WizardCredentialChoice(providerId, Key: "sk-test"));
+        wizard.RecordCredential(new WizardCredentialChoice(providerId, Key: key));
         wizard.RecordModel(new WizardModelChoice(modelId, family));
         return wizard;
     }
@@ -336,6 +378,37 @@ public sealed class WizardModelCheckWireTests
     private const string GeminiCompletion = """
         {"candidates":[{"content":{"parts":[{"text":"OK"}],"role":"model"},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5,"candidatesTokenCount":1,"totalTokenCount":6}}
         """;
+
+    /// <summary>A wire whose transport throws, naming the request URI as a provider may.</summary>
+    private sealed class FailingWire(Func<HttpRequestMessage, Exception> failure)
+    {
+        public string? AbsoluteUri { get; private set; }
+
+        public ChatClientFactory Factory()
+        {
+            var factory = new ChatClientFactory(
+                NullLoggerFactory.Instance,
+                enableOpenTelemetry: false
+            );
+            factory.BaseTransportFactory = () => new FailingHandler(this, failure);
+            return factory;
+        }
+
+        private sealed class FailingHandler(
+            FailingWire wire,
+            Func<HttpRequestMessage, Exception> failure
+        ) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(
+                HttpRequestMessage request,
+                CancellationToken cancellationToken
+            )
+            {
+                wire.AbsoluteUri = request.RequestUri!.AbsoluteUri;
+                return Task.FromException<HttpResponseMessage>(failure(request));
+            }
+        }
+    }
 
     /// <summary>The wire the factory's transport finally reaches: every request, in order.</summary>
     private sealed class CapturedWire(string response)

@@ -445,9 +445,7 @@ internal static class WizardModelCheck
     }
 
     private static string Redact(string reason, string? credential) =>
-        credential is { Length: > 0 }
-            ? reason.Replace(credential, "[redacted]", StringComparison.Ordinal)
-            : reason;
+        RedactedText.Replace(reason, credential);
 
     /// <summary>
     /// The chat model check's failure detail: the model id, the API family it was sent on and the
