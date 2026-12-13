@@ -521,6 +521,12 @@ platform_checks() {
     fi
   done
 
+  # The install roundtrip in the full profile sets LUNATE_INSTALL_BASE_URL to a local fixture, so it
+  # proves the seam and never the default. The base a plain `sh install.sh` / `irm | iex` call falls back
+  # to is the distribution spec's contract, so the two installers and the spec are compared here (#1165).
+  step "install contract"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_install_contract.py"
+
   step "channel manifest guard self-test"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_published_release.py"
   python3 "${SCRIPT_DIR}/check-channel-manifests.py" --self-test
