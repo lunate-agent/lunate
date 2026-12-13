@@ -62,10 +62,47 @@ public sealed class HighRiskCallTests
     }
 
     [Fact]
+    public void A_docker_run_after_a_global_option_is_high_risk()
+    {
+        // An absolute source, so the mount classifier is what proves the result: a global option
+        // before `run` must not hide the subcommand from it.
+        Assert.True(IsBash($"docker --context remote run -v \"{Store}:/state\" image"));
+    }
+
+    [Fact]
+    public void A_podman_run_after_a_global_option_is_high_risk()
+    {
+        Assert.True(
+            IsBash(
+                $"podman --url tcp://example run --mount type=bind,source={Store},target=/state image"
+            )
+        );
+    }
+
+    [Fact]
+    public void A_docker_container_group_run_is_high_risk()
+    {
+        Assert.True(IsBash($"docker container run -v \"{Store}:/state\" image"));
+    }
+
+    [Fact]
+    public void A_podman_container_group_run_is_high_risk()
+    {
+        Assert.True(IsBash($"podman container run -v \"{Store}:/state\" image"));
+    }
+
+    [Fact]
     public void An_ordinary_container_mount_outside_the_state_root_is_not_high_risk()
     {
         string source = Path.Combine(Home, "other");
         Assert.False(IsBash($"docker run --volume=\"{source}:/data\" image"));
+    }
+
+    [Fact]
+    public void An_ordinary_container_mount_after_a_global_option_is_not_high_risk()
+    {
+        string source = Path.Combine(Home, "other");
+        Assert.False(IsBash($"docker --context remote run -v \"{source}:/data\" image"));
     }
 
     [Fact]

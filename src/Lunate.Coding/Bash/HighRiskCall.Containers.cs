@@ -20,14 +20,20 @@ internal static partial class HighRiskCall
         }
 
         IReadOnlyList<string> words = Words(element.GetString() ?? string.Empty);
-        for (int index = 0; index + 1 < words.Count; index++)
+        for (int index = 0; index < words.Count; index++)
         {
-            if (!IsContainerEngine(words[index]) || words[index + 1] != "run")
+            if (!IsContainerEngine(words[index]))
             {
                 continue;
             }
 
-            for (int option = index + 2; option < words.Count; option++)
+            int run = RunSubcommand(words, index + 1);
+            if (run < 0)
+            {
+                continue;
+            }
+
+            for (int option = run + 1; option < words.Count; option++)
             {
                 string argument = words[option];
                 string? mount = null;
@@ -111,6 +117,42 @@ internal static partial class HighRiskCall
         }
 
         return isBind ? source : null;
+    }
+
+    /// <summary>
+    /// The word that is the engine's <c>run</c> subcommand, or -1. Docker and Podman take global
+    /// options before the subcommand (<c>docker --context remote run</c>, <c>podman --url … run</c>)
+    /// and Docker and Podman group it under <c>container</c> (<c>docker container run</c>). The
+    /// search is deliberately conservative: an option's value can look like a subcommand, so a
+    /// word that is <c>run</c> is taken as one; when it was a value, the cost is one more approval
+    /// panel, never a missed one.
+    /// </summary>
+    private static int RunSubcommand(IReadOnlyList<string> words, int start)
+    {
+        // Two non-option words with no `run` between them: the first was an option's value and the
+        // second is another subcommand, so the command line has no `run`.
+        var values = 0;
+        for (int index = start; index < words.Count; index++)
+        {
+            string word = words[index];
+            if (word == "run")
+            {
+                return index;
+            }
+
+            if (word.Equals("container", StringComparison.Ordinal) || word.StartsWith('-'))
+            {
+                values = 0;
+                continue;
+            }
+
+            if (++values > 1)
+            {
+                return -1;
+            }
+        }
+
+        return -1;
     }
 
     private static bool IsContainerEngine(string word)
