@@ -38,6 +38,7 @@ from swebench_run_support import (
     arm_tool,
     arm_tools,
     arm_tools_flag,
+    build_record,
     decision_home_files,
     decision_model_id,
     elapsed_seconds,
@@ -309,6 +310,24 @@ def preflight_semantic_search(
         )
 
 
+def repository_head() -> str | None:
+    """The commit the checkout is at: the head a run's published binary comes from.
+
+    A run's numbers can only be traced to a build if the run says which build it expected. The
+    harness runs from the checkout that builds the binary, so that checkout's head is the default;
+    a host without git records no expected head, and the report then compares nothing rather than
+    claiming a match (#1166).
+    """
+    result = subprocess.run(
+        ["git", "-C", str(REPOSITORY), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    commit = result.stdout.strip()
+    return commit if result.returncode == 0 and commit else None
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default=str(SWEBENCH_DIR / "run.json"))
@@ -334,6 +353,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--docker", default="docker")
     parser.add_argument("--limit", type=int, help="run only the first N instances (smoke runs)")
     parser.add_argument("--resume", action="store_true", help="reuse completed Lunate instance runs")
+    parser.add_argument(
+        "--expect-head",
+        metavar="COMMIT",
+        help=(
+            "commit the run's Lunate binary is expected to have been published from, compared with "
+            "the build each arm recorded and flagged in the report when it differs (default: the "
+            "checkout's HEAD)"
+        ),
+    )
     parser.add_argument("--keep-images", action="store_true", help="do not remove an instance image afterwards")
     return parser.parse_args(argv)
 
@@ -491,6 +519,7 @@ def read_lunate_row(
         "tools": arm_tools(model),
         "printOverlay": arm_print_overlay(model),
         "seconds": elapsed_seconds(instance.get("startedAt"), instance.get("finishedAt")),
+        "lunateVersion": instance.get("lunateVersion"),
         "inputTokens": totals["inputTokens"],
         "outputTokens": totals["outputTokens"],
         "phases": totals["phases"],
@@ -555,6 +584,7 @@ def run_arm(
             "shortArms": [],
             "infraFailure": None,
             "balance": definition.get("_balance") or [],
+            "expectedHead": definition.get("_expected_head"),
             "hostArchitecture": platform.machine(),
         }
     if subset:
@@ -641,6 +671,11 @@ def run_arm(
             # the numbers; a definition without arm names keeps its tool and tier identifiers.
             arm_summary["armId"] = arm_id(model)
             arm_summary["tool"] = tool
+        # The build the arm's rows recorded, and whether it is the head the run expected: the
+        # numbers above are only traceable when the report says which binary produced them.
+        arm_summary["build"] = build_record(
+            rows_by_arm[arm_id(model)], definition.get("_expected_head")
+        )
         # The framing, the tool selection and the print overlay decide what the arm's numbers
         # mean, so they travel with them; an unframed, unrestricted, overlay-off arm records
         # none/all/off rather than nothing.
@@ -695,6 +730,9 @@ def run_arm(
         "shortArms": short_arms,
         "infraFailure": infra_failure,
         "balance": definition.get("_balance") or [],
+        # The head the run expected, so a later merge reads it from the run file rather than from
+        # whatever checkout happens to re-merge the arm files.
+        "expectedHead": definition.get("_expected_head"),
         # The line the paired gate is read against, and the paired verdict its arms produce. Both
         # travel in the run's own file as well as in the merged summary, so an arm file records
         # what its numbers mean without the other file.
@@ -728,6 +766,9 @@ def merge(summary_dir: Path, run_id: str) -> dict:
     # The merged summary re-derives each arm's shortfall against the run's sample, so a merge over
     # arm files written before the marking existed still records a short arm as failed.
     sample = int(lunate["total"])
+    # The head the run expected comes from the arm files, never from the checkout that re-merges
+    # them: a re-merge after the run's docs commits still speaks about the build the run measured.
+    expected_head = lunate.get("expectedHead") or (baseline or {}).get("expectedHead")
     short_arms = []
     for arm in arms:
         arm["attempted"] = int(arm.get("attempted") or arm.get("total") or 0)
@@ -735,6 +776,7 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         shortfall = short_sample(arm, sample)
         arm["failed"] = shortfall is not None or arm.get("infraFailure") is not None
         arm["shortfall"] = shortfall
+        arm["build"] = build_record(arm.get("instances") or [], expected_head)
         if shortfall:
             short_arms.append(arm.get("armId") or arm["tier"])
     infra = lunate.get("infraFailure") or (baseline.get("infraFailure") if baseline else None)
@@ -792,6 +834,7 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "shortArms": short_arms,
         "infraFailure": infra,
         "balance": merged_balance(lunate, baseline),
+        "expectedHead": expected_head,
         "reference": lunate.get("reference"),
         "gate": print_overlay_gate(arms),
         "arms": arms,
@@ -843,6 +886,10 @@ def main(argv: list[str] | None = None) -> int:
     infra_failure = None
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
     spends = args.arm in ("lunate", "baseline", "all") and bool(subset)
+    if spends:
+        # The head the run's binary is expected to come from: the commit the operator names, else
+        # the checkout the harness runs from. A merge pass re-reads it from the arm files instead.
+        definition["_expected_head"] = args.expect_head or repository_head()
     spending_tool = {"baseline": "mini-swe-agent"}.get(args.arm)
     spending_models = (
         [
