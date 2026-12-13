@@ -17,8 +17,9 @@ internal sealed partial class LocalExecutionEnvironment : IExecutionEnvironment
     /// How long a run keeps draining a child's captured pipes after the root process exited before
     /// it ends what the command left behind. A command that backgrounds a child and exits leaves
     /// that child holding the pipes' write ends, so end-of-file arrives only when the child ends —
-    /// a wait the run never bounded from the root's side (#1155). A descendant still writing its
-    /// own output keeps the drain; one that merely holds the pipe does not keep the call.
+    /// a wait the run never bounded from the root's side (#1155). It is one window, not one that
+    /// every read extends: a descendant that keeps writing is as unbounded as one that only holds
+    /// the pipe, and the call ends it either way.
     /// </summary>
     private static readonly TimeSpan StreamDrainGrace = TimeSpan.FromSeconds(5);
 

@@ -488,6 +488,44 @@ public sealed class ProcessRunnerTests
         await ChildProcessProbe.AssertEventuallyDeadAsync(child);
     }
 
+    [Fact]
+    public async Task A_finished_command_returns_when_the_child_it_left_behind_holds_the_pipes()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip(
+                "the detached-child fixture needs a shell that leaves a backgrounded child in its own process group"
+            );
+        }
+
+        using var temp = new TempDirectory();
+        string pidFile = temp.File("child.pid");
+        DateTime commandStarted = DateTime.Now;
+        using var window = new CancellationTokenSource();
+        Task<ProcessRunResult> execution = RunAsync(
+            temp,
+            DetachedChildRequest(temp, WaitBudgets.CommandRun)
+        );
+        Task<ChildProcess> watched = ChildProcessProbe.AwaitWrittenAsync(
+            pidFile,
+            commandStarted,
+            window.Token,
+            ProcessWatch(temp, execution)
+        );
+
+        // Neither a timeout nor a cancellation ends this one: the run's own drain grace does, and it
+        // reports the shell's exit code because the command did finish. The timeout this run carries
+        // is above the grace, so a call that only ended on its timeout would never land inside
+        // InProcess — this asserts the grace path, not the timeout (#1155).
+        ProcessRunResult result = await execution.WaitAsync(WaitBudgets.InProcess, Ct);
+        window.Cancel();
+        ChildProcess child = await watched;
+
+        Assert.False(result.TimedOut);
+        Assert.Equal(0, result.ExitCode);
+        await ChildProcessProbe.AssertEventuallyDeadAsync(child);
+    }
+
     private static async Task<ProcessRunResult> RunAsync(
         TempDirectory temp,
         ProcessRunRequest request
