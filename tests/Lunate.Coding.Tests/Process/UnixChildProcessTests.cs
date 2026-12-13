@@ -69,14 +69,22 @@ public sealed class UnixChildProcessTests
         DateTime commandStarted = DateTime.Now;
         var request = new ProcessRunRequest(
             "/bin/sh",
-            ["-c", $"sleep 300 & echo $! > '{pidFile}'"],
+            ["-c", $"sleep 300 & echo $! > '{pidFile}'; exit 7"],
             temp.Root
         );
         using Lunate.Coding.ChildProcess child = UnixChildProcess.Spawn(request);
 
-        int exit = await child.WaitForExitAsync(TestContext.Current.CancellationToken);
+        // The wait reads the exit out of <siginfo.h>, whose status sits at a different offset
+        // under glibc than under Darwin. A reader that names the wrong one reports a code nobody
+        // exited with — and a reader that asks the layout where it disagrees whether the exit
+        // happened at all never sees it. The ceiling turns that second case into a red test on
+        // this leg instead of a suite that waits out every caller's timeout, and the non-zero
+        // code pins the first (#1155).
+        int exit = await child
+            .WaitForExitAsync(TestContext.Current.CancellationToken)
+            .WaitAsync(WaitBudgets.InProcess, TestContext.Current.CancellationToken);
 
-        Assert.Equal(0, exit);
+        Assert.Equal(7, exit);
         // The root has exited but still holds its pid, which is the process group id it leads. A
         // reaped number could already belong to another process by the time the group kill runs,
         // and the kill would then name that process's group instead (#1155).

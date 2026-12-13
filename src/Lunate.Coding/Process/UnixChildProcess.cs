@@ -38,8 +38,15 @@ internal sealed class UnixChildProcess : ChildProcess
     private const int InterruptedSystemCall = 4;
     private const int NoChildProcess = 10;
     private const int SigInfoCodeOffset = 8;
-    private const int SigInfoPidOffset = 12;
-    private const int SigInfoStatusOffset = 20;
+
+    // si_code names the exit and sits in the same place in both libcs' siginfo_t; si_status does
+    // not. glibc and musl pad si_code to an eight-byte boundary with one explicit int, so the
+    // _sigchld members — si_pid, si_status — start four bytes later there than on Darwin, whose
+    // si_pid follows si_code directly. Only the status is read at this offset; whether the exit
+    // happened at all is read from si_signo, which every libc puts first. That split is deliberate:
+    // a libc that moved this field costs a wrong exit code, never a call that waits out its own
+    // timeout — which is what reading si_pid at Darwin's offset on Linux did (#1155).
+    private static readonly int SigInfoStatusOffset = OperatingSystem.IsLinux() ? 24 : 20;
     private const int SigInfoBufferBytes = 256;
     private const int ChildExited = 1;
 
@@ -314,7 +321,12 @@ internal sealed class UnixChildProcess : ChildProcess
                 return -1;
             }
 
-            if (MemoryMarshal.Read<int>(info.AsSpan(SigInfoPidOffset)) == _pid)
+            // si_signo is the first field of every libc's siginfo_t, and the wait names exactly this
+            // pid, so a signo here means this root exited: only its own SIGCHLD can be reported.
+            // The question is never asked of si_pid, whose offset differs between glibc and Darwin
+            // — asking it there read Darwin's padding on Linux, which is always 0, so an exited root
+            // looked like one that had not moved and the wait never returned (#1155).
+            if (MemoryMarshal.Read<int>(info) != 0)
             {
                 int code = MemoryMarshal.Read<int>(info.AsSpan(SigInfoCodeOffset));
                 int status = MemoryMarshal.Read<int>(info.AsSpan(SigInfoStatusOffset));
