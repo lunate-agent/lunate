@@ -851,7 +851,7 @@ def self_test():
         subprocess.run(["git", "add", "-A"], cwd=scratch, check=True)
         subprocess.run(
             ["git", "-c", "user.name=self-test", "-c", "user.email=self-test@example.com",
-             "commit", "-q", "-m", "the 0.3.0 region"],
+             "commit", "-q", "-m", "the region the base knew"],
             cwd=scratch,
             check=True,
         )
