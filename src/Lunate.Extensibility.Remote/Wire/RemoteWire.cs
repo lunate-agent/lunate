@@ -49,6 +49,16 @@ public sealed class RemoteWire : IAsyncDisposable
     private const int ErrorInternal = -32603;
     private const int ErrorCancelled = RemoteProtocol.CancelledErrorCode;
 
+    /// <summary>
+    /// How long the best-effort <c>$/cancelRequest</c> may wait for the write gate and the channel
+    /// write before the wire gives up on it. It is bounded because the write it queues behind may
+    /// never come back — a child that stopped reading its stdin blocks the frame already in flight —
+    /// while the caller's cancellation path (a call deadline, a shutdown grace, a run teardown) must
+    /// still reach its own end: the kill that follows the grace is the answer to a peer that will
+    /// not read.
+    /// </summary>
+    private static readonly TimeSpan AbandonWriteBound = TimeSpan.FromMilliseconds(250);
+
     private readonly IRemoteLineChannel _channel;
     private readonly RemoteWireOptions _options;
     private readonly object _gate = new();
@@ -152,25 +162,36 @@ public sealed class RemoteWire : IAsyncDisposable
             _pending[key] = pending;
         }
 
+        TimeSpan wait = timeout ?? _options.DefaultCallTimeout;
+        var bounded = wait != Timeout.InfiniteTimeSpan;
         try
         {
-            await WriteFrameAsync(Frame.Request(id, method, parameters(id)), cancellationToken)
+            // The call's deadline starts before the frame is written, so it covers the write too: a
+            // child that is alive but has stopped reading its stdin leaves the write pending on
+            // pipe backpressure, and a timeout that only started after it would never run.
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            if (bounded)
+            {
+                deadline.CancelAfter(wait);
+            }
+
+            CancellationToken callToken = bounded ? deadline.Token : cancellationToken;
+            await WriteFrameAsync(Frame.Request(id, method, parameters(id)), callToken)
                 .ConfigureAwait(false);
 
-            TimeSpan wait = timeout ?? _options.DefaultCallTimeout;
             Task<JsonElement?> response = pending.Task;
-            if (wait == Timeout.InfiniteTimeSpan)
+            if (callToken.CanBeCanceled)
             {
-                response = cancellationToken.CanBeCanceled
-                    ? response.WaitAsync(cancellationToken)
-                    : response;
-            }
-            else
-            {
-                response = response.WaitAsync(wait, cancellationToken);
+                response = response.WaitAsync(callToken);
             }
 
             return await response.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+            when (!cancellationToken.IsCancellationRequested && bounded)
+        {
+            await AbandonAsync(key, id).ConfigureAwait(false);
+            throw TimedOut(method, wait);
         }
         catch (OperationCanceledException)
         {
@@ -180,12 +201,7 @@ public sealed class RemoteWire : IAsyncDisposable
         catch (TimeoutException)
         {
             await AbandonAsync(key, id).ConfigureAwait(false);
-            throw new TimeoutException(
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"the extension did not answer '{method}' within {timeout ?? _options.DefaultCallTimeout}."
-                )
-            );
+            throw TimedOut(method, wait);
         }
         catch
         {
@@ -197,6 +213,14 @@ public sealed class RemoteWire : IAsyncDisposable
             throw;
         }
     }
+
+    private static TimeoutException TimedOut(string method, TimeSpan wait) =>
+        new(
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"the extension did not answer '{method}' within {wait}."
+            )
+        );
 
     /// <summary>Sends one notification (no response, no id).</summary>
     public async ValueTask NotifyAsync(
@@ -595,12 +619,14 @@ public sealed class RemoteWire : IAsyncDisposable
 
         try
         {
-            await NotifyAsync("$/cancelRequest", Frame.CanceledId(id), CancellationToken.None)
+            using var bound = new CancellationTokenSource(AbandonWriteBound);
+            await NotifyAsync("$/cancelRequest", Frame.CanceledId(id), bound.Token)
                 .ConfigureAwait(false);
         }
         catch (Exception)
         {
-            // Best effort: the connection may already be gone.
+            // Best effort: the connection may already be gone, or the write gate is held by a frame
+            // whose peer stopped reading. Either way the caller's cancellation proceeds.
         }
     }
 

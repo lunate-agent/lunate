@@ -1,4 +1,7 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
+using Lunate.Agent;
 using Lunate.Extensibility.Abstractions;
 using Lunate.Extensibility.Remote;
 
@@ -436,6 +439,42 @@ public sealed class RemoteExtensionTests
     }
 
     [Fact]
+    public async Task Session_end_still_kills_a_child_that_stopped_reading_its_stdin()
+    {
+        // A blocked event write holds the wire's write gate, so the shutdown request queues behind
+        // it and its grace token cancels the wait. The grace must still end in the tree kill:
+        // neither the abandoned call's `$/cancelRequest` nor any other cleanup may wait on a write
+        // that a child that stopped reading its stdin will never take.
+        Harness harness = Harness.Create(events: ["*"], hooks: ["tool-calling"]);
+        await harness.Extension.EnsureStartedAsync(Ct);
+        harness.Child.BlockHostWrites = true;
+
+        harness.Context.Stream.Publish(new RunStarted("run_1") { SessionId = "s_1" });
+        await harness.Child.WritesBlocked.Task.WaitAsync(TimeSpan.FromSeconds(15), Ct);
+
+        // The harness's grace; the margin covers the bounded cancel notification and scheduling.
+        var grace = TimeSpan.FromMilliseconds(300);
+        var margin = TimeSpan.FromSeconds(5);
+        var elapsed = Stopwatch.StartNew();
+        Task shutdown = harness.Extension.ShutdownAsync(Ct).AsTask();
+        await shutdown.WaitAsync(grace + margin, Ct);
+        elapsed.Stop();
+
+        Assert.True(
+            harness.Child.Killed,
+            "the child that stopped reading its stdin was not killed"
+        );
+        Assert.True(
+            elapsed.Elapsed < grace + margin,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"the shutdown took {elapsed.Elapsed}, not the {grace + margin} grace plus margin"
+            )
+        );
+        Assert.Equal(RemoteExtensionState.Stopped, harness.Extension.Status.State);
+    }
+
+    [Fact]
     public async Task Background_mode_starts_only_when_triggered()
     {
         Harness harness = Harness.Create(
@@ -705,6 +744,7 @@ public sealed class RemoteExtensionTests
             ExtensionRuntime? runtime = null,
             string[]? hooks = null,
             string[]? services = null,
+            IReadOnlyList<string>? events = null,
             Lunate.Extensibility.HookRunnerOptions? runnerOptions = null
         )
         {
@@ -729,6 +769,7 @@ public sealed class RemoteExtensionTests
                         Runtime = runtime,
                         Hooks = hooks ?? [],
                         Services = services ?? [],
+                        Events = events ?? [],
                     },
                     Directory = directory,
                     Workspace = Workspace,

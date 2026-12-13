@@ -367,4 +367,14 @@ internal static class WaitBudgets
     /// this number instead of hanging the leg.
     /// </summary>
     public static readonly TimeSpan ContainerCommand = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// How promptly a cancelled container creation has to reach the creation run and return to its
+    /// caller. It is the assertion rather than a ceiling on the wait: the fake host completes its
+    /// token at once, so the window only has to outlast a loaded runner scheduling that
+    /// continuation, and it sits far below the product's two-minute creation timeout — a cancel
+    /// that merely stopped waiting for the creation would miss this and fail instead of passing
+    /// under a ceiling wide enough to hold the run.
+    /// </summary>
+    public static readonly TimeSpan CreationCancellation = TimeSpan.FromSeconds(15);
 }
