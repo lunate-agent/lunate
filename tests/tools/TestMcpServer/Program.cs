@@ -36,6 +36,12 @@ _ = int.TryParse(
     out var startHeartbeatMs
 );
 
+// LUNATE_TEST_MCP_HANG_INITIAL_LIST=1 makes the first tools/list wait on its cancellation token
+// without ever answering, so a client meets a server that finishes `initialize` and then goes
+// silent on the listing that is part of starting.
+var hangInitialList =
+    Environment.GetEnvironmentVariable("LUNATE_TEST_MCP_HANG_INITIAL_LIST") == "1";
+
 void Mark(string line)
 {
     if (string.IsNullOrEmpty(markerPath))
@@ -219,6 +225,23 @@ if (slowListMs > 0)
         if (Interlocked.Increment(ref listCalls) > 1)
         {
             await Task.Delay(slowListMs, cancellationToken);
+        }
+
+        return new ListToolsResult();
+    };
+}
+
+if (hangInitialList)
+{
+    // The handshake answers normally, then the first tools/list waits on its cancellation token
+    // and never answers: the protocol stream goes silent with the process still alive.
+    var listCalls = 0;
+    serverOptions.Handlers.ListToolsHandler = async (_, cancellationToken) =>
+    {
+        if (Interlocked.Increment(ref listCalls) == 1)
+        {
+            Mark("initial_list_hung");
+            await Task.Delay(Timeout.Infinite, cancellationToken);
         }
 
         return new ListToolsResult();

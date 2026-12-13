@@ -232,8 +232,12 @@ public sealed class McpServerHost : IAsyncDisposable
                 )
                 .ConfigureAwait(false);
 
-            // The handshake is done: a late timer must not cancel the listing or anything after it.
-            liveness.Complete();
+            // The server just answered, so the silent window restarts here: the initial listing
+            // below is part of starting, and it is the one round trip the handshake left
+            // unbounded. Without this bound a server that answers `initialize` and then stays
+            // silent leaves the first listing — and every caller behind the gate — pending for
+            // ever. A late timer must not cancel the listing or anything after it.
+            liveness.Touch();
             listChangedRegistration = started.RegisterNotificationHandler(
                 NotificationMethods.ToolListChangedNotification,
                 (notification, token) =>
@@ -243,7 +247,10 @@ public sealed class McpServerHost : IAsyncDisposable
                 }
             );
             client = started;
-            tools = await ListToolsAsync(ct).ConfigureAwait(false);
+            tools = await ListToolsAsync(liveness.Token).ConfigureAwait(false);
+            // The listing answered: the start is done, so a late timer must not cancel anything
+            // after it.
+            liveness.Complete();
             Started = true;
         }
         catch (Exception exception)
