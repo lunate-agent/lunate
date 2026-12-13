@@ -8,6 +8,570 @@ Notable changes to Lunate, one section per release. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Added
+
+- `semantic_search` warms its index in the background at session start in every frontend, so the
+  first search no longer pays the walk and a search issued before the warm-up is ready answers from
+  the chunks already embedded and reports how far the index has got. The code chunk cap becomes the
+  user-scoped `tools.semanticSearch.maxChunks` setting (2,000 by default), a capped result says the
+  index is incomplete, `lunate index status` and `lunate index clear` report and delete this
+  workspace's cached index, and the docs state that enabling the tool uploads the workspace to the
+  embeddings provider ([ADR-0047](adr/0047-semantic-index-warm-at-session-start.md)) (#1107).
+
+- `lunate doctor` reports what a tool-backed run actually has in the current environment, not only
+  the user's setup: the bash guard a run would resolve — its mechanism, probe result and the notice a
+  run prints, including the "bubblewrap was not found … this command runs unconfined" case — the
+  built-in tool names a `-p` run is actually offered here, with a configured tool it cannot register
+  (`semantic_search` without a resolvable embeddings binding or with an unset usage credential)
+  named separately with the reason, and the home the CLI bound with whether `LUNATE_HOME` supplied
+  it. All of it appears in the text report and the `--json` object (`toolsNotOffered` carries the
+  withheld names), stays offline and secret-free, and never changes the exit code (#1115).
+
+- **The #860 fifty-instance three-arm results are committed as evidence.** The three runs'
+  per-instance rows are in `eval/swebench/runs/fifty-instance-off-baseline/summary.json` (off, 9/50,
+  $0.796574), `eval/swebench/runs/fifty-instance-on-2/summary.json` (on, 7/50, $0.718890) and
+  `eval/swebench/runs/fifty-instance-baseline-3/summary.json` (baseline, 27 attempted, 24 resolved,
+  never padded to 50), each row carrying resolved, steps, spend, tokens, wall time, the
+  `semantic_search` call count where the arm has the tool and a repository-relative `workDir`. The off
+  and on runs also commit their per-instance predictions and official reports; the baseline's were not
+  retained and its README names the two artifacts that survive rather than reconstructing the rest
+  (#1122).
+
+- **The combined view is the headline** in `eval/swebench/runs/framed-arms-1094/views.json`/`views.md`:
+  each Lunate arm on all 50 with #1105's rerun rows substituted for the instances it lost to the
+  collector defect (framed 22/50, framed-minimal 20/50, off-fresh 16/50), and the same rows on the 27
+  the baseline attempted, beside the baseline. The all-50 and baseline-27 views as the runs ran, the
+  clean 16 and the 15 collector-affected instances stay as cross-checks, and every view now carries
+  the off, on and baseline per-instance rows. The keep/remove reading keeps `semantic_search` opt-in
+  and off by default: 0 calls in 50 by both SWE-bench arms, and the doc-search hint beat the grep hint
+  17 to 15 of 25 questions (#1122).
+
+- **The committed views carry limit hits recomputed as `steps == 50`.** The harness's per-row
+  `limit` field is null in every row of every committed summary, so the previous counter could only
+  print 0. The framed run now reads framed 31, framed-minimal 25, off-fresh 35, the combined view 28,
+  27 and 38, the off arm 37 and the on arm 27, matching the card's binding Decision of 2026-12-09
+  (#1122).
+
+- **ADR-0048 records the prompt-overlay decision.** The system prompt becomes a minimal base plus a
+  class overlay (`frontier` / `standard` / `small`), an optional model-family tweak and a mode overlay
+  (interactive / `-p`), where a layer may change prompt text, the tool set and limits (the step
+  ceiling, which a shipped layer may raise and a user layer may only lower, and the meter); the
+  profile gains `promptClass` with per-known-family defaults that settings and the project may
+  override, the family tweak following the model id; overlays ship in the binary and update by
+  release, users add their own through settings or the project, and nothing is fetched from a remote
+  repository at runtime; a session records — and can print — the layers it ran with; and a shipped
+  overlay must beat the base prompt for its class in a committed, paired measurement on the doc-search
+  set and on a SWE-bench sample — the same instances or questions, one reference model per class, one
+  cost cap, the layer as the only difference — by at least 3 more resolved and at most 1 lost, in its
+  own mode for a mode overlay, for every shipped layer alike.
+  [ADR-0048](adr/0048-prompt-overlays.md) is the record, not the implementation: the meter, the
+  `-p` mode overlay and the locator land in their own cards (#1126, #1129).
+
+- **The turn meter has two independent layers.** `meter.footer` (default `true`) shows the person
+  the run's steps used and remaining, the turn's spend and the run's elapsed time
+  (`[meter] steps 3/50 · 47 left · $0.0123 · 1m02s`) as one status-footer segment after the cost
+  segment; `meter.enabled` (default **`false`**) puts the same line in the model's context,
+  appended as one transient message that never enters the history, the session or the system
+  prompt, so with it off the request is byte-for-byte the unmetered one and the cached prefix never
+  moves. A run can carry the footer meter while the model layer stays off. Both settings are
+  accepted at the user and the project scope alike, because whether the model meter runs is one of
+  the layer effects ADR-0048 decision 2 names; a project's field replaces the user's and its rows
+  compose after the user's. Spend is the turn's priced usage over the main run and its subagents,
+  with `unpriced` and `<$0.0001` following the footer's money rules (#1134).
+
+- **The meter is overlay-controlled.** `meter.text` is one template for both layers, and the
+  resolved value follows [ADR-0048](adr/0048-prompt-overlays.md)'s composition order, so a
+  class or mode overlay can switch the model layer and change its text. A user's own overlay rows
+  are settings too: `meter.overlays` maps a layer name to the `class` or `mode` it applies to and
+  the `enabled`/`text` it changes, validated at load (an unknown class or mode, a row that names
+  neither, and a row's text get the same refusal as `meter.text`), and composed after the plain
+  keys so a narrower row can correct the person's default (#1134).
+
+- **The run's prompt class selects the class rows.** `profiles.<id>.promptClass` (`frontier`,
+  `standard` or `small`, default `standard`, user or project scope) is resolved from the chat profile
+  the run selected — the profile the frontend resolved, including one picked by `--model` or `/model`
+  — and handed to the meter, so a class overlay applies to a real run rather than only to an injected
+  table and a run built on another profile never takes the configured chat usage's class. The meter
+  keeps that one class for the run: routing selects the prompt's class layer per model call and does
+  not re-resolve the meter (#1134).
+
+- **The session records the meter layers it ran with.** The run appends a `meter-layers`
+  prompt-section entry naming each contributing layer in composition order, defaulted or chosen, and
+  both layers' final on/off. A shipped default that contributes is recorded as defaulted: an
+  interactive run's footer layer is on by default, so a run that configured nothing still records
+  `meter.footer (defaulted)` rather than leaving the record empty. An explicitly set `meter.footer`
+  is a layer of its own, so a footer-only run records it too. A print run with no meter setting
+  records nothing, because it shows no footer and its model layer stays off. The entry carries no
+  meter text or per-turn numbers and adds no new entry type; `/session` prints the latest record
+  without a model call. The record is written once per distinct resolution, the convention the
+  prompt-class and `layers` records already follow: a rewind rebuilds the harness without resolving
+  anything new, and a second identical record would become the session's active leaf and move it off
+  the entry the person moved to. Because an interactive session records at composition, the record
+  leads its file — entry ids start one later and `/tree` rows sit one level deeper, with the record
+  itself drawing no row (#1134).
+
+- The same change corrects ADR-0048's Context sentence: the 1,000-token budget covers Lunate's own
+  text only, with the `AGENTS.md` chain and the project notes substituted into the base and measured
+  separately, as the record's decision 7 says (#1134).
+
+- **Routing follows the class of the profile it selects.** When the routing consumer chooses a
+  different chat profile for a model call, the prompt class is resolved and composed from that
+  routed profile before the request is sent, and the session records that class rather than the
+  profile configured before the run. A routed profile without a shipped overlay composes the base
+  prompt and records no class layer (#1111).
+
+- **The system prompt gains a `small` class overlay, and it carries the locator line.** A profile
+  may set `promptClass` to `frontier`, `standard` or `small` (absent means `standard`, which ships
+  no overlay and composes the base prompt exactly as before); the composer appends the class's
+  shipped overlay after the base template, and the 1,000-token ceiling now covers the base plus
+  every shipped overlay. The `small` overlay's first line is the doc-search eval's grep hint as
+  product text: find the file that owns the answer, then read it. `--system-prompt` still replaces
+  the whole composition and `--append-system-prompt` still appends last. Class overlays travel in
+  the binary, so a release changes them and nothing is read from disk or the network. The class
+  overlay composes on print, interactive and ACP and before any mode overlay, so an existing
+  `printOverlay` composition gains the class section before its `print` section rather than
+  instead of it. [ADR-0048](adr/0048-prompt-overlays.md) owns the decision (#1111).
+
+- **The doc-search eval has a fifth arm, `tool-off-small-class`.** Its prepared home sets the chat
+  profile's `promptClass` to `small` and names no tool, so the locator instruction reaches the model
+  through the product's composed prompt instead of the run definition's `hint`; every question row
+  and arm report now records the prompt class beside the hint and its locator (#1111).
+
+- **A session records the prompt layer it composed with.** When a class overlay contributes text,
+  the composition writes a `prompt-class` prompt section reading the class and `(chosen)` or
+  `(defaulted)` on the session it belongs to — print, interactive and ACP alike — reusing the
+  existing section entry, so the session format does not move. A class that ships no overlay and a
+  `--system-prompt` replacement record none, the entry appends only when it changes, and a resume
+  recomposes from the current binary instead of replaying it. The `prompt-class` entry is separate
+  from the mode layer's `layers` entry (#1136), so one session can carry both without either
+  replacing the other (#1111).
+
+### Changed
+
+- **The README and the install docs name the .NET 11 runtime requirement of the `dotnet tool`
+  route, and recommend the self-contained installs as the default.** `dotnet tool install --global
+  lunate` succeeds on a machine without .NET 11, and the command then exits with `You must install
+  or update .NET to run this application`; `lunate doctor` is the same framework-dependent binary,
+  so it could not explain why. The install pages now lead with the self-contained routes — the
+  install scripts, Homebrew, Scoop and winget — and
+  [the quickstart](docs/quickstart.md#install-as-a-net-tool) carries an *Install as a .NET tool*
+  section that checks `dotnet --list-runtimes`, shows the failure, and names the fix when the
+  runtime is missing. [Troubleshooting](docs/troubleshooting.md) lists that message beside its
+  cause and next step (#1114).
+
+- **The red `verify (windows-latest, 2/4)` on `main` was the semantic-search usage race `#1120` had
+  already fixed, and this pull request records the triage instead of a second change.** Run
+  `48024903481` ran commit `06775797`, which predates that fix: the leg failed in both attempts, and
+  its annotations name
+  `Lunate.Coding.Tests.SemanticSearchSessionTests.A_search_records_an_embeddings_usage_the_cost_report_shows`
+  — a search sent before the session's background warm-up published a chunk has nothing to rank, so
+  it spends no query embedding and charges the run nothing
+  ([ADR-0047](adr/0047-semantic-index-warm-at-session-start.md)), which is why `/cost` showed no
+  embeddings usage. `#1120` waits for the warm-up's cache write before the prompt, and the same job
+  on `main` at `9d0c73cd` — run `48041095818`, whose base carries it — is green, so this branch needs
+  no tree change; the fix's line is `changes/1120.md` (#1125).
+
+- **A `-p` run is composed for a mode with nobody in it, and the mode layer is selectable.** A print
+  run withholds the tools that need a person — `ask_user`, `todo`, `web_search`, `web_fetch`, any
+  `web_…` tool a source contributes, and the provider-native search that would replace the local one
+  — so a model can no longer call what no one can answer, watch or grant, and `--tools` still only
+  narrows what the mode offers. The prompt is now a base plus the `print` overlay
+  ([ADR-0048](adr/0048-prompt-overlays.md)), which merges **off by default**: the `printOverlay`
+  settings row in `~/.lunate/settings.json` turns it on by name, a `-p` run with the row composes the
+  section after the base prompt, and with the row unset (or off) a `-p` composition is the base prompt
+  byte for byte. The switch is user-settings only: a cloned repository must not change the prompt the
+  run composes, so a present `printOverlay` row in the workspace's `.lunate/settings.json` is ignored
+  — the run reports it as one warning and composes what the user chose, and the row neither selects
+  the layer nor turns the user's selection off nor refuses the run. The interactive session and ACP
+  never compose the section, and the withheld tool set is the
+  mode's own and needs no setting. The appended section defines the stop as the card asks: the
+  targeted test that reproduces the issue passes first, then the tests covering the changed files, and
+  where the repository's full suite cannot run the targeted test is the verification; after that the
+  model answers briefly and stops instead of re-reading, re-running or polishing. An invented call to
+  a withheld name is the loop's ordinary unknown-tool result rather than a question nobody answers.
+  `lunate doctor`'s print-run tool list and
+  [print mode](docs/print.md#what-a-headless-run-is-offered) name the narrowed set (#1136).
+  A print run's session also records the prompt layers it composed, in order, as a `layers`
+  prompt-section entry — `base`, then `print` when the row turned the section on — so the session
+  names what it ran with; a resume recomposes from the binary and records a changed selection, and a
+  `--system-prompt` replacement records no layer because it owns the whole prompt (#1136).
+
+- The #1044 frontier comparison is committed as evidence: on the opencode-go route both arms resolve 16 of the 25
+  instances they both ran, with Lunate at 2.76x the steps (#1139).
+
+- The #1044 frontier comparison's run definition is committed as `eval/swebench/frontier.json`, in
+  the shape of `run.json`: the `semantic-search-off` Lunate arm and the mini-swe-agent baseline on
+  `opencode-go/gpt-6-luna` over the run's 27-instance sample, with `providerBalance` naming
+  opencode-go's quota endpoint and the baseline alias's price pinned in the definition. The next
+  frontier run passes the committed definition instead of the host config that named none, so its
+  pre-flight records and prints the binding rolling window and its reset time instead of
+  `provider balance not checked`. A test runs the committed file as it stands against a canned quota
+  body — its endpoint, its arms, its 27 instances — and asserts the one request, `checked: true`,
+  the window, the reset and the log line; a second removes that endpoint while keeping the
+  opencode-go arms and asserts the provider is recorded `checked: false` with its reason in the
+  summary and the log (#1142).
+
+- **The `-p` overlay carries the workflow, in four steps.** The `print` mode section now says to
+  reproduce the problem first by running the command or the test that fails and reading its output,
+  then fix it with the smallest change that addresses what was reproduced, then verify with the
+  targeted test that reproduces the issue and then the tests over the changed files — where the
+  repository's full suite cannot run, the targeted test is the verification — and then stop when the
+  fix is verified. That last step is the #1110 stop, reworded as the fourth step rather than the
+  whole text. The section still merges off by default, still composes only in a `-p` run, and is
+  still selected only by the user settings `printOverlay` row; a project row is still ignored with
+  one warning ([print mode](docs/print.md#what-a-headless-run-is-offered), [ADR-0048](adr/0048-prompt-overlays.md)) (#1151).
+
+- **A `-p` run offers exactly `read`, `write`, `edit` and `bash`.** The mode's tool table is now an
+  allowlist instead of a denylist, so `ask_user`, `todo`, `web_search`, `web_fetch`, `bash_output`,
+  `bash_kill`, `remember`, a configured `grep`/`find`/`ls`/`semantic_search`, `generate_image`, a
+  Roslyn `cs_*` tool, every extension- or MCP-provided tool and the decision layer's `decide` are
+  not declared and not callable, whatever source contributes them. The decision profile still runs
+  approvals and routing when configured, but `decisions.tool` has no effect in `-p`: the harness is
+  not asked to add the information tool, and the prompt names only the four. A configured
+  `semantic_search` is still resolved and still refuses the startup without a bindable
+  `usages.embeddings` profile before it is withheld; `--tools` still only narrows the four.
+  `lunate doctor` follows the same table: its list is the four, and a configured tool the mode
+  withholds — `decide` included — is reported as not offered with the mode's reason instead of being
+  claimed. The `decisions.tool` row in `settings-schema.json` says so too, so the generated
+  configuration reference carries it: the row is rendered by `scripts/docs-sync`, and editing
+  `docs/settings.md` by hand leaves the page stale against the schema it mirrors. The four-step text
+  and the limit are the #1044 comparison's two findings, measured at 16 of 24 against the unframed
+  15 of 24 at 479 steps against 784
+  ([print mode](docs/print.md#what-a-headless-run-is-offered)) (#1151).
+
+- **The gate's arms, and the report its result is read on, are committed as data.**
+  `eval/swebench/print-overlay.json` names four arms — overlay on and off on
+  `opencode-go/gpt-6-luna` and on the budget model — over the 27 instances the #1044 comparison ran,
+  under one $7.50 cap, with the overlay's row written into the on arm's prepared home and recorded in
+  the per-instance row, the arm summary and the rendered report beside framing and tools. The summary
+  now carries what ADR-0048 decision 6 is read on: each arm's input/output token lanes, its steps
+  split into `explore`, `edit`, `verify` and `after-fix` with each phase's token lanes (a step is one
+  model call, so the four counts add up to the arm's steps, and the split is read from the run's own
+  event stream); the paired gains and losses against the unframed arm with the +3-resolved / at most
+  1-lost verdict, `incomplete` rather than passed for a short arm; and the reference line the
+  definition names — `1044-frontier-framed`, 16 of 24 at 479 steps, phases explore 419 -> 271, edit
+  116 -> 53, verify 44 -> 45, after-fix 166 -> 110 — printed as the reference, never as the base
+  ([ADR-0048](adr/0048-prompt-overlays.md)) (#1151).
+
+- **The gate has no result in this change, and the fourth acceptance check is reported not met.**
+  The four arms and the report its numbers are read on are committed, so the run is one command:
+  `python3 scripts/eval/swebench_run.py --config eval/swebench/print-overlay.json --arm lunate
+  --lunate-bin artifacts/linux-x64/lunate`, after `dotnet publish src/Lunate.Coding -c Release
+  -r linux-x64 --self-contained true -p:PublishSingleFile=true -o artifacts/linux-x64`; it writes the
+  on/off rows, the per-phase steps and token lanes and the ADR-0048 verdict into the run's
+  `summary.json` and `summary.md`, which are committed beside the definition. What it needs, and
+  where from: a container engine that can run the 27 official `swebench/*` `linux/amd64` images (a
+  Docker daemon, or a podman machine — on an arm64 host under QEMU, with
+  `DOTNET_EnableWriteXorExecute=0`), the official `swebench` evaluation package in the evaluating
+  interpreter, an `OPENCODE_GO_API_KEY` with the quota the $7.50 cap needs for four arms, and the
+  hours 27 instances x four arms at up to 30 minutes each take. This session has none of them, and it
+  has no access to the eval host that ran #1044. Running the committed command here, in a scratch run
+  tree, got through the offline pre-flights — all four arms resolved to catalog prices
+  (`preflight/pricing/pricing.json` names `opencode-go/deepseek-v4.1-flash` and
+  `opencode-go/gpt-6-luna` for both overlay states) — then recorded the allowance as unchecked,
+  `the credential variable 'OPENCODE_GO_API_KEY' is not set`, and stopped at the patch-collector
+  pre-flight with `unable to connect to Podman socket: ... connect: no such file or directory`: no
+  Docker daemon answers, there is no podman machine, and creating a VM is out of bounds here, so not
+  one instance ran. The resolved/lost outcome, the per-phase steps and tokens beside the unframed arm
+  and the verdict therefore stay absent, and this check stays not met until that run happens on a
+  host that has the engine and the credential and its summary is committed (#1151).
+
+### Fixed
+
+- `perf (macos-latest)` reads the head against the previous release in both measurement orders, so a
+  runner that gets busier (or quieter) across the four passes no longer reddens `main` on unchanged
+  code. Run 47501549878's two attempts failed twice at `31089fd7` — a head whose only difference from
+  the 0.9.0 release it was compared with is a docs commit — at head floors 216 and 297 ms against
+  release floors 122 and 155 ms, while a local publish of the same head measured 116 ms against the
+  release's 125 ms and the same job had measured it at 91 against 83 ms two hours earlier. The release
+  owns the first, quietest pass and each binary's floor was the faster of its two, so the drift read
+  as the head's regression; the step now fails only when the head is over the margin against the
+  release pass measured before it **and** against the release pass measured after it, and every
+  message names both order ratios ([ADR 0005's third
+  addendum](adr/0005-addendum-paired-order-verdict.md)) (#1102).
+
+- **The SWE-bench patch collector runs on the images' Python 3.6.** #1091 deferred the collector's
+  annotation with `from __future__ import annotations`, a 3.7 feature, so the images that ship 3.6 died
+  on the collector's first line with `SyntaxError: future feature annotations is not defined` and
+  recorded `patch collector failed (exit 1)` for a patch the model wrote — 15 of 50 instances on
+  `framed-arms-1094`. The return type is now a quoted string, which 3.6 never evaluates, and the
+  `subprocess.run` call names `stdout`/`stderr` pipes because `capture_output` and `text` are 3.7
+  keywords that raise `TypeError` on 3.6. The check that pins the floor parses the collector as 3.6
+  syntax and rejects the future import, an annotation that evaluates a PEP 585 subscript or a PEP 604
+  union, a module-level PEP 585 subscript and either 3.7 `subprocess` keyword, so a later convenience
+  cannot raise the floor again; it needs no interpreter, so every run enforces it. Where a 3.6
+  interpreter exists (`LUNATE_PYTHON36` or `python3.6`) the collector is executed on it, and the
+  pre-#1105 form is executed too, whose `SyntaxError` proves the interpreter's version (#1106).
+
+- **The run preflights the patch collector in each Python version of the sample.** A static check
+  pins the source, but the image's `python3` is what runs it, and the images disagree. Before the
+  first sample instance spends, `swebench_run.py` now asks the adapter for a `--collector-preflight`
+  over the whole sample: the adapter reads each image's `python3` version in that image and executes
+  the collector once in a container of each distinct version, against the image's own `/testbed` with
+  an empty baseline. A version that cannot run it, or an image whose version cannot be read, stops the
+  run before any instance and names the version, the image, the instance it came from and the
+  collector's own output; the record and evidence land under `preflight/collector/` in the run tree
+  and a `--resume` over the same sample reuses a recorded pass. No model call, patch or prediction is
+  made by the preflight, and a baseline-only or merge pass writes no collector and does not preflight
+  it (#1106).
+
+- **`verify (macos-latest, 1/2)` no longer reds on the index command tests.** The three tests wrote
+  their semantic-index cache under the temp directory's own spelling and then ran `lunate index
+  status` / `lunate index clear`, which resolve the workspace the way a session does: `Workspace`
+  canonicalizes the working directory. On macOS `TMPDIR` is `/var/folders/...`, a symlink into
+  `/private/var`, so the cache's workspace hash differed and the commands reported no cache (run
+  48004469306, red in both attempts). The tests now key the cache by the same canonical root a
+  session uses, and the local reproduction runs green through a symlinked `TMPDIR` (#1119).
+
+- **The embeddings-usage session test waits for the index warm-up before its search, so
+  `verify (windows-latest, 2/4)` no longer depends on a race.** The session starts the index warm-up
+  in the background at composition; a search that arrives before the first chunk is published has
+  nothing to rank, so by design it answers with the warm-up's progress and spends no query embedding
+  — nothing for the run to charge and nothing for `/cost` to show. The test sent its prompt right
+  after composition and relied on the warm-up winning that race, which it does on macOS but not on the
+  Windows runner's slower temp-directory walk; it now waits for the warm-up's cache write first, as
+  the warm-up test beside it already did (#1118, #1120).
+
+- The semantic index hands out its own state instead of leaving callers to rebuild it, which is the
+  one root cause behind the five red cards of 2026-12-08/09. The push that introduced the warm index
+  (`95eb5e48`, #1107, run 48004469306) failed three jobs at once: `verify-powershell (windows)`
+  (#1116, PR #1121), `verify (macos-latest, 1/2)` (#1117, PR #1119) and `verify (windows-latest,
+  2/4)` (#1118, PR #1120); `06775797` reddened two more jobs in run 48024903481, `verify
+  (windows-latest, 2/4)` (#1124, PR #1125) and `verify (macos-latest, 1/2)` (#1123, the duplicate
+  of #1117 that #1119's fix also covers). The cache key was the spelling a caller passed, so macOS's
+  `/var` → `/private/var` temp root named a second, empty cache (#1117, #1123);
+  `SemanticIndexCache.FileFor` and `FilesFor` now key by the canonical workspace root a session
+  resolves, so every spelling of a workspace is one cache.
+  The warm-up's completion was not observable, so the usage test's search ran right after
+  composition and lost the warm-up race on the slower Windows and PowerShell runners (#1116, #1118,
+  #1124); `SemanticSearchTool.Warm` now returns the background task, `HarnessFactory` and
+  `InteractiveSession` hand it out as `SemanticWarmUp`, and the test awaits it — with an embeddings
+  wire that answers slowly, so the race is lost by construction without the wait. Composition and a
+  search still never wait for the warm-up ([ADR-0047](adr/0047-semantic-index-warm-at-session-start.md))
+  (#1127).
+
+- A SWE-bench run now stops on a provider's billing or auth wall instead of spending its cap on
+  instances that read as ordinary failures: the orchestrator asks each provider for its remaining
+  balance/quota before the first instance and refuses to start below the run's cap, and an `HTTP
+  401` or `402` stops the whole selected run after the instance in flight — no later instance of
+  that arm and no baseline arm behind it starts — recorded as infrastructure at the instance, arm
+  and summary level, with `summary.md` printing it (#1133).
+
+- A `pricing` entry in a SWE-bench run definition is now the rate the run accounts at, not only the
+  rate the pre-flight reads: a decision arm's chat model (its `main` entry), its decision model and a
+  semantic-search arm's embeddings model are charged at the definition's rate from their own usage
+  records' token lanes — even on a row that carries the arm's own cost-limit event, so the spend the
+  cap compares is that rate — and the embeddings overlay states that rate, so a model priced only by
+  the definition can no longer pass the pre-flight and then record as unpriced or be charged at a
+  different catalog rate (#1132, #1135).
+
+- A SWE-bench run now resolves a price for every model its definition names — whichever `--arm` the
+  pass selects — before the first instance and refuses to start, naming the arm and the model, when
+  one has none — an explicit `pricing` entry in the run definition or the catalog/registry price, with
+  a baseline arm's entry pinning the price LiteLLM bills from and a semantic-search arm's embeddings
+  model priced from the catalog entry its aggregator overlay copies. An unpriced row no longer reads
+  as cap exhaustion: `capReached` is set only when priced spend reached the cap, and the summary
+  reports `pricedSpendUsd`, `unpricedInstances` and `capBasis` beside it, so a run that stopped for an
+  accounting reason no longer looks like a run that hit its budget — and a `--arm merge` re-derives
+  `capReached` from the priced spend its arm files carry, so an arm file written when an unpriced row
+  set the flag cannot carry a false cap into the merged summary (#1132, #1135).
+
+- **The two remote-wire cancel tests no longer wait on the runner's scheduler.**
+  `RemoteWireTests.A_call_timeout_sends_cancel_and_throws` and
+  `RemoteExtensionTests.A_cancelled_hook_call_sends_a_cancel_request_to_the_child` waited 15 s for a
+  peer's read loop to dispatch the request that observes the cancel, which is the runner's queue and
+  not the wire: the merge queue's loaded `verify (ubuntu-latest, 4/4)` shard (run 48640140819) missed
+  that window in both while the module's other 92 tests finished in the same 16 s, and the
+  `TimeoutException` the first test catches is thrown only after the wire queued the
+  `$/cancelRequest` for the call's id, so nothing was lost — only late. Both waits take the suite's
+  60 s scheduling ceiling (`tests/Lunate.Extensibility.Remote.Tests/RemoteWaitBudget.cs`), the same
+  bound `tests/Lunate.Coding.Tests/Process/WaitBudgets.cs` sizes its own waits by (#1132, #1135).
+
+- **A red `verify-powershell (windows)` leg now names the step it stopped in, and the tests a failed
+  pass named.** The bash gate has done both since #942/#948 — `report_failed_step` and
+  `report_failed_tests` in `scripts/lib.sh` put the step, its exit status and its duration, and up to
+  five failing test names, in the run's check-run annotations, because a job log on a public run
+  answers "Sign in to view logs" to anyone without an account. The PowerShell twin never grew either
+  half: `verify-powershell (windows)` went red on the push of `6a55db92` (#1137) at attempt 1 and
+  again at attempt 2 with no annotation but "Process completed with exit code 1", no failing test and
+  no phase, so the card could not be triaged from the run at all (#1143). `scripts/verify.ps1` tracks
+  the step it is in and reports the failed one from its `finally` block,
+  `scripts/verify-test-runner.ps1` carries the step and failing-test reports (tests, or a pass that
+  named none attributed by its modules and the verdict it ended with), and the twin's self-test pins
+  both (#1143).
+
+- **What that card's own red was, as far as the run's public record reaches.** Run 48674555639 failed
+  its `Verify (PowerShell)` step twice (job `149611962806`, step 898 s; job `149653852257`, step
+  1043 s), and no public
+  surface names the sub-step: the job log needs an account (`GET
+  /actions/jobs/149653852257/logs` answers 403 without one, the artifact zip 401, and the job page
+  says "Sign in to view logs"). What the record does say bounds it. The artifact each attempt uploaded
+  carries `artifacts/perf.json`, which only the startup-budget step writes, so `tools`, `build`,
+  `provider runtime assets`, `publish` and `startup budget` all passed (floor 84 ms against that leg's
+  350 ms budget; written at 23:53Z and 01:16Z). From that point the two attempts ran 470 s and 547 s,
+  against the 628 s and 618 s the twin's green legs of the same week needed. The bash shard beside them
+  spent about two minutes on everything after its test passes (`artifacts/verify-timing/`, 23:55Z to
+  23:57Z of the same run), which puts both reds in the twin's post-test block — `install script
+  (fixture release)` or one of the three packaging roundtrips, the two that restore from a source
+  (`tool` and `contract package roundtrip`) being the ones that fail without naming a test. Nothing in
+  the run names a failing test either: the check run carries only "Process completed with exit code 1."
+  and the NETSDK1236 bundle warning green twins carry too, and the card's body carries no failing-test
+  line, which `scripts/nightly-issue.sh` writes whenever the job log has one. Which of the four steps
+  it was, only the job log says — and from the next red the twin's own annotation does (#1143).
+
+- **The maintainer's job log, quoted under `## Evidence` in the card, names the step the run's public
+  record could not.** It was `tool package roundtrip`, failing on a `unzip` the Windows runner does
+  not have; the entry below is that fix (#1143).
+
+- **The red was a missing `unzip`, not a package without metadata, and the gate reads the archive
+  with what the runner has.** The maintainer's `gh run view --job 149653852257 --log` shows
+  `check-package-metadata: unzip is required to read a package; install it (Git Bash ships it)` one
+  line after `Successfully created package …feed/lunate.0.9.0.nupkg`, so the package was fine and the
+  reader was missing — and the throw that followed reported the archive nothing had opened as
+  "does not carry the package metadata a feed page needs". `scripts/package-metadata.ps1` now reads
+  the `.nupkg` with `[System.IO.Compression.ZipFile]` and hands the unpacked package to
+  `scripts/check-package-metadata.sh`, which still owns the one definition of complete metadata; the
+  script's own read — the bash gate, `release.yml`, `pack-dry-run.sh` — tries `unzip`, then bsdtar's
+  `tar -xf`, then Python 3's `zipfile` (#1147's fix, merged here), and a package no reader could open
+  names the readers it tried. An archive that cannot be read therefore says so — the package, not its
+  metadata, is the problem — and the metadata throw is only reachable once a read succeeded. The
+  twin's self-test writes
+  real package fixtures with the same API and asserts that a complete package passes, a declared
+  readme that is not packed is named as metadata, and an unreadable archive is a read failure that
+  never reads as bad metadata; `check-package-metadata.sh --self-test` gains the unreadable archive
+  case beside its incomplete ones (#1143).
+
+- **This card restores an existing requirement instead of changing one, so it carries no OpenSpec
+  change.** The behaviour it repairs is the `Windows verification twin`
+  (`openspec/specs/ci-pipeline/spec.md:153-159`), which requires `scripts/verify.ps1` to run on the
+  Windows runner and end in `verify: OK`; the package check it stopped in is the verify gate's local
+  roundtrip under `Dotnet tool package` (`openspec/specs/distribution/spec.md:69`). Neither
+  requirement is amended: the reader now uses an archive API the runner carries and a read failure
+  names itself, while complete metadata still passes and incomplete metadata still fails, so the
+  specs' scenarios are met unchanged and a delta would describe no new behaviour (#1144).
+
+- **The package metadata check reads a packed `.nupkg` with the first zip reader the leg carries, so
+  a missing `unzip` no longer reddens a packaging step whose package is complete.** The nightly's
+  `verify (windows-latest, 1/4)` (run 48852427938) failed its `tool package roundtrip` step at
+  attempt 1 and again in the rerun, and its PowerShell twin failed the same step on the same commit:
+  `scripts/check-package-metadata.sh` required `unzip`, which the Windows runner's PowerShell-driven
+  Git Bash does not see (#1143), and reported the absent reader as `is not a readable package
+  archive` — broken metadata, not a missing tool. The check now tries `unzip`, then bsdtar
+  (`tar -xf`, which reads zip on Windows and macOS and which both runners ship) and then Python 3's
+  stdlib `zipfile` (already required by `scripts/verify.sh`), and a leg with no reader at all fails
+  naming the three instead of blaming the package. The metadata rules are unchanged; the self-test
+  gains a case that reads a complete package with a failing `unzip` first on `PATH` (#1147).
+
+- **The PowerShell self-test hands the step a zero exit code when it is green, so a red
+  `PowerShell test-runner self-tests` step on `main` stops filing a card.** Run 48894070291 failed
+  that step on `19837b8c` at attempt 1 and again in the rerun, in 4-5 s, with `verify: PowerShell
+  test-runner self-tests passed` as the last line of its script and one annotation -- the `::error::`
+  its deliberately failing fixture pass exists to produce -- plus "Process completed with exit code
+  1". No assertion failed: `scripts/check-package-metadata.sh` exits 1 for the incomplete package
+  *because* the self-test asserts that it must, and a native command sets `$LASTEXITCODE` in the
+  session, so it outlives the script; GitHub Actions' `pwsh` shell ends every step with
+  `if ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`
+  ([actions/runner](https://github.com/actions/runner/blob/main/src/Runner.Worker/Handlers/ScriptHandlerHelpers.cs),
+  `ScriptHandlerHelpers.cs`), so the green script's step exits 1 anyway. What #1144 added is the
+  exposure: before it the self-test ran no native command (its fake runners go through
+  `Start-Process`, which does not set `$LASTEXITCODE`), which is why the same step is green in the
+  twin's earlier legs (runs 48513809220, 48619484558, 48873841687) and red in every leg since. The
+  self-test now asserts the failing fixture left that exit code, then clears it before its pass line,
+  so a green run leaves the wrapper zero; a real failure still reddens the step, because its throw
+  happens first. Its `catch` also reports the assertion that failed as an `::error::` annotation, the way
+  `report_failed_step` names a bash gate's step in `scripts/lib.sh`: this card's red was readable
+  only as "exit code 1", and a step's log needs an account (#1149).
+
+- **This card restores an existing requirement instead of changing one, so it carries no OpenSpec
+  change.** The behaviour it repairs is the run path to the `Windows verification twin`
+  ([ci-pipeline](openspec/specs/ci-pipeline/spec.md):153-160, `Windows twin green`), whose step
+  never ran: the self-test step is the one before it in the same job, and a failed step skips the rest
+  of the job, so the twin could not print `verify: OK` on any push, nightly or dispatch while this was
+  red. Neither the requirement nor its scenario is amended -- the twin still runs `scripts/verify.ps1`
+  and still has to end in `verify: OK`, the self-test still fails on a broken assertion, and only the
+  shell exit code a green run leaves behind changes -- so a delta would describe no new behaviour
+  (#1149).
+
+- **The triage, for the reviewer.** The failing sub-step is the whole step (`run:
+  ./scripts/verify-test-runner.tests.ps1`,
+  [ci.yml](.github/workflows/ci.yml):700-702); the job's other steps are green in both attempts,
+  and its step list puts the failure at 4-5 s against the 2-3 s the same step took on the same runner
+  before `19837b8c`. The step's log needs an account (`GET /actions/jobs/…/logs` is 403 anonymously),
+  so the failure was reproduced here instead, on pwsh 7.6.10, the step wrapped the way the runner
+  wraps it -- `$ErrorActionPreference = 'stop'`, the script, `if ((Test-Path -LiteralPath
+  variable:\LASTEXITCODE)) { exit $LASTEXITCODE }`. `19837b8c`'s self-test leaves that wrapper 1 with
+  every assertion green and only the fixture's `::error::`, the card's log shape exactly; this branch's
+  leaves it 0; and an assertion deliberately broken leaves it 1 plus the new `::error::` naming it.
+  That also answers the card's conditional instruction, "if it is a runner flake, rerun the run": it is
+  not a flake, so no rerun can make its case -- and the rerun it asks for was already spent as attempt
+  2 before the card was filed, red on the same commit with the same annotations. Another GitHub rerun
+  of run 48894070291 is not something this worktree can issue: the worker lane has no credentials, the
+  job never runs for a pull request, and a rerun would push the same bytes through the deterministic
+  mechanism above. The first run of the fixed step in CI is therefore the next push to `main`, which is
+  where the job runs at all (#1149).
+
+- **Observing the fixed step green before the merge: where it can come from.** The card's "if it is a
+  runner flake, rerun the run" does not hold here -- it is not a flake, and its rerun was already spent
+  as attempt 2 -- but if the fixed step is to be seen green on this head before merge, the only run that
+  can show it is a manual dispatch of the workflow on this branch:
+  `gh workflow run ci.yml --ref wt/issue-1149`. A dispatch is not a `pull_request` or a `merge_group`
+  event, so `verify-powershell`'s condition ([ci.yml](.github/workflows/ci.yml):664) admits it, and
+  the change's `scripts/**.ps1` paths make `changes.outputs.powershell` true. That is not a hole in
+  the gate: the spec requires it ("A manual dispatch SHALL run the same matrix and the PowerShell
+  twin", [ci-pipeline](openspec/specs/ci-pipeline/spec.md):26-32), and already treats a dispatch on
+  a live head as legitimate ("A Windows leg on a pull request is not required but is not a failure to
+  skip", [ci-pipeline](openspec/specs/ci-pipeline/spec.md):576-580). This worker lane
+  cannot issue it: it has no GitHub token, and `gh` is unauthenticated here. Nothing weaker than a
+  dispatch reaches that job -- a pull request, a `merge_group` and a branch push all skip it by design,
+  which is the gate the spec requires ("A pull request does not require the Windows or macOS legs"),
+  so this pull request itself cannot run the step it fixes (#1149).
+
+- **The review's wording finding, taken.** The comment above the new assertion said the incomplete
+  package making the check exit 1 "*is* the assertion"; the assertion that reads the metadata message
+  is the one above it, and the new one reads the exit code that failure leaves in the session. The
+  comment now says which is which
+  ([verify-test-runner.tests.ps1](scripts/verify-test-runner.tests.ps1):231-241). No behaviour
+  changes with it (#1149).
+
+- **The rework: this fragment's last bullet carried no reference, and the platform shard refused it.**
+  `ci-ok` went red on `1655eb77` in `platform`, not in the PowerShell leg: `changelog fragments` ran
+  `tests/scripts/test_changelog_assemble.py`, whose two tree tests assemble the fragments this
+  repository carries, and `scripts/changelog-assemble` requires every bullet to end with a
+  pull-request reference (`changes/README.md`). The bullet above the fragment's final one ended in a
+  link and "No behaviour changes with it." with no `(#1149)`, so both tests failed on one message:
+  "changes/1150.md: a bullet does not end with a reference such as (#1150) or (#1150, #1235)". The
+  reference is now on that bullet, and the fragment assembles. No script, workflow or product code
+  changes with it (#1149).
+
+- A failed edit costs a step it does not need to: a stale-read refusal now carries the current text
+  around the target, numbered like `read` numbers lines, and a retry over exactly those lines applies
+  without a re-read in between; a not-found refusal prints the closest region with its line numbers;
+  and the indent tier applies to whitespace-significant files when the block is shifted by the same
+  leading whitespace on every line, never when its internal indentation differs (#1153).
+
+- Review rework: the stale excerpt is the block the edit selected — `start_line`'s narrowing included —
+  so a stale, multiply-matching edit refuses with (and licenses) the match it would have touched, not
+  the first place that happens to match; a stale edit that stays ambiguous lists every match, hands
+  out no excerpt and asks for a re-read instead of showing one candidate's lines (#1153).
+
+- The SWE-bench summary reports each arm's failed-edit rate — failed edit steps over edit steps —
+  beside its step totals, read from the same event stream as the phase split, so the next run
+  measures what the edit tool's refusals cost (#1153).
+
+- **The card's third acceptance check — the failed-edit rate measured on the next run — is a
+  maintainer step, per the maintainer decision on this card, and no rate is claimed here.** The
+  number needs a measured run on the benchmark host: a container engine that can run the official
+  `swebench` `linux/amd64` instance images, the official `swebench` evaluation package in the
+  evaluating interpreter, an `OPENCODE_GO_API_KEY` with the quota the cap needs, and the hours the
+  instances take. A worker session neither runs containers nor evals, so no rate is produced and no
+  run data is committed. The report now prints failed edit steps over edit steps per arm beside its
+  step totals, so that run reads the pair from the trajectories it already reads (#1153).
+
+- The in-scope deliverable is that per-arm reporting with its tests; committed run data is out of
+  scope by the same decision (#1153).
+
 ## [0.9.0] - 2026-12-05
 
 ### Added
