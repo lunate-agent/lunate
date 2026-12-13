@@ -496,10 +496,12 @@ sha256_file() {
 # release is published minutes before the channel pull request that carries its manifests and README
 # line merges, so a tree that predates the release must not be red for it (#1174). CI passes
 # GITHUB_BASE_SHA; origin/main is what every other --base check in this script uses, and a local run
-# keeps it. The nightly passes none: a channel update that was never merged is still red within a
+# keeps it. GITHUB_BASE_STRICT=1 marks a run with no range before it -- a ref's first push -- where
+# origin/main is the pushed head, so the checks take the strict verdict instead of comparing the tree
+# with itself. The nightly passes none: a channel update that was never merged is still red within a
 # day, which is the tree that keeps that window honest.
 release_base() {
-  if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+  if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${GITHUB_BASE_STRICT:-0}" = "1" ]; then
     echo ""
     return
   fi

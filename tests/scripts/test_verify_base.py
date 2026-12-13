@@ -8,15 +8,19 @@ tree with itself: `manifests_moved` would see nothing moved and a change that mo
 or the version region would never be held to the release it carries.
 
 The `platform` job therefore supplies the base to the gate: the pushed range's start on a push and
-the base commit on a pull request. The nightly supplies none, so a channel update that was never
-merged is still red within a day.
+the base commit on a pull request. A ref's first push has no range before it (its `before` is all
+zero), so the job marks that run explicitly strict; without the marker `release_base` would fall back
+to `origin/main`, which on `main` is the pushed head. The nightly supplies none, so a channel update
+that was never merged is still red within a day.
 
-These tests read the workflow and the script as text. There is no YAML parser in the gate's Python,
-and the assertions are about wiring -- which event, which base, which step order -- not about a
-parsed document.
+These tests read the workflow as text -- there is no YAML parser in the gate's Python, and the
+assertions are about wiring, not about a parsed document -- and they run `release_base` itself, so a
+strict first push is proven by its verdict rather than by the text that marks it.
 """
 
+import os
 import re
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -88,12 +92,21 @@ class PlatformJobBaseTests(unittest.TestCase):
             block.index("scripts/verify.sh --profile platform"),
         )
 
-    def test_a_refs_first_push_passes_no_base(self) -> None:
-        # An all-zero `before` is a first push: there is no range, so the strict verdict applies
-        # rather than a diff against a revision the checkout does not carry.
+    def test_a_refs_first_push_is_explicitly_strict(self) -> None:
+        # An all-zero `before` is a first push: there is no range, so the job has to say so rather
+        # than leave `release_base` to fall back to `origin/main`, the pushed head.
         block = self.platform_job()
 
         self.assertIn(ZERO_SHA, block)
+        self.assertIn('echo "GITHUB_BASE_STRICT=1" >>"${GITHUB_ENV}"', block)
+
+    def test_the_strict_marker_reaches_the_gate_through_the_environment(self) -> None:
+        block = self.platform_job()
+
+        self.assertLess(
+            block.index('echo "GITHUB_BASE_STRICT=1"'),
+            block.index("scripts/verify.sh --profile platform"),
+        )
 
     def test_the_platform_job_still_carries_the_pushed_range(self) -> None:
         block = self.platform_job()
@@ -135,6 +148,54 @@ class ReleaseBaseTests(unittest.TestCase):
         body = self.release_base()
 
         self.assertIn("origin/main", body)
+
+    def test_the_strict_marker_wins_over_the_fallback(self) -> None:
+        # The job exports the marker, not a base; verify.sh has to read it before choosing
+        # `origin/main`, or the first push compares the tree with itself.
+        body = self.release_base()
+
+        self.assertIn("GITHUB_BASE_STRICT", body)
+
+
+def run_release_base(**environment: str) -> str:
+    """Source `release_base` and return the base it prints under `environment`."""
+    body = function_body(without_comments(text_of(VERIFY)), "release_base")
+    cleaned = {
+        key: value
+        for key, value in os.environ.items()
+        if key not in {"GITHUB_BASE_SHA", "GITHUB_BASE_STRICT", "GITHUB_EVENT_NAME"}
+    }
+    cleaned.update(environment)
+    result = subprocess.run(
+        ["bash", "-c", f"{body}\n}}\nrelease_base\n"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=cleaned,
+    )
+    if result.returncode != 0:
+        raise AssertionError(result.stderr)
+    return result.stdout.strip()
+
+
+class ReleaseBaseBehaviourTests(unittest.TestCase):
+    def test_a_supplied_base_is_used(self) -> None:
+        self.assertEqual(run_release_base(GITHUB_BASE_SHA="abc123"), "abc123")
+
+    def test_a_first_push_is_strict_with_no_base_supplied(self) -> None:
+        self.assertEqual(run_release_base(GITHUB_BASE_STRICT="1"), "")
+
+    def test_a_first_push_does_not_fall_back_to_the_pushed_head(self) -> None:
+        # A stale GITHUB_BASE_SHA must not make the strict marker a no-op either.
+        self.assertEqual(
+            run_release_base(GITHUB_BASE_STRICT="1", GITHUB_BASE_SHA="origin/main"), ""
+        )
+
+    def test_a_local_run_still_uses_origin_main(self) -> None:
+        self.assertEqual(run_release_base(), "origin/main")
+
+    def test_the_nightly_is_strict(self) -> None:
+        self.assertEqual(run_release_base(GITHUB_EVENT_NAME="schedule"), "")
 
 
 class WiringTests(unittest.TestCase):

@@ -394,8 +394,10 @@ jobs:
       # `origin/main` is the pushed head, so `scripts/verify.sh`'s fallback would compare the tree
       # with itself and a change that moves `packaging/**` or the version region would never be held
       # to the release it carries. The push's range start is `github.event.before`, and a pull
-      # request is judged against its base commit. The nightly passes none, so a channel update that
-      # was never merged is still red within a day (`release_base` in scripts/verify.sh).
+      # request is judged against its base commit. A ref's first push has no range before it, so the
+      # job marks that run strict rather than letting the fallback name the pushed head. The nightly
+      # passes none, so a channel update that was never merged is still red within a day
+      # (`release_base` in scripts/verify.sh).
       - name: The base the change is judged by
         shell: bash
         env:
@@ -405,12 +407,14 @@ jobs:
         run: |
           set -euo pipefail
           base=""
+          strict=""
           case "${EVENT_NAME}" in
             push)
-              # An all-zero sha is a ref's first push: it has no range before it, so no base is
-              # passed and the check stays strict rather than diffing against a bogus revision.
+              # An all-zero sha is a ref's first push: it has no range before it, so there is no
+              # base to diff against. Say so explicitly; otherwise `release_base` falls back to
+              # `origin/main`, which on `main` is the pushed head.
               case "${PUSH_BEFORE}" in
-                "" | 0000000000000000000000000000000000000000) base="" ;;
+                "" | 0000000000000000000000000000000000000000) strict=1 ;;
                 *) base="${PUSH_BEFORE}" ;;
               esac
               ;;
@@ -419,6 +423,9 @@ jobs:
           if [ -n "${base}" ]; then
             echo "GITHUB_BASE_SHA=${base}" >>"${GITHUB_ENV}"
             echo "the change's base: ${base}"
+          elif [ -n "${strict}" ]; then
+            echo "GITHUB_BASE_STRICT=1" >>"${GITHUB_ENV}"
+            echo "the change's base: none (the strict verdict)"
           else
             echo "the change's base: none (the strict verdict)"
           fi

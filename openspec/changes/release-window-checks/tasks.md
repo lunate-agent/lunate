@@ -30,9 +30,11 @@
 - [x] 3.4 `tests/scripts/test_tree_checks.py`: pin the new command line.
 - [x] 3.5 `.github/workflows/ci.yml`: the `platform` job exports `GITHUB_BASE_SHA` as the pushed
       range's start on a push and the base commit on a pull request (neither on the nightly), so the
-      gate is not left with `origin/main`, which on a push to `main` is the pushed head.
-- [x] 3.6 `tests/scripts/test_verify_base.py`: pin that wiring, and that the platform profile runs the
-      test.
+      gate is not left with `origin/main`, which on a push to `main` is the pushed head. It exports
+      `GITHUB_BASE_STRICT=1` instead for a ref's first push, whose `github.event.before` is all
+      zeros.
+- [x] 3.6 `tests/scripts/test_verify_base.py`: pin that wiring, run `release_base` to prove the
+      first-push strict verdict, and pin that the platform profile runs the test.
 
 ## 4. Docs, changelog and archive
 

@@ -27,7 +27,9 @@ release blocks unrelated merges until its channel update lands.
   `scripts/tree-checks.sh` (its pushed range) and the `docs-region` job of `process.yml` (the pull
   request's base). The `platform` job supplies `GITHUB_BASE_SHA` itself — the pushed range's start on
   a push, the base commit on a pull request — because on a push to `main` `origin/main` is the pushed
-  head, and a tree compared with itself would never be held to the release it carries.
+  head, and a tree compared with itself would never be held to the release it carries. A ref's first
+  push has no range before it, so the job marks that run strict instead of letting the fallback name
+  the pushed head.
 - `docs/dev/distribution.md` states the rule.
 
 ## Capabilities

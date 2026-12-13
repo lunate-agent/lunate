@@ -32,9 +32,11 @@ The gate SHALL pass the change's own base to both, never a revision the change i
 supplied (and to none on the nightly), so the job that runs it SHALL supply the base it judges the
 change by: the `platform` job SHALL set `GITHUB_BASE_SHA` to the pushed range's start on a push
 (`github.event.before`, never the pushed head, which `origin/main` is on `main`) and to the pull
-request's base commit on a pull request. `scripts/tree-checks.sh` takes its own `--base` (a push's
-range, the queue's base), and the always-on `docs-region` job the pull request's base. The nightly
-SHALL pass none, so a channel update that was never merged is still red within a day.
+request's base commit on a pull request. A push with no range before it — a ref's first push, whose
+`github.event.before` is all zeros — SHALL be marked strict instead of leaving the fallback to name
+the pushed head. `scripts/tree-checks.sh` takes its own `--base` (a push's range, the queue's base),
+and the always-on `docs-region` job the pull request's base. The nightly SHALL pass none, so a
+channel update that was never merged is still red within a day.
 
 #### Scenario: A push that predates a published release is not red
 
@@ -57,6 +59,14 @@ SHALL pass none, so a channel update that was never merged is still red within a
 - **WHEN** the `platform` job runs the two checks
 - **THEN** the base it supplies is the pushed range's start, not the pushed head, so both checks see
   the move and hold the tree to the newest published release
+
+#### Scenario: A ref's first push is strict, never compared with itself
+
+- **GIVEN** a push whose `github.event.before` is all zeros, so the pushed head is what `origin/main`
+  names
+- **WHEN** the `platform` job runs the two checks
+- **THEN** it marks the run strict instead of falling back to `origin/main`, so a moved
+  `packaging/**` or version region is never treated as unchanged
 
 #### Scenario: A pull request is judged against its base commit
 
