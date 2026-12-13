@@ -98,9 +98,10 @@ internal static class ModelProfileResolver
             // Precedence: profile override, then the already-merged discovery/catalog family,
             // then the provider's single family. The endpoint follows the entry's own declared
             // URL for the family — the user's explicit routing intent — and otherwise keeps a
-            // discovered per-model endpoint. Only a preset entry borrows the kind preset's
-            // family URL; a custom instance routes what it declares and is refused otherwise,
-            // so its credential never reaches a vendor URL it never named (#1162).
+            // discovered per-model endpoint. Only the preset template (a preset-named entry at
+            // the preset's own endpoint) borrows the preset's family URL; any other instance
+            // routes what it declares and is refused otherwise, so its credential never reaches
+            // a vendor URL it never named (#1162).
             family = ProviderFamilyResolver.Resolve(
                 profile.ApiFamily ?? model.ApiFamily,
                 provider.ChatFamilies,
