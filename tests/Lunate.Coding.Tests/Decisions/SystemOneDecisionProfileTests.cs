@@ -51,6 +51,12 @@ public sealed class SystemOneDecisionProfileTests
                 "auth:openrouter",
                 headers: null,
                 region: null,
+                baseUrls: new Dictionary<ProviderApiFamily, Uri>
+                {
+                    [ProviderApiFamily.OpenAiChat] = new("https://openrouter.ai/api/v1"),
+                    [ProviderApiFamily.SystemOne] = new("https://openrouter.ai/api/v1/systemone"),
+                },
+                modelsUrl: null,
                 out ProviderEntry? provider,
                 out string? error
             ),

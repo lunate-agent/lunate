@@ -518,8 +518,43 @@ public sealed class ModelProfileResolutionTests
     }
 
     /// <summary>
-    /// A preset id names the template only while the entry's base URL is that preset's own
-    /// endpoint: an entry pointed at another endpoint is a user instance like any other, so the
+    /// Even the preset's own endpoint is not a fallback for a configured entry: an entry named
+    /// after the preset but declaring only the chat shorthand serves no URL for the catalogue
+    /// model's System One family, so the profile is refused instead of borrowing the preset URL.
+    /// </summary>
+    [Fact]
+    public void A_preset_named_entry_at_the_preset_endpoint_borrows_no_preset_family_url()
+    {
+        using var temp = new TempDirectory();
+        ModelCatalog catalog = Catalog(
+            temp,
+            """
+            { "id": "openrouter/typesafe/jev-1.14", "provider": "openrouter",
+              "wireId": "typesafe/jev-1.14", "contextWindow": 65536,
+              "supportsTools": false, "supportsVision": true,
+              "apiType": "native", "apiFamily": "systemone" }
+            """
+        );
+        var profile = new ModelProfile("decision", "openrouter", "openrouter/typesafe/jev-1.14");
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            ModelProfileResolver.Resolve(
+                profile,
+                [Provider("openrouter", "https://openrouter.ai/api/v1", "openrouter")],
+                catalog
+            )
+        );
+
+        Assert.Contains("baseUrls.systemone", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "https://openrouter.ai/api/v1/systemone",
+            exception.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    /// <summary>
+    /// A preset-named entry pointed at another endpoint is a user instance like any other, so the
     /// preset's System One URL is not a fallback it may borrow.
     /// </summary>
     [Fact]

@@ -75,13 +75,20 @@ public sealed class SetupRefusalTests
             ProviderEntry.TryCreate(
                 "opencode-go",
                 "opencode-go",
-                // The preset's own base URL: this entry is its template, so the preset's System
-                // One URL still routes to the decision profile below. A user instance would have
-                // to declare `baseUrls.systemone`, and the refusal would name that key (#1162).
                 new Uri("https://opencode.ai/inference/go/openai/v1"),
                 "auth:opencode-go",
                 headers: null,
                 region: null,
+                baseUrls: new Dictionary<ProviderApiFamily, Uri>
+                {
+                    [ProviderApiFamily.OpenAiChat] = new(
+                        "https://opencode.ai/inference/go/openai/v1"
+                    ),
+                    [ProviderApiFamily.SystemOne] = new(
+                        "https://opencode.ai/inference/systemone/v1/systemone"
+                    ),
+                },
+                modelsUrl: null,
                 out ProviderEntry? provider,
                 out string? error
             ),

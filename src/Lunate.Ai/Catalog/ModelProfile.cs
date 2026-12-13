@@ -98,19 +98,17 @@ internal static class ModelProfileResolver
             // Precedence: profile override, then the already-merged discovery/catalog family,
             // then the provider's single family. The endpoint follows the entry's own declared
             // URL for the family — the user's explicit routing intent — and otherwise keeps a
-            // discovered per-model endpoint. Only the preset template (a preset-named entry at
-            // the preset's own endpoint) borrows the preset's family URL; any other instance
-            // routes what it declares and is refused otherwise, so its credential never reaches
-            // a vendor URL it never named (#1162).
+            // discovered per-model endpoint. A configured entry routes only what it declares and
+            // is refused otherwise, so its credential never reaches a vendor URL it never named.
+            // The no-instance default-provider path synthesises an entry that declares every
+            // preset family URL, so the preset is never a fallback for an instance (#1162).
             family = ProviderFamilyResolver.Resolve(
                 profile.ApiFamily ?? model.ApiFamily,
                 provider.ChatFamilies,
                 provider.Name,
                 model.Id
             );
-            endpoint = provider.UrlFor(family)
-                ?? model.Endpoint
-                ?? TemplateUrlFor(provider, family);
+            endpoint = provider.UrlFor(family) ?? model.Endpoint;
         }
         catch (InvalidOperationException exception)
         {
@@ -157,24 +155,6 @@ internal static class ModelProfileResolver
             contextWindow,
             capabilities
         );
-    }
-
-    /// <summary>
-    /// The template's URL for a family, for a preset entry only: an entry named after its kind's
-    /// preset whose base URL is that preset's own endpoint is the template's configuration — the
-    /// shape the setup wizard writes and the shape the default-provider path synthesises — so a
-    /// family it does not spell out (System One among them) stays routable. Anything else is a user
-    /// instance: the entry's credential must only ever travel to a URL the entry itself declared.
-    /// </summary>
-    private static Uri? TemplateUrlFor(ProviderEntry provider, ProviderApiFamily family)
-    {
-        ProviderPreset? preset = ProviderPresets.Find(provider.Kind);
-        return
-            preset is not null
-            && !CustomModelProfile.IsCustom(provider)
-            && ProviderEndpoint.IsOwn(provider.BaseUrl, preset)
-            ? preset.UrlFor(family)
-            : null;
     }
 
     /// <summary>

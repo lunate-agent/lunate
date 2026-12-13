@@ -291,13 +291,19 @@ public sealed class InteractiveSessionUsageProfileTests
         ProviderStore.Save(
             AuthStore.ProviderStoreFilePath(host.Temp.File("auth.json")),
             [
-                // The preset's own base URL: this entry is its template, so the preset's System
-                // One URL still routes. A user instance would have to declare
-                // `baseUrls.systemone`, and the refusal would name that key (#1162).
                 Provider(
                     "opencode-go",
                     "opencode-go",
-                    "https://opencode.ai/inference/go/openai/v1"
+                    "https://opencode.ai/inference/go/openai/v1",
+                    new Dictionary<ProviderApiFamily, Uri>
+                    {
+                        [ProviderApiFamily.OpenAiChat] = new(
+                            "https://opencode.ai/inference/go/openai/v1"
+                        ),
+                        [ProviderApiFamily.SystemOne] = new(
+                            "https://opencode.ai/inference/systemone/v1/systemone"
+                        ),
+                    }
                 ),
             ]
         );
@@ -364,7 +370,12 @@ public sealed class InteractiveSessionUsageProfileTests
         await run;
     }
 
-    private static ProviderEntry Provider(string name, string kind, string? endpoint = null)
+    private static ProviderEntry Provider(
+        string name,
+        string kind,
+        string? endpoint = null,
+        IReadOnlyDictionary<ProviderApiFamily, Uri>? baseUrls = null
+    )
     {
         bool valid = ProviderEntry.TryCreate(
             name,
@@ -373,6 +384,8 @@ public sealed class InteractiveSessionUsageProfileTests
             $"auth:{name}",
             headers: null,
             region: null,
+            baseUrls,
+            modelsUrl: null,
             out ProviderEntry? provider,
             out string? error
         );
