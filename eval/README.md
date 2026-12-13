@@ -107,7 +107,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code, relative artifact paths, a collector failure and its traceback when the patch collector failed, a provider `infraFailure` when the instance hit a billing/auth wall, official evaluation command and exit code, redaction count, and the selection's own `infraFailure`. |
+| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code, relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, a provider `infraFailure` when the instance hit a billing/auth wall, official evaluation command and exit code, redaction count, and the selection's own `infraFailure`. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -115,6 +115,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/trajectory.jsonl` | The unmodified `lunate -p --json` event stream. |
 | `<instance-id>/patch.diff` | Baseline-aware `git diff HEAD --binary` from the image's `/testbed`. |
 | `<instance-id>/lunate.log` | Lunate diagnostics (stderr). |
+| `<instance-id>/lunate-version.txt` | What the binary's own `--version` printed, probed before the agent ran: the first line is the build (`0.9.0+<commit>`), and the line after it the home it resolved. A binary that printed nothing leaves the file empty and the instance's `lunateVersion` absent. |
 | `<instance-id>/exit-code` | Lunate's semantic exit code. |
 | `<instance-id>/collector.log` | The patch collector's stdout and stderr. |
 | `<instance-id>/collector-exit-code` | The patch collector's exit code; a nonzero value is a collector failure, not an empty patch. |
@@ -591,6 +592,19 @@ edit-step counts (mini-swe-agent) reports the rate as `unknown`, never as zero, 
 token lanes. A merge pass carries the arm's recorded counts through unchanged, so a run tree written
 before the column existed renders `unknown` (issue #1146). The measured rate is read from the next
 run's summary, per arm, beside its step totals; no run data is committed here.
+
+A run's numbers are only evidence if they name the build that produced them. Each instance's script
+probes `/opt/lunate/lunate --version` before the agent starts, into `<instance-id>/lunate-version.txt`,
+and the instance's `run.json` entry records that output's first line as `lunateVersion` — the
+build's own version string, which carries the commit it was published from. A probe that printed
+nothing leaves the record absent and never fails the instance. `summary.md` prints the recorded
+build in a `Build` column, beside the expected head the run recorded — the checkout's `HEAD` when
+the run started, or the commit `--expect-head <commit>` named — as `summary.json`'s `expectedHead`.
+An arm whose build names another commit is flagged in the report, and an arm that recorded none
+reads `absent`, never as a match: a build is the expected head only when every row recorded one that
+names it. A mismatched build does not fail the run — the rows are real numbers from another binary,
+and the flag is where that is read. `--arm merge` re-reads the head from the arm files, so a later
+merge still speaks about the build the run measured rather than the checkout re-merging it.
 
 On an arm64 host running the official `linux/amd64` images under QEMU, export
 `DOTNET_EnableWriteXorExecute=0`; the adapter sets invariant globalization itself because the
