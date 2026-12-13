@@ -116,6 +116,32 @@ public sealed class ProcessRunnerTests
     }
 
     [Fact]
+    public async Task A_signal_terminated_child_reports_the_conventional_exit_code()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("the signal-exit fixture needs a POSIX shell and wait status");
+        }
+
+        using var temp = new TempDirectory();
+        ProcessRunResult result = await RunAsync(
+            temp,
+            new ProcessRunRequest(
+                "/bin/sh",
+                ["-c", "kill -TERM $$"],
+                temp.Root,
+                Timeout: WaitBudgets.CommandRun
+            )
+        );
+
+        // A signalled child's encoded wait status has a zero exit byte, so reading that byte alone
+        // reported the SIGTERM death as a successful exit 0 (#1156). The shell convention is
+        // 128 + WTERMSIG: 143 for SIGTERM.
+        Assert.Equal(143, result.ExitCode);
+        Assert.False(result.TimedOut);
+    }
+
+    [Fact]
     public async Task The_environment_is_exactly_what_the_caller_passes()
     {
         using var temp = new TempDirectory();

@@ -60,6 +60,26 @@ public sealed class BashToolTests
     }
 
     [Fact]
+    public async Task A_signal_terminated_shell_is_a_143_error()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("the signal-exit fixture needs a POSIX shell and wait status");
+        }
+
+        using var temp = new TempDirectory();
+
+        // The shell kills itself, so its wait status is a signal death rather than a normal exit.
+        // It must reach the model as the shell convention 128 + 15 = 143 and as an error, never as
+        // a successful exit 0 (#1156).
+        var result = await RunAsync(temp, "kill -TERM $$");
+
+        Assert.True(result.IsError);
+        Assert.Equal("exit code: 143", result.Output);
+        Assert.Equal(new BashDetails(143), result.Details);
+    }
+
+    [Fact]
     public async Task Exit_code_zero_travels_in_the_details_payload()
     {
         using var temp = new TempDirectory();

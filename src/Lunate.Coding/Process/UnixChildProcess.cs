@@ -49,6 +49,12 @@ internal sealed class UnixChildProcess : ChildProcess
     private static readonly int SigInfoStatusOffset = OperatingSystem.IsLinux() ? 24 : 20;
     private const int SigInfoBufferBytes = 256;
     private const int ChildExited = 1;
+    private const int ChildKilled = 2;
+    private const int ChildDumped = 3;
+
+    // The shell's convention for a command a signal ended: 128 plus the signal number, so SIGTERM
+    // is 143 and SIGSEGV 139. It is the code a caller checks instead of a success that never was.
+    private const int SignalExitBase = 128;
 
     // WNOWAIT is the one wait flag whose value differs: Darwin's <sys/wait.h> uses 0x20, while
     // glibc and musl pass the kernel's own 0x01000000. It is what leaves the root unreaped after
@@ -331,9 +337,17 @@ internal sealed class UnixChildProcess : ChildProcess
                 int code = MemoryMarshal.Read<int>(info.AsSpan(SigInfoCodeOffset));
                 int status = MemoryMarshal.Read<int>(info.AsSpan(SigInfoStatusOffset));
                 _exited = true;
-                // waitid reports the exit status itself, while waitpid encoded it in the high
-                // byte; a signal-terminated child keeps the old path's 0 rather than the signal.
-                _exitCode = code == ChildExited ? status : 0;
+                // waitid reports the exit status itself for a normal exit and the signal number for
+                // a death by signal; the encoded waitpid byte read the signal as 0, which made a
+                // SIGTERM-killed command look like it exited successfully (#1156). WEXITED reports
+                // only these three codes, so a code it cannot produce keeps the old 0 rather than
+                // inventing an exit.
+                _exitCode = code switch
+                {
+                    ChildExited => status,
+                    ChildKilled or ChildDumped => SignalExitBase + status,
+                    _ => 0,
+                };
                 return _exitCode;
             }
 
@@ -370,7 +384,7 @@ internal sealed class UnixChildProcess : ChildProcess
             {
                 if (!_exited)
                 {
-                    _exitCode = status >> 8;
+                    _exitCode = DecodeWaitStatus(status);
                     _exited = true;
                 }
 
@@ -449,6 +463,16 @@ internal sealed class UnixChildProcess : ChildProcess
         BuildEnvironment(request, passthrough)
             .Select(entry => $"{entry.Key}={entry.Value}")
             .ToArray();
+
+    /// <summary>
+    /// Decodes an encoded <c>waitpid</c> status: <c>WEXITSTATUS</c> for a normal exit, and
+    /// <c>128 + WTERMSIG</c> for a child a signal ended, whose exit byte is zero (#1156).
+    /// </summary>
+    private static int DecodeWaitStatus(int status)
+    {
+        int signal = status & 0x7f;
+        return signal == 0 ? (status >> 8) & 0xff : SignalExitBase + signal;
+    }
 
     /// <summary>Allocates a NUL-terminated array of UTF-8 string pointers, plus a trailing NULL.</summary>
     private static IntPtr AllocArgv(IReadOnlyList<string> values)

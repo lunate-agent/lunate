@@ -30,6 +30,31 @@ public sealed partial class BashBackgroundJobTests
     }
 
     [Fact]
+    public async Task A_job_whose_shell_is_signal_terminated_reports_143()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("the signal-exit fixture needs a POSIX shell and wait status");
+        }
+
+        using var temp = new TempDirectory();
+        var tool = new BashTool(new Workspace(temp.Root));
+
+        // The background path records the same wait status as the foreground tool, so a shell that
+        // kills itself must poll as the error exit code 143, not as a finished job with 0 (#1156).
+        (string id, _) = await StartAsync(tool, "kill -TERM $$");
+        var output = new BashOutputTool(tool.Jobs);
+
+        ToolResult result = await ReadUntilAsync(output, id, text =>
+            text.Contains("exit code: 143", StringComparison.Ordinal)
+        );
+
+        Assert.True(result.IsError, result.Output);
+        Assert.Contains("exit code: 143", result.Output, StringComparison.Ordinal);
+        Assert.Equal(new BashDetails(143), result.Details);
+    }
+
+    [Fact]
     public async Task Polling_returns_only_the_output_written_since_the_last_read()
     {
         using var temp = new TempDirectory();

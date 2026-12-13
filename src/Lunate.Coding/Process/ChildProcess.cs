@@ -20,7 +20,10 @@ internal abstract class ChildProcess : IExecutionProcess
     /// <summary>The child's stdin writer; null when stdin is already at end-of-file.</summary>
     public abstract StreamWriter? StandardInput { get; }
 
-    /// <summary>Waits for the child to exit and returns its exit code.</summary>
+    /// <summary>
+    /// Waits for the child to exit and returns its exit code — on POSIX <c>128 + signal</c> when a
+    /// signal ended it, the shell's own convention (#1156).
+    /// </summary>
     public abstract Task<int> WaitForExitAsync(CancellationToken cancellationToken);
 
     /// <summary>Kills the whole process tree and reaps the child.</summary>
