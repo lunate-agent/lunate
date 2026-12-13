@@ -251,12 +251,10 @@ internal sealed partial class BashGuard
             // The read-deny: bind /dev/null over auth.json. bubblewrap clears MS_NODEV only for
             // `--dev-bind`, so this read-only bind refuses a read of the credential instead of
             // returning its bytes, and a write cannot reach the host file. It stays part of the
-            // plan whether or not the file exists yet: bubblewrap creates a missing mount point
-            // where it can, and a guard resolved before a login must never inherit a plan
-            // without the mask for the file that login writes.
-            // The one case bubblewrap itself cannot set up — a mount point under the read-only
-            // state root — is replanned in ResolveLinux, and Wrap resolves the mask back in as
-            // soon as the file exists.
+            // plan whether or not the file exists yet, so a guard resolved before a login never
+            // inherits a plan without the mask for the file that login writes. The one case
+            // bubblewrap cannot set up — a missing mount point under the read-only state root —
+            // is replanned in ResolveLinux and masked again as soon as the file exists.
             arguments.AddRange(["--ro-bind", "/dev/null", _target.AuthPath]);
         }
 
