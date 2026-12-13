@@ -517,6 +517,37 @@ public sealed class ModelProfileResolutionTests
         Assert.Equal(new Uri("https://openrouter.ai/api/v1/systemone"), resolved.Model.Endpoint);
     }
 
+    /// <summary>
+    /// A preset id names the template only while the entry's base URL is that preset's own
+    /// endpoint: an entry pointed at another endpoint is a user instance like any other, so the
+    /// preset's System One URL is not a fallback it may borrow.
+    /// </summary>
+    [Fact]
+    public void A_preset_named_entry_pointed_at_another_endpoint_borrows_no_preset_family_url()
+    {
+        using var temp = new TempDirectory();
+        ModelCatalog catalog = Catalog(
+            temp,
+            """
+            { "id": "openrouter/typesafe/jev-1.14", "provider": "openrouter",
+              "wireId": "typesafe/jev-1.14", "contextWindow": 65536,
+              "supportsTools": false, "supportsVision": true,
+              "apiType": "native", "apiFamily": "systemone" }
+            """
+        );
+        var profile = new ModelProfile("decision", "openrouter", "openrouter/typesafe/jev-1.14");
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            ModelProfileResolver.Resolve(
+                profile,
+                [Provider("openrouter", "https://relay.example.test/v1", "openrouter")],
+                catalog
+            )
+        );
+
+        Assert.Contains("baseUrls.systemone", exception.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void A_systemone_alias_is_refused_with_the_exact_version_the_catalog_records()
     {

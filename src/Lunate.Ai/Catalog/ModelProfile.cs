@@ -160,15 +160,21 @@ internal static class ModelProfileResolver
 
     /// <summary>
     /// The template's URL for a family, for a preset entry only: an entry named after its kind's
-    /// preset is the template's own configuration — the shape the setup wizard writes and the
-    /// shape the default-provider path synthesises — so a family it does not spell out (System One
-    /// among them) stays routable. A custom instance has no such fallback: the entry's credential
-    /// must only ever travel to a URL the entry itself declared.
+    /// preset whose base URL is that preset's own endpoint is the template's configuration — the
+    /// shape the setup wizard writes and the shape the default-provider path synthesises — so a
+    /// family it does not spell out (System One among them) stays routable. Anything else is a user
+    /// instance: the entry's credential must only ever travel to a URL the entry itself declared.
     /// </summary>
-    private static Uri? TemplateUrlFor(ProviderEntry provider, ProviderApiFamily family) =>
-        CustomModelProfile.IsCustom(provider)
-            ? null
-            : ProviderPresets.Find(provider.Kind)?.UrlFor(family);
+    private static Uri? TemplateUrlFor(ProviderEntry provider, ProviderApiFamily family)
+    {
+        ProviderPreset? preset = ProviderPresets.Find(provider.Kind);
+        return
+            preset is not null
+            && !CustomModelProfile.IsCustom(provider)
+            && ProviderEndpoint.IsOwn(provider.BaseUrl, preset)
+            ? preset.UrlFor(family)
+            : null;
+    }
 
     /// <summary>
     /// The model a custom entry's profile names: built on the entry, checked by the family the
