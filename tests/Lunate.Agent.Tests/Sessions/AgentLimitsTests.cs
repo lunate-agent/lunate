@@ -265,6 +265,52 @@ public sealed class AgentLimitsTests
     }
 
     [Fact]
+    public async Task The_time_limit_repairs_unstarted_calls_in_session_history()
+    {
+        using var temp = new TempDirectory();
+        var clock = new ManualTimeProvider();
+        string path = temp.File("s.jsonl");
+        Session session = Session.Create(
+            path,
+            "/work",
+            new FixedTimeProvider(DateTimeOffset.UnixEpoch)
+        );
+        var harness = new AgentHarness(
+            new AdvancingCallChatClient(clock, TimeSpan.FromSeconds(5)),
+            Registry(ReadTool("contents")),
+            new AgentHarnessOptions
+            {
+                Session = session,
+                MaxTime = TimeSpan.FromSeconds(5),
+                TimeProvider = clock,
+            }
+        );
+
+        List<AgentEvent> events = await Run(harness);
+
+        // The timer fired just after the stream finished, so the limit is decided at the
+        // post-response check: the call never started and its result names the time limit.
+        Assert.Empty(events.OfType<ToolCallStart>());
+        Assert.Equal(
+            StopReasons.TimeLimit,
+            Assert.IsType<RunFinished>(events[^1].Value).StopReason
+        );
+        List<ChatMessage> history = Session.Load(path).ToHistory();
+        int call = history.FindIndex(message =>
+            message
+                .Contents.OfType<FunctionCallContent>()
+                .Any(content => content.CallId == "call_1")
+        );
+        Assert.True(call >= 0);
+        Assert.Equal(ChatRole.Tool, history[call + 1].Role);
+        FunctionResultContent repaired = Assert.Single(
+            history[call + 1].Contents.OfType<FunctionResultContent>()
+        );
+        Assert.Equal("call_1", repaired.CallId);
+        Assert.Contains("time limit", repaired.Result!.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Spend_below_the_cost_limit_finishes_normally()
     {
         ModelInfo model = PricedModel();
@@ -526,6 +572,36 @@ public sealed class AgentLimitsTests
         {
             FinishReason = ChatFinishReason.Stop,
         };
+
+    /// <summary>
+    /// Advances the clock while it streams a call and finishes the stream anyway, modelling a timer
+    /// that fired just after the response: the limit is decided at the loop's post-response check.
+    /// </summary>
+    private sealed class AdvancingCallChatClient(ManualTimeProvider clock, TimeSpan advance)
+        : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(new ChatResponse());
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [EnumeratorCancellation] CancellationToken cancellationToken = default
+        )
+        {
+            clock.Advance(advance);
+            yield return LoopScripts.Call("call_1", "read", LoopScripts.Args(("path", "a.txt")));
+            yield return LoopScripts.ToolCalls();
+            await Task.CompletedTask;
+        }
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose() { }
+    }
 
     private sealed class AdvancingChatClient(ManualTimeProvider clock, TimeSpan advance)
         : IChatClient

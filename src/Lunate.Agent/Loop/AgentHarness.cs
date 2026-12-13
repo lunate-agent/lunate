@@ -719,9 +719,9 @@ public sealed partial class AgentHarness
                 // The usage this turn just accounted may have reached a limit exactly; stop before
                 // the tool batch and before another request. No tool starts, so each returned call
                 // gets a history-only synthetic result and a resumed request stays valid.
-                if (TryEndForRunLimit(runId, channel))
+                if (TryEndForRunLimit(runId, channel, out string endedByLimit))
                 {
-                    ShieldUnstartedCallRepair(runId);
+                    ShieldUnstartedCallRepair(runId, endedByLimit);
                     terminalEmitted = true;
                     return;
                 }
@@ -803,8 +803,8 @@ public sealed partial class AgentHarness
         ShieldCallRepair(runId, () => RepairDanglingCalls(runId, cancelled));
 
     /// <summary>The same shield for the calls a cost limit left unstarted (no tool event went out).</summary>
-    private void ShieldUnstartedCallRepair(string runId) =>
-        ShieldCallRepair(runId, () => RepairUnstartedCallsAtCostLimit(runId));
+    private void ShieldUnstartedCallRepair(string runId, string limit) =>
+        ShieldCallRepair(runId, () => RepairUnstartedCallsAtLimit(runId, limit));
 
     private static void ShieldCallRepair(string runId, Action repair)
     {
@@ -827,20 +827,30 @@ public sealed partial class AgentHarness
     /// Ends the run when the cumulative spend or the run's elapsed time has reached its configured
     /// limit. The check is <c>reached &gt;= limit</c>, so the exact boundary triggers.
     /// </summary>
-    private bool TryEndForRunLimit(string runId, AgentEventChannel channel)
+    private bool TryEndForRunLimit(string runId, AgentEventChannel channel) =>
+        TryEndForRunLimit(runId, channel, out _);
+
+    /// <summary>
+    /// As above, and names the limit that ended the run (<c>cost</c> or <c>time</c>) so a repair can
+    /// say which one stopped it.
+    /// </summary>
+    private bool TryEndForRunLimit(string runId, AgentEventChannel channel, out string limit)
     {
         if (_options.MaxCostUsd is { } maxCost && _runCostUsd >= maxCost)
         {
             EmitCostLimit(runId, channel, maxCost, _runCostUsd);
+            limit = "cost";
             return true;
         }
 
         if (_options.MaxTime is { } maxTime && Elapsed >= maxTime)
         {
             EmitTimeLimit(runId, channel, maxTime, Elapsed);
+            limit = "time";
             return true;
         }
 
+        limit = string.Empty;
         return false;
     }
 

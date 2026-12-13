@@ -293,8 +293,8 @@ public sealed partial class AgentHarness
     /// Repairs calls the run registered but never started because a run limit ended it. No tool
     /// event goes out for them — none started — so only the mirrored history gets their result.
     /// </summary>
-    private void RepairUnstartedCallsAtCostLimit(string runId) =>
-        RepairDanglingCalls(runId, call => CostLimitOutput(call.Name ?? string.Empty));
+    private void RepairUnstartedCallsAtLimit(string runId, string limit) =>
+        RepairDanglingCalls(runId, call => LimitOutput(call.Name ?? string.Empty, limit));
 
     private void RepairDanglingCalls(string runId, Func<FunctionCallContent, string> output)
     {
@@ -318,8 +318,8 @@ public sealed partial class AgentHarness
             ? $"Tool call ({toolName}) was cancelled by the user and was not executed."
             : $"Tool call ({toolName}) was not executed: the run failed. Do not retry it.";
 
-    private static string CostLimitOutput(string toolName) =>
-        $"Tool call ({toolName}) was not executed: the run reached its cost limit before it could start. Continue without it or raise the limit.";
+    private static string LimitOutput(string toolName, string limit) =>
+        $"Tool call ({toolName}) was not executed: the run reached its {limit} limit before it could start. Continue without it or raise the limit.";
 
     private async Task<ToolResult> RunToolAsync(
         string runId,
