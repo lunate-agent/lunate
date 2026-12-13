@@ -473,8 +473,9 @@ public sealed class ProcessRunnerTests
         );
         ChildProcess child = await childWatched;
 
-        // The state #1155 is about: the root is reaped, the call still runs only because the child
-        // it backgrounded holds the pipes, and the caller's cancellation has to end it.
+        // The state #1155 is about: the root has exited (and stays unreaped so its group id is
+        // still reserved), the call still runs only because the child it backgrounded holds the
+        // pipes, and the caller's cancellation has to end it.
         await WaitForPidExitAsync(rootFile);
         cts.Cancel();
 
@@ -541,10 +542,10 @@ public sealed class ProcessRunnerTests
     ) => new("node", ["-e", script], temp.Root, Timeout: timeout ?? WaitBudgets.CommandRun);
 
     /// <summary>
-    /// A command that backgrounds a child and exits: the root is reaped within milliseconds while
+    /// A command that backgrounds a child and exits: the root exits within milliseconds while
     /// the child keeps the captured pipes open for as long as it lives, which is the state where a
     /// run used to outlive its own timeout and cancellation (#1155). The shell writes both pids, so
-    /// a test can tell the reaped root and the surviving child apart.
+    /// a test can tell the exited root and the surviving child apart.
     /// </summary>
     private static ProcessRunRequest DetachedChildRequest(TempDirectory temp, TimeSpan timeout) =>
         new(

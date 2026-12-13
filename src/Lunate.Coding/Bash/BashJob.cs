@@ -221,7 +221,7 @@ internal sealed partial class BashJob
         }
 
         // The command's own exit does not end its tree: a child it backgrounded keeps the group
-        // and the captured pipes after the shell is reaped, where a parent/child walk cannot see
+        // and the captured pipes after the shell has exited, where a parent/child walk cannot see
         // it. Ending the group before the leader handle is disposed is what closes that lifetime
         // gap (#1155); a job its own timeout or `bash_kill` ended has had its tree ended.
         if (!endedByUs)
