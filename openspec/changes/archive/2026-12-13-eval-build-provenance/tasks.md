@@ -20,4 +20,4 @@
 
 - [x] 4.1 `eval/README.md`: the run tree table gains `lunate-version.txt`, and the run/report sections say what `lunateVersion`, `expectedHead` and the `Build` column mean.
 - [x] 4.2 Add `changes/<pr>.md`, run the named Python tests and `openspec validate eval-build-provenance --type change --strict`.
-- [ ] 4.3 Sync the delta spec and archive as the last commit.
+- [x] 4.3 Sync the delta spec and archive as the last commit.
