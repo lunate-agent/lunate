@@ -50,7 +50,7 @@ and a release therefore blocks every unrelated pull request until its channel up
   decision and belongs to its own card.
 - No offline fixture or vendored checksums: a tolerated tree is still verified against a real
   published release's `SHA256SUMS`, never against a copy.
-- No change to `plugins`, `src/`, the public API or the session format.
+- No change to `src/`, the public API or the session format.
 
 ## Decisions
 
