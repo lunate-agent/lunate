@@ -55,6 +55,40 @@ public sealed class EnvironmentScrubberTests
     }
 
     [Fact]
+    public void Windows_cannot_reintroduce_a_stripped_credential_through_a_case_differing_declared_name()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // A custom provider's resolved variable may be spelled in another case: the inherited
+        // value's name matches the strip exactly, and the declared value's name differs only in
+        // case. Windows environment names are case-insensitive, so neither casing may survive.
+        IReadOnlyDictionary<string, string> environment = EnvironmentScrubber.Build(
+            ChildEnvironmentPolicy.Inherited,
+            inherited: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["PATH"] = "/usr/bin",
+                ["CUSTOM_CRED"] = "secret",
+            },
+            set: new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["custom_cred"] = "secret",
+            },
+            strip: ["CUSTOM_CRED"]
+        );
+
+        Assert.Equal("/usr/bin", environment["PATH"]);
+        Assert.False(
+            environment.Keys.Any(name =>
+                string.Equals(name, "CUSTOM_CRED", StringComparison.OrdinalIgnoreCase)
+            ),
+            "neither the inherited nor the declared spelling of the stripped credential survives"
+        );
+    }
+
+    [Fact]
     public void The_base_set_is_present_and_nothing_else_inherits()
     {
         IReadOnlyDictionary<string, string> environment = EnvironmentScrubber.Build(

@@ -375,7 +375,8 @@ internal static class AcpMode
             environment: null,
             storePath: null,
             workspace.WorktreeRoot,
-            providerStorePath: AuthStore.ProviderStoreFilePath(null)
+            providerStorePath: AuthStore.ProviderStoreFilePath(null),
+            webSearchCredential: effective.Tools.WebSearch.Credential
         );
         var refusalTracker = new WriteVerificationRefusalTracker();
         // The session exists before the tools: the optional semantic search tool resolves its

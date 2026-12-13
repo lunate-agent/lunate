@@ -139,7 +139,7 @@ internal static class SessionHtmlWriter
                 break;
             case SessionCompactionEntry compaction:
                 html.Line("<section class=\"entry\">");
-                AppendHead(html, "compaction", compaction.Timestamp);
+                AppendHead(html, "compaction", compaction.Timestamp, redactor);
                 AppendParagraphs(html, compaction.Summary, redactor);
                 html.Append("<p class=\"meta\">replaces ")
                     .Append(Text(string.Join(", ", compaction.Replaces), redactor))
@@ -148,7 +148,7 @@ internal static class SessionHtmlWriter
                 break;
             case SessionBranchSummaryEntry summary:
                 html.Line("<section class=\"entry\">");
-                AppendHead(html, "branch summary", summary.Timestamp);
+                AppendHead(html, "branch summary", summary.Timestamp, redactor);
                 AppendParagraphs(html, summary.Summary, redactor);
                 html.Line("</section>");
                 break;
@@ -241,7 +241,7 @@ internal static class SessionHtmlWriter
             role == "assistant" && entry.Model is { Length: > 0 } model
                 ? "assistant · " + model
                 : role;
-        AppendHead(html, label, entry.Timestamp);
+        AppendHead(html, label, entry.Timestamp, redactor);
 
         foreach (AIContent content in entry.Message.Contents)
         {
@@ -323,10 +323,17 @@ internal static class SessionHtmlWriter
         html.Line("</details>");
     }
 
-    private static void AppendHead(StringBuilder html, string role, DateTimeOffset timestamp)
+    private static void AppendHead(
+        StringBuilder html,
+        string label,
+        DateTimeOffset timestamp,
+        CredentialRedactor redactor
+    )
     {
+        // The label can carry a model id, and a model id is session data like any other: it goes
+        // through the same redaction as the message text before it is escaped.
         html.Append("<div class=\"entry-head\"><span class=\"role\">")
-            .Append(Escape(role))
+            .Append(Text(label, redactor))
             .Append("</span><time>")
             .Append(Stamp(timestamp))
             .Line("</time></div>");

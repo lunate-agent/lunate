@@ -37,6 +37,8 @@ before anything is written:
 | --- | --- |
 | `~/.lunate/auth.json` keys | the key's name, e.g. `openai` |
 | Provider environment variables and their aliases | the variable name, e.g. `ANTHROPIC_API_KEY` |
+| A user-owned provider entry's `env:` credential and header references | the variable name |
+| The `tools.webSearch.credential` `env:` reference | the variable name |
 | `<store>/extensions-secrets/<id>.json` values | `<extension id>.<secret name>` |
 | Each configured MCP server's `env` values | `mcp.<server>.<variable>` |
 
