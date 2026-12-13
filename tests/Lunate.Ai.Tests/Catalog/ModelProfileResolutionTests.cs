@@ -501,12 +501,23 @@ public sealed class ModelProfileResolutionTests
 
         ResolvedModelProfile resolved = ModelProfileResolver.Resolve(
             profile,
-            [Provider("gateway", "https://openrouter.ai/api/v1", "openrouter")],
+            [
+                Provider(
+                    "gateway",
+                    "https://openrouter.ai/api/v1",
+                    "openrouter",
+                    systemOneUrl: "https://openrouter.ai/api/v1/systemone"
+                ),
+            ],
             catalog
         );
 
         Assert.Equal("systemone", resolved.Model.ApiFamily);
         Assert.Equal("native", resolved.Model.ApiType);
+        Assert.Equal(
+            new Uri("https://openrouter.ai/api/v1/systemone"),
+            resolved.Model.Endpoint
+        );
     }
 
     [Fact]
@@ -541,7 +552,14 @@ public sealed class ModelProfileResolutionTests
         InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
             ModelProfileResolver.Resolve(
                 profile,
-                [Provider("gateway", "https://openrouter.ai/api/v1", "openrouter")],
+                [
+                    Provider(
+                        "gateway",
+                        "https://openrouter.ai/api/v1",
+                        "openrouter",
+                        systemOneUrl: "https://openrouter.ai/api/v1/systemone"
+                    ),
+                ],
                 catalog
             )
         );
@@ -562,8 +580,20 @@ public sealed class ModelProfileResolutionTests
         return ModelCatalog.Load(path);
     }
 
-    private static ProviderEntry Provider(string name, string endpoint, string kind = "openai")
+    private static ProviderEntry Provider(
+        string name,
+        string endpoint,
+        string kind = "openai",
+        string? systemOneUrl = null
+    )
     {
+        IReadOnlyDictionary<ProviderApiFamily, Uri>? familyUrls = systemOneUrl is null
+            ? null
+            : new Dictionary<ProviderApiFamily, Uri>
+            {
+                [ProviderApiFamily.OpenAiChat] = new(endpoint),
+                [ProviderApiFamily.SystemOne] = new(systemOneUrl),
+            };
         bool valid = ProviderEntry.TryCreate(
             name,
             kind,
@@ -571,6 +601,8 @@ public sealed class ModelProfileResolutionTests
             "auth:openai",
             headers: null,
             region: null,
+            familyUrls,
+            modelsUrl: null,
             out ProviderEntry? provider,
             out string? error
         );

@@ -115,6 +115,123 @@ public sealed class SystemOneDecisionProfileTests
         Assert.Equal("Bearer fixture-key", handler.Authorization);
     }
 
+    /// <summary>
+    /// A custom-named instance serves only the families it declares: the catalogue entry's
+    /// <c>systemone</c> family is not the kind's official URL to borrow, because the instance's
+    /// own credential would travel there. The refusal names the URL the entry has to declare.
+    /// </summary>
+    [Fact]
+    public void A_custom_instance_profile_is_refused_for_an_undeclared_systemone_family()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "decision": { "provider": "go-proxy", "model": "opencode-go/jev-1.13" }
+              },
+              "decisions": { "profile": "decision" }
+            }
+            """
+        );
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), _ => null);
+
+        InvalidDataException exception = Assert.Throws<InvalidDataException>(() =>
+            ModelProfileResolver.Resolve(
+                settings.Profiles["decision"],
+                [CustomGoInstance()],
+                ShippedCatalog()
+            )
+        );
+
+        Assert.Contains("'go-proxy'", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("serves openai-chat", exception.Message, StringComparison.Ordinal);
+        Assert.Contains("baseUrls.systemone", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("opencode.ai", exception.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The refused profile produces no client at all, so neither the official System One URL nor
+    /// the instance's credential can reach the wire: the decision layer degrades to off with the
+    /// refusal on screen.
+    /// </summary>
+    [Fact]
+    public void A_refused_custom_instance_decision_profile_creates_no_provider_client()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """
+            {
+              "schemaVersion": 2,
+              "profiles": {
+                "decision": { "provider": "go-proxy", "model": "opencode-go/jev-1.13" }
+              },
+              "decisions": { "profile": "decision" }
+            }
+            """
+        );
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), _ => null);
+        var factory = new RecordingFactory();
+        UserNotice? warning = null;
+
+        UsageModelClient? decisionModel = DecisionUsageModels.ResolveDecisionModel(
+            settings,
+            () => (AuthStore.Load(temp.File("auth.json"), _ => null), [CustomGoInstance()]),
+            ShippedCatalog(),
+            _ => "fixture-key",
+            factory,
+            notice => warning = notice,
+            []
+        );
+
+        Assert.Null(decisionModel);
+        Assert.Empty(factory.Created);
+        Assert.Contains("baseUrls.systemone", warning!.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The card's instance: an <c>opencode-go</c> entry under a name of its own, declaring only
+    /// its default <c>baseUrl</c> — so it offers the chat family and nothing else.
+    /// </summary>
+    private static ProviderEntry CustomGoInstance()
+    {
+        Assert.True(
+            ProviderEntry.TryCreate(
+                "go-proxy",
+                "opencode-go",
+                new Uri("https://proxy.example/v1"),
+                "auth:go-proxy",
+                headers: null,
+                region: null,
+                out ProviderEntry? provider,
+                out string? error
+            ),
+            error
+        );
+        return Assert.IsType<ProviderEntry>(provider);
+    }
+
+    private static ModelCatalog ShippedCatalog() =>
+        ModelCatalog.LoadLayered(managedFilePath: null, userFilePath: null);
+
+    /// <summary>Records what a client creation would have been handed; a refused profile never
+    /// reaches it, so the lists stay empty.</summary>
+    private sealed class RecordingFactory : IChatClientFactory
+    {
+        public List<(ModelInfo Model, string? ApiKey)> Created { get; } = [];
+
+        public IChatClient Create(ModelInfo model) => Create(model, apiKey: null);
+
+        public IChatClient Create(ModelInfo model, string? apiKey)
+        {
+            Created.Add((model, apiKey));
+            throw new InvalidOperationException("a refused profile must not create a client");
+        }
+    }
+
     private static string Fixture(string fileName) =>
         Path.Combine(TestPaths.RepositoryRoot, "tests", "fixtures", "systemone", fileName);
 
