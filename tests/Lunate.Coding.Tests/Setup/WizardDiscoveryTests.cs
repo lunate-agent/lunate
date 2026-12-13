@@ -167,6 +167,42 @@ public sealed class WizardDiscoveryTests
     }
 
     [Fact]
+    public async Task A_query_placed_credential_survives_neither_raw_nor_encoded_in_a_failure()
+    {
+        // A query-placed credential is escaped into the request URI, so a failure that echoes the
+        // URI carries the encoded form; the raw-only replacement would leave the whole key in the
+        // error the wizard shows.
+        const string Key = "abc/def +ghi";
+        string? requested = null;
+        RecordingHandler transport = new(
+            (request, _) =>
+            {
+                requested = request.RequestUri!.AbsoluteUri;
+                return Task.FromException<HttpResponseMessage>(
+                    new HttpRequestException($"request {request.RequestUri!.AbsoluteUri} failed")
+                );
+            }
+        );
+
+        WizardDiscoveryResult result = await WizardDiscovery.RunAsync(
+            Custom with
+            {
+                Placement = new CredentialPlacement("key", CredentialPlacementTarget.Query),
+            },
+            new WizardCredentialChoice("homelab", Key: Key),
+            EmptyEnvironment,
+            handler: transport,
+            ct: TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.Passed);
+        Assert.Contains(Uri.EscapeDataString(Key), requested!, StringComparison.Ordinal);
+        Assert.DoesNotContain(Key, result.Error!, StringComparison.Ordinal);
+        Assert.DoesNotContain(Uri.EscapeDataString(Key), result.Error!, StringComparison.Ordinal);
+        Assert.Contains("[redacted]", result.Error!, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task An_undecipherable_response_is_named()
     {
         RecordingHandler transport = new(

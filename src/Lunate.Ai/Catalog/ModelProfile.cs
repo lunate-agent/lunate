@@ -98,18 +98,17 @@ internal static class ModelProfileResolver
             // Precedence: profile override, then the already-merged discovery/catalog family,
             // then the provider's single family. The endpoint follows the entry's own declared
             // URL for the family — the user's explicit routing intent — and otherwise keeps a
-            // discovered per-model endpoint before falling back to the kind preset's family URL.
-            // A minimal preset-provided entry can therefore stay minimal while its per-family
-            // URLs (System One among them) still route.
+            // discovered per-model endpoint. A configured entry routes only what it declares and
+            // is refused otherwise, so its credential never reaches a vendor URL it never named.
+            // The no-instance default-provider path synthesises an entry that declares every
+            // preset family URL, so the preset is never a fallback for an instance (#1162).
             family = ProviderFamilyResolver.Resolve(
                 profile.ApiFamily ?? model.ApiFamily,
                 provider.ChatFamilies,
                 provider.Name,
                 model.Id
             );
-            endpoint = provider.UrlFor(family)
-                ?? model.Endpoint
-                ?? ProviderPresets.Find(provider.Kind)?.UrlFor(family);
+            endpoint = provider.UrlFor(family) ?? model.Endpoint;
         }
         catch (InvalidOperationException exception)
         {
@@ -121,7 +120,7 @@ internal static class ModelProfileResolver
             throw Invalid(
                 profile,
                 "apiFamily",
-                $"provider '{provider.Name}' declares no URL for family '{ProviderApiFamilies.Name(family)}'; add \"baseUrls.{ProviderApiFamilies.Name(family)}\" to the provider entry"
+                $"provider '{provider.Name}' serves {ProviderApiFamilies.NamesFor(provider.Families)} and declares no URL for family '{ProviderApiFamilies.Name(family)}'; add \"baseUrls.{ProviderApiFamilies.Name(family)}\" to the provider entry"
             );
         }
 

@@ -30,6 +30,31 @@ public sealed partial class BashBackgroundJobTests
     }
 
     [Fact]
+    public async Task A_job_whose_shell_is_signal_terminated_reports_143()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("the signal-exit fixture needs a POSIX shell and wait status");
+        }
+
+        using var temp = new TempDirectory();
+        var tool = new BashTool(new Workspace(temp.Root));
+
+        // The background path records the same wait status as the foreground tool, so a shell that
+        // kills itself must poll as the error exit code 143, not as a finished job with 0 (#1156).
+        (string id, _) = await StartAsync(tool, "kill -TERM $$");
+        var output = new BashOutputTool(tool.Jobs);
+
+        ToolResult result = await ReadUntilAsync(output, id, text =>
+            text.Contains("exit code: 143", StringComparison.Ordinal)
+        );
+
+        Assert.True(result.IsError, result.Output);
+        Assert.Contains("exit code: 143", result.Output, StringComparison.Ordinal);
+        Assert.Equal(new BashDetails(143), result.Details);
+    }
+
+    [Fact]
     public async Task Polling_returns_only_the_output_written_since_the_last_read()
     {
         using var temp = new TempDirectory();
@@ -106,6 +131,81 @@ public sealed partial class BashBackgroundJobTests
         Assert.Contains("killed; process tree stopped", result.Output, StringComparison.Ordinal);
         Assert.False(tool.Jobs.Find(id)!.IsRunning);
         await ChildProcessProbe.AssertEventuallyDeadAsync(grandchild);
+    }
+
+    [Theory]
+    [InlineData("sh -c 'echo $$ > child.pid; exec sleep 300'")]
+    [InlineData("sh -c 'echo $$ > child.pid; exec sleep 300 >/dev/null 2>&1'")]
+    public async Task Ending_a_job_whose_shell_exited_kills_the_child_it_left_behind(
+        string leftover
+    )
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip(
+                "the leftover-child fixture needs a shell that leaves a backgrounded child in its own process group"
+            );
+        }
+
+        // The two cases are the two ways this state settles: the child holds the captured pipes, so
+        // the job's output reaches end-of-file only when the child ends, and the child's output is
+        // redirected away, so the job settles as soon as its shell exits (#1155).
+        using var temp = new TempDirectory();
+        string pidFile = temp.File("child.pid");
+        string release = temp.File("pinned");
+        DateTime commandStarted = DateTime.Now;
+        var tool = new BashTool(new Workspace(temp.Root), null, WaitBudgets.CommandRun);
+        using var window = new CancellationTokenSource();
+        ChildProcess child = default;
+        try
+        {
+            (string id, _) = await StartAsync(tool, LeftoverChildCommand(leftover));
+            child = await ChildProcessProbe.AwaitWrittenAsync(
+                pidFile,
+                commandStarted,
+                window.Token,
+                new CommandUnderTest(temp.Root)
+            );
+
+            // Release the shell only once the child is pinned, so "the direct shell exited" is a
+            // state this test observed rather than one it raced the kill to see.
+            File.WriteAllText(release, string.Empty);
+            await WaitUntilEndedAsync(tool, id);
+
+            // The registry's kill is the assertion: the direct shell is already reaped, and the
+            // child it left in the job's process group must be gone after the kill returns.
+            await tool.Jobs.KillAllAsync();
+
+            await ChildProcessProbe.AssertEventuallyDeadAsync(child);
+        }
+        finally
+        {
+            window.Cancel();
+            KillIfAlive(child);
+            await tool.Jobs.KillAllAsync();
+        }
+    }
+
+    [Fact]
+    public async Task A_command_that_ends_on_its_own_still_runs_the_environments_extra_kill()
+    {
+        // A container environment installs its container-side group kill as the background
+        // handle's extra step. A shell that exits on its own leaves a descendant inside the
+        // container, so the natural-exit path has to run that step too (#1155).
+        var process = new EndedProcess();
+        var afterKillCalls = 0;
+        BashJob job = BashJob.Start("job-1", "true", new StartedBackgroundProcess(process, () =>
+            {
+                Interlocked.Increment(ref afterKillCalls);
+                return Task.CompletedTask;
+            }), TimeSpan.Zero);
+
+        BashJobRead read = await job.ReadAsync();
+
+        Assert.Equal(1, process.CancelCalls);
+        Assert.Equal(1, Volatile.Read(ref afterKillCalls));
+        Assert.False(read.Running);
+        Assert.Equal(0, read.ExitCode);
     }
 
     [Fact]

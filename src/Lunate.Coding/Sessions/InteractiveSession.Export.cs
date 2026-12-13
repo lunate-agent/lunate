@@ -56,7 +56,8 @@ internal sealed partial class InteractiveSession
                 _environment,
                 _options.Extensions?.StorePath ?? ExtensionHostOptions.Default.StorePath,
                 McpConfigPaths(),
-                AuthStore.ProviderStoreFilePath(_options.AuthPath)
+                AuthStore.ProviderStoreFilePath(_options.AuthPath),
+                _settings.Tools.WebSearch.Credential
             );
             ExportOutcome outcome = SessionExporter.Write(
                 session,

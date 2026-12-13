@@ -147,10 +147,13 @@ public static class EnvironmentScrubber
     {
         read ??= Environment.GetEnvironmentVariable;
         // Windows environment names are case-insensitive: a declared name differing only in case
-        // from a base or pass-through name must replace it, never duplicate it.
-        var environment = new Dictionary<string, string>(
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
-        );
+        // from a base or pass-through name must replace it, never duplicate it. The same comparer
+        // is what the strip denies use, so a declared name cannot re-admit a stripped credential
+        // through a differently cased spelling.
+        StringComparer nameComparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase
+            : StringComparer.Ordinal;
+        var environment = new Dictionary<string, string>(nameComparer);
 
         if (policy == ChildEnvironmentPolicy.Inherited)
         {
@@ -217,7 +220,7 @@ public static class EnvironmentScrubber
             // cannot put a stripped or credential-shaped name back.
             if (policy == ChildEnvironmentPolicy.Inherited)
             {
-                if (strip is { } stripped && stripped.Contains(name, StringComparer.Ordinal))
+                if (strip is { } stripped && stripped.Contains(name, nameComparer))
                 {
                     continue;
                 }

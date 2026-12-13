@@ -75,10 +75,20 @@ public sealed class SetupRefusalTests
             ProviderEntry.TryCreate(
                 "opencode-go",
                 "opencode-go",
-                new Uri("https://opencode.ai/inference/go/v1"),
+                new Uri("https://opencode.ai/inference/go/openai/v1"),
                 "auth:opencode-go",
                 headers: null,
                 region: null,
+                baseUrls: new Dictionary<ProviderApiFamily, Uri>
+                {
+                    [ProviderApiFamily.OpenAiChat] = new(
+                        "https://opencode.ai/inference/go/openai/v1"
+                    ),
+                    [ProviderApiFamily.SystemOne] = new(
+                        "https://opencode.ai/inference/systemone/v1/systemone"
+                    ),
+                },
+                modelsUrl: null,
                 out ProviderEntry? provider,
                 out string? error
             ),

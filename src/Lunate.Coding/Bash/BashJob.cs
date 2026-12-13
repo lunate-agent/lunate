@@ -150,6 +150,10 @@ internal sealed partial class BashJob
 
         if (!shouldKill)
         {
+            // A job whose command already ended still settles: the completion ends the process
+            // group it left behind, so a kill returning earlier would say the tree is gone while
+            // `bash_kill` or the session's kill-all still raced it (#1155).
+            await SettleAsync().ConfigureAwait(false);
             return;
         }
 
@@ -208,10 +212,21 @@ internal sealed partial class BashJob
             exitCode = -1;
         }
 
+        bool endedByUs;
         lock (_gate)
         {
             _processExited = true;
             _exitCode = exitCode;
+            endedByUs = _timedOut || _killed;
+        }
+
+        // The command's own exit does not end its tree: a child it backgrounded keeps the group
+        // and the captured pipes after the shell has exited, where a parent/child walk cannot see
+        // it. Ending the group before the leader handle is disposed is what closes that lifetime
+        // gap (#1155); a job its own timeout or `bash_kill` ended has had its tree ended.
+        if (!endedByUs)
+        {
+            await KillEnvironmentAsync().ConfigureAwait(false);
         }
 
         try
@@ -232,6 +247,26 @@ internal sealed partial class BashJob
     }
 
     private async Task KillProcessAsync()
+    {
+        await KillEnvironmentAsync().ConfigureAwait(false);
+
+        try
+        {
+            await _finished.Task.WaitAsync(SettleTimeout).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The kill itself was awaited; the pumps are bounded by the stream closing.
+        }
+    }
+
+    /// <summary>
+    /// Ends the job's tree through the environment: the handle's own kill, then the environment's
+    /// additional step. A container environment puts its container-side group kill in that step,
+    /// so a job whose shell exited on its own has to run it too — otherwise the descendant the
+    /// shell left behind keeps running inside the container after the host client is gone.
+    /// </summary>
+    private async Task KillEnvironmentAsync()
     {
         try
         {
@@ -254,15 +289,6 @@ internal sealed partial class BashJob
                 // The host tree is already gone; a container-side step that cannot prove the
                 // group gone resets its own container, so there is no second action here.
             }
-        }
-
-        try
-        {
-            await _finished.Task.WaitAsync(SettleTimeout).ConfigureAwait(false);
-        }
-        catch (TimeoutException)
-        {
-            // The kill itself was awaited; the pumps are bounded by the stream closing.
         }
     }
 

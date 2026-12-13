@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lunate.Extensibility.Remote;
@@ -128,6 +130,36 @@ public sealed class RemoteWireTests
         // latency: the timeout above is thrown only after $/cancelRequest for this id was queued.
         await canceled.Task.WaitAsync(RemoteWaitBudget.Scheduling, Ct);
         await host.CallAsync("fast", cancellationToken: Ct);
+    }
+
+    [Fact]
+    public async Task A_call_timeout_covers_a_blocked_request_write()
+    {
+        // A child that is alive but has stopped reading its stdin: the pipe applies backpressure, so
+        // the request frame's write never completes. The call's deadline has to bound the write as
+        // well as the wait for the answer — and report a timeout, not a hang.
+        await using var channel = new BlockedWriteChannel();
+        await using var host = new RemoteWire(
+            channel,
+            new RemoteWireOptions { DefaultCallTimeout = TimeSpan.FromMilliseconds(50) }
+        );
+        host.Start();
+
+        var elapsed = Stopwatch.StartNew();
+        await Assert.ThrowsAsync<TimeoutException>(() =>
+            host.CallAsync("hook/ToolCalling", cancellationToken: Ct)
+        );
+        elapsed.Stop();
+
+        Assert.True(channel.WriteAttempted, "the request frame was never written");
+        Assert.True(channel.WriteCancelled, "the call's deadline did not reach the blocked write");
+        Assert.True(
+            elapsed.Elapsed < TimeSpan.FromSeconds(5),
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"the call took {elapsed.Elapsed} to report the timeout"
+            )
+        );
     }
 
     [Fact]
@@ -376,6 +408,44 @@ public sealed class RemoteWireTests
     {
         using var document = JsonDocument.Parse(JsonSerializer.Serialize(text));
         return ValueTask.FromResult<JsonElement?>(document.RootElement.Clone());
+    }
+
+    /// <summary>
+    /// A channel whose write blocks until its token cancels and whose reads never yield: a peer
+    /// that is alive, has stopped reading its stdin and never answers — the backpressure case the
+    /// wire's per-call deadline must cover.
+    /// </summary>
+    private sealed class BlockedWriteChannel : IRemoteLineChannel
+    {
+        private readonly TaskCompletionSource _cancelled = new(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        public bool WriteAttempted { get; private set; }
+
+        public bool WriteCancelled => _cancelled.Task.IsCompleted;
+
+        public async ValueTask WriteLineAsync(string line, CancellationToken cancellationToken)
+        {
+            WriteAttempted = true;
+            try
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _cancelled.TrySetResult();
+                throw;
+            }
+        }
+
+        public async ValueTask<string?> ReadLineAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     /// <summary>A raw frame peer that reads frames into a list and lets tests await a predicate.</summary>

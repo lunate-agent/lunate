@@ -110,7 +110,7 @@ internal static class WizardDiscovery
         result.Error is { Length: > 0 } error && credential is { Length: > 0 }
             ? result with
             {
-                Error = error.Replace(credential, "[redacted]", StringComparison.Ordinal),
+                Error = RedactedText.Replace(error, credential),
             }
             : result;
 

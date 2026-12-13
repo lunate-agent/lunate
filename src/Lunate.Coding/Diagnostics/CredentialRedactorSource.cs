@@ -15,15 +15,18 @@ internal static class CredentialRedactorSource
 {
     /// <summary>
     /// Every value the session can know: the auth store's keys, each provider preset's environment
-    /// variable and alias, every extension secret file and every MCP server's environment values
-    /// (the expanded values, which are the ones a server receives).
+    /// variable and alias, every extension secret file, every MCP server's environment values
+    /// (the expanded values, which are the ones a server receives), every <c>env:</c> reference a
+    /// user-owned provider entry names, and the search backend's own <c>env:</c> credential
+    /// reference.
     /// </summary>
     internal static CredentialRedactor Collect(
         AuthStore auth,
         Func<string, string?> environment,
         string storePath,
         IReadOnlyList<string> mcpConfigPaths,
-        string? providerStorePath = null
+        string? providerStorePath = null,
+        string? webSearchCredential = null
     )
     {
         ArgumentNullException.ThrowIfNull(auth);
@@ -49,7 +52,36 @@ internal static class CredentialRedactorSource
         values.AddRange(ExtensionSecrets(storePath));
         values.AddRange(McpEnvironment(mcpConfigPaths, environment));
         values.AddRange(ProviderEnvironment(providerStorePath, environment));
+        AddWebSearchCredential(values, environment, webSearchCredential);
         return new CredentialRedactor(values);
+    }
+
+    /// <summary>
+    /// The search backend's <c>env:</c> credential reference, resolved to the variable's value the
+    /// same way the session resolves it before a search request. <c>tools.webSearch.credential</c>
+    /// may name any variable, so without this a search response that echoes the key would put it
+    /// into the tool result and the export unmasked. An <c>auth:</c> reference is already covered by
+    /// the auth store's keys, and a <c>helper:</c> reference cannot be resolved without running the
+    /// helper, which redaction never does.
+    /// </summary>
+    private static void AddWebSearchCredential(
+        List<(string Name, string Value)> values,
+        Func<string, string?> environment,
+        string? reference
+    )
+    {
+        if (reference is null || !reference.StartsWith("env:", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string variable = reference["env:".Length..];
+        if (variable.Length == 0)
+        {
+            return;
+        }
+
+        AddVariable(values, environment, variable);
     }
 
     /// <summary>

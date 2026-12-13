@@ -31,8 +31,9 @@ a SearXNG, Brave or Tavily endpoint the user selected in the user-scoped `tools.
 Both are `Execute` risk, so every call is approved. Neither reads the state root, and a declined call
 sends nothing. A backend that needs an API key holds a credential *reference* (`auth:`, `env:` or
 `helper:`), never the value: the reference is resolved when the approved call is sent, the value
-appears only in the one header that backend's API expects, and an `env:` name it resolves is removed
-from tool child processes like a provider key. A project settings file cannot select a backend, so a
+appears only in the one header that backend's API expects, and an `env:` name it resolves is
+removed from tool child processes and its value redacted from tool results and exports, like a
+provider key. A project settings file cannot select a backend, so a
 repository cannot redirect a search or spend your key.
 
 Provider-native search is the exception that needs an explicit opt-in: `tools.nativeSearch` is a
