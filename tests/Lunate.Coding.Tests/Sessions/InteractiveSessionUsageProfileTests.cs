@@ -290,7 +290,22 @@ public sealed class InteractiveSessionUsageProfileTests
         );
         ProviderStore.Save(
             AuthStore.ProviderStoreFilePath(host.Temp.File("auth.json")),
-            [Provider("opencode-go", "opencode-go")]
+            [
+                Provider(
+                    "opencode-go",
+                    "opencode-go",
+                    "https://opencode.ai/inference/go/openai/v1",
+                    new Dictionary<ProviderApiFamily, Uri>
+                    {
+                        [ProviderApiFamily.OpenAiChat] = new(
+                            "https://opencode.ai/inference/go/openai/v1"
+                        ),
+                        [ProviderApiFamily.SystemOne] = new(
+                            "https://opencode.ai/inference/systemone/v1/systemone"
+                        ),
+                    }
+                ),
+            ]
         );
         Task run = host.RunAsync();
 
@@ -355,15 +370,22 @@ public sealed class InteractiveSessionUsageProfileTests
         await run;
     }
 
-    private static ProviderEntry Provider(string name, string kind)
+    private static ProviderEntry Provider(
+        string name,
+        string kind,
+        string? endpoint = null,
+        IReadOnlyDictionary<ProviderApiFamily, Uri>? baseUrls = null
+    )
     {
         bool valid = ProviderEntry.TryCreate(
             name,
             kind,
-            new Uri("https://provider.example.test/v1"),
+            new Uri(endpoint ?? "https://provider.example.test/v1"),
             $"auth:{name}",
             headers: null,
             region: null,
+            baseUrls,
+            modelsUrl: null,
             out ProviderEntry? provider,
             out string? error
         );
