@@ -47,7 +47,7 @@ agent and at home in polyglot repositories.
 winget — which carries its own .NET runtime, so nothing else is needed.
 
 <!-- docs-sync: version -->
-The current stable release is [**0.9.0**](https://github.com/lunate-agent/lunate/releases/tag/v0.9.0).
+The current stable release is [**0.10.0**](https://github.com/lunate-agent/lunate/releases/tag/v0.10.0).
 <!-- /docs-sync: version -->
 
 ```bash
