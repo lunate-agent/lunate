@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
+import json
+import re
 import shutil
 import subprocess
 import sys
@@ -306,6 +308,116 @@ class FillReleaseHashesTests(unittest.TestCase):
             check=True,
         )
         subprocess.run(["git", "tag", "v0.4.0"], cwd=root, check=True)
+
+
+class ChannelGuardScopeTests(unittest.TestCase):
+    """The release the guard holds a tree to is the change's, not the world's (#1174)."""
+
+    def setUp(self) -> None:
+        self.trees: list[Path] = []
+
+    def tearDown(self) -> None:
+        for tree in self.trees:
+            shutil.rmtree(tree, ignore_errors=True)
+
+    def committed_tree(self) -> tuple[Path, Path]:
+        """The 0.3.0 manifests, committed, plus the checksums their release published."""
+        root = Path(tempfile.mkdtemp(prefix="channel-guard-scope-"))
+        self.trees.append(root)
+        shutil.copytree(FIXTURE / "before", root, dirs_exist_ok=True)
+        sums = self.sums(root)
+        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=guard-test",
+                "-c",
+                "user.email=guard-test@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "the 0.3.0 channel manifests",
+            ],
+            cwd=root,
+            check=True,
+        )
+        return root, sums
+
+    def sums(self, root: Path) -> Path:
+        """The 0.3.0 release's checksums, read from the manifests it published."""
+        formula = (root / HOME_BREW).read_text(encoding="utf-8")
+        digests = re.findall(r'sha256 "([0-9a-f]{64})"', formula)
+        scoop = json.loads((root / SCOOP).read_text(encoding="utf-8"))
+        win = scoop["architecture"]["64bit"]["hash"]
+        path = Path(tempfile.mkdtemp(prefix="channel-guard-sums-"))
+        self.trees.append(path)
+        write(
+            path / "SHA256SUMS",
+            f"{digests[0]}  lunate-osx-arm64.tar.gz\n"
+            f"{digests[1]}  lunate-linux-x64.tar.gz\n"
+            f"{win}  lunate-win-x64.zip\n",
+        )
+        return path / "SHA256SUMS"
+
+    def guard(self, root: Path, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(CHECKER), "--root", str(root), *arguments],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_a_tree_that_predates_a_release_is_proved_against_the_release_it_names(
+        self,
+    ) -> None:
+        root, sums = self.committed_tree()
+
+        result = self.guard(root, "--base", "HEAD", "--sums", str(sums))
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("channel manifests: OK (v0.3.0", result.stdout)
+        self.assertIn("packaging/ is unchanged against HEAD", result.stdout)
+
+    def test_the_same_tree_is_red_when_it_is_held_to_the_newest_release(self) -> None:
+        root, _ = self.committed_tree()
+
+        result = self.guard(root, "--tag", "v0.4.0", "--sums", str(SUMS))
+
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("asset points at v0.3.0, expected v0.4.0", result.stderr)
+
+    def test_a_wrong_digest_is_refused_under_a_base(self) -> None:
+        root, sums = self.committed_tree()
+        text = (root / SCOOP).read_text(encoding="utf-8")
+        write(root / SCOOP, text.replace('"hash": "3b9e', '"hash": "0b9e', 1))
+        # The wrong digest is in the base too, so packaging/ has not moved against it.
+        subprocess.run(["git", "commit", "-qam", "wrong hash"], cwd=root, check=True)
+
+        result = self.guard(root, "--base", "HEAD", "--sums", str(sums))
+
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn(SCOOP, result.stderr)
+        self.assertIn("SHA256SUMS says", result.stderr)
+
+    def test_a_base_the_checkout_cannot_read_is_strict(self) -> None:
+        root, sums = self.committed_tree()
+
+        result = self.guard(root, "--base", "no-such-revision", "--sums", str(sums))
+
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("no stable release tag", result.stderr)
+
+    def test_a_change_that_moves_the_manifests_is_strict(self) -> None:
+        root, sums = self.committed_tree()
+        text = (root / SCOOP).read_text(encoding="utf-8")
+        write(root / SCOOP, text.replace('"hash": "3b9e', '"hash": "0b9e', 1))
+
+        result = self.guard(root, "--base", "HEAD", "--sums", str(sums))
+
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("no stable release tag", result.stderr)
 
 
 if __name__ == "__main__":

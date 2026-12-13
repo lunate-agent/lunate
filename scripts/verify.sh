@@ -403,7 +403,7 @@ docs_profile() {
 
   step "generated docs regions"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_published_release.py"
-  python3 "${SCRIPT_DIR}/docs-sync" --check
+  python3 "${SCRIPT_DIR}/docs-sync" --check --base "$(release_base)"
 
   step "docs links and navigation"
   python3 "${SCRIPT_DIR}/docs-check" --self-test
@@ -492,6 +492,20 @@ sha256_file() {
   fi
 }
 
+# The revision the two release-state checks are held to: the change's own base, not the world's. A
+# release is published minutes before the channel pull request that carries its manifests and README
+# line merges, so a tree that predates the release must not be red for it (#1174). CI passes
+# GITHUB_BASE_SHA; origin/main is what every other --base check in this script uses, and a local run
+# keeps it. The nightly passes none: a channel update that was never merged is still red within a
+# day, which is the tree that keeps that window honest.
+release_base() {
+  if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ]; then
+    echo ""
+    return
+  fi
+  echo "${GITHUB_BASE_SHA:-origin/main}"
+}
+
 # The steps that do not depend on the operating system: packaging files, formatting, the generated
 # docs regions, the link/navigation check, the guard that the docs tree is not a build input or a
 # test's subject, markdownlint, the two agent-hygiene checks, the public
@@ -508,7 +522,8 @@ platform_checks() {
   # request; the post-tag channel PR moves them to the new release. The guard below
   # compares them with the newest *published* stable release and that release's
   # SHA256SUMS -- a tag whose release never attached assets is skipped, the same
-  # definition docs-sync uses.
+  # definition docs-sync uses -- or, when the change did not move packaging/ against its
+  # base, with the release the manifests name (`release_base`, #1174).
   for packaging_file in \
     packaging/homebrew/lunate.rb \
     packaging/scoop/lunate.json \
@@ -527,7 +542,7 @@ platform_checks() {
 
   step "channel manifests"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_fill_release_hashes.py"
-  python3 "${SCRIPT_DIR}/check-channel-manifests.py" --root "$PWD"
+  python3 "${SCRIPT_DIR}/check-channel-manifests.py" --root "$PWD" --base "$(release_base)"
 
   step "published channel version guard"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_channel_version.py"
@@ -539,7 +554,7 @@ platform_checks() {
   dotnet format analyzers lunate.slnx --verify-no-changes --no-restore
 
   step "generated docs regions"
-  python3 "${SCRIPT_DIR}/docs-sync" --check
+  python3 "${SCRIPT_DIR}/docs-sync" --check --base "$(release_base)"
 
   step "docs links and navigation"
   python3 "${SCRIPT_DIR}/docs-check" --self-test

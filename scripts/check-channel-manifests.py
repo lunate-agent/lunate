@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the channel manifests against the newest published stable release.
+"""Check the channel manifests against the release a change is held to.
 
 The manifests carry the archives' SHA-256 values, so they cannot be updated until the
 release assets exist. A release pull request therefore keeps the manifests one release
@@ -9,6 +9,14 @@ check proves the values against that release's SHA256SUMS.
 "The newest published stable release" is defined once, in `scripts/published_release.py`, and
 shared with `scripts/docs-sync`: a stable tag whose release has not attached its `SHA256SUMS`
 is skipped, because a tag with no release is not a release.
+
+With `--base <rev>` the verdict is the change's, not the world's. A release is published some
+minutes before the channel pull request that carries its manifests merges, and a tree that
+predates the release cannot carry it: when `packaging/` is unchanged against the base, the
+manifests are proved against the release they *name* (its URLs, version and digests) instead
+of the newest published one. A change that moves the manifests, and a run without `--base`,
+are held to the newest published release exactly as before, and a base the checkout cannot
+read falls back to that strict verdict (#1174).
 """
 
 from __future__ import annotations
@@ -16,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -32,6 +41,8 @@ from published_release import (
 )
 
 DOWNLOAD = re.compile(r"/download/(v[^/]+)/([^/]+)$")
+HOMEBREW = "packaging/homebrew/lunate.rb"
+PACKAGING = "packaging/"
 
 
 def _read(path: Path) -> str:
@@ -132,6 +143,43 @@ def check_winget(root: Path, tag: str, sums: dict[str, str], errors: list[str]) 
         return
     for url, digest in zip(urls, digests):
         _check_asset(manifest, url, digest, tag, sums, errors)
+
+
+def manifests_moved(root: Path, base: str) -> bool:
+    """Whether the change moves `packaging/` against `base`; an unreadable base counts as moved.
+
+    A base the checkout cannot read must not be read as "nothing moved": that would turn a broken
+    clone into a green check, so it takes the strict path (#1174).
+    """
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "diff", "--quiet", base, "--", PACKAGING],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return True
+    return result.returncode != 0
+
+
+def manifest_tag(root: Path) -> str | None:
+    """The release the manifests name: the tag their Homebrew URLs download from.
+
+    The other manifests are checked against the same tag, so a set that names two different
+    releases still fails; this only decides which release the set is proved against.
+    """
+    try:
+        text = _read(root / HOMEBREW)
+    except ValueError:
+        return None
+    urls = re.findall(r'^\s*url\s+"([^"]+)"\s*$', text, re.MULTILINE)
+    for url in urls:
+        try:
+            return _asset_version(url, HOMEBREW)
+        except ValueError:
+            continue
+    return None
 
 
 def check(root: Path, tag: str, sums: dict[str, str]) -> list[str]:
@@ -244,7 +292,35 @@ def self_test() -> None:
         _write_sums(root, "0.3.0", "c" * 64)
         errors = check(root, "v0.3.0", parse_sums((root / "SHA256SUMS").read_text()))
         assert errors and any("SHA256SUMS says" in error for error in errors), errors
-    print("channel manifest guard: self-test OK (release, channel, mismatch)")
+
+        # The scoped verdict (#1174): the release a tree is held to is the change's. A tree that
+        # does not move packaging/ is proved against the release its manifests name, a tree that
+        # moves it is strict, and a base the checkout cannot read is strict too.
+        scoped = root / "scoped"
+        _write_manifests(scoped, "0.2.1", "a" * 64)
+        subprocess.run(["git", "init", "-q"], cwd=scoped, check=True)
+        subprocess.run(["git", "add", "-A"], cwd=scoped, check=True)
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=self-test",
+                "-c",
+                "user.email=self-test@example.com",
+                "commit",
+                "-q",
+                "-m",
+                "manifests",
+            ],
+            cwd=scoped,
+            check=True,
+        )
+        assert manifest_tag(scoped) == "v0.2.1", manifest_tag(scoped)
+        assert not manifests_moved(scoped, "HEAD"), "an untouched tree moved packaging/"
+        _write_manifests(scoped, "0.2.1", "b" * 64)
+        assert manifests_moved(scoped, "HEAD"), "an edited manifest did not move packaging/"
+        assert manifests_moved(scoped, "no-such-revision"), "an unreadable base was not strict"
+    print("channel manifest guard: self-test OK (release, channel, mismatch, scoped verdict)")
 
 
 def main() -> int:
@@ -252,6 +328,15 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument(
         "--tag", help="stable release tag; defaults to the newest published stable release"
+    )
+    parser.add_argument(
+        "--base",
+        metavar="REV",
+        help=(
+            "revision the change is compared with: when packaging/ is unchanged against it, the "
+            "manifests are proved against the release they name instead of the newest published "
+            "release (default: hold them to the newest published release)"
+        ),
     )
     parser.add_argument("--sums", type=Path, help="local SHA256SUMS fixture (tests/offline)")
     parser.add_argument("--self-test", action="store_true")
@@ -261,8 +346,23 @@ def main() -> int:
         self_test()
         return 0
 
+    scope = ""
     try:
-        tag = args.tag or newest_published_tag(stable_tags(args.root), fetch_sums)
+        if args.tag:
+            tag = args.tag
+        elif args.base and not manifests_moved(args.root, args.base):
+            tag = manifest_tag(args.root)
+            if tag is None:
+                raise ValueError(
+                    f"{HOMEBREW}: cannot tell which release the manifests name, so they cannot "
+                    f"be proved against it"
+                )
+            scope = (
+                f"; {PACKAGING} is unchanged against {args.base}, so the manifests are held to "
+                "the release they name"
+            )
+        else:
+            tag = newest_published_tag(stable_tags(args.root), fetch_sums)
         if not STABLE_TAG.fullmatch(tag):
             raise ValueError(f"{tag!r} is not a stable release tag")
         sums = parse_sums(args.sums.read_text()) if args.sums else fetch_sums(tag)
@@ -274,7 +374,7 @@ def main() -> int:
         for error in errors:
             print(f"channel manifests: FAIL: {error}", file=sys.stderr)
         return 1
-    print(f"channel manifests: OK ({tag})")
+    print(f"channel manifests: OK ({tag}{scope})")
     return 0
 
 

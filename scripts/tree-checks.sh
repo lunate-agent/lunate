@@ -55,8 +55,10 @@ python3 scripts/check-adr-numbers.py
 step "spec changes are archived"
 python3 scripts/check-spec-archive.py --base "$base"
 
+# The base is the change's, not the world's: a region that has not moved against it may keep the
+# release it knew, so a release published after this push cannot red a tree that predates it (#1174).
 step "generated docs regions"
-python3 scripts/docs-sync --check
+python3 scripts/docs-sync --check --base "$base"
 
 step "a release's changelog carries every fragment"
 # Only the release pull request (or a release fix) edits CHANGELOG.md. When this tree's change does, the tree is the

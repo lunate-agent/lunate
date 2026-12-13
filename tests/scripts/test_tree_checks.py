@@ -33,7 +33,7 @@ SCRIPT = REPOSITORY_ROOT / "scripts" / "tree-checks.sh"
 CHECKS = {
     "ADR numbering": "scripts/check-adr-numbers.py",
     "spec changes are archived": "scripts/check-spec-archive.py",
-    "generated docs regions": "scripts/docs-sync --check",
+    "generated docs regions": "scripts/docs-sync --check --base",
     "docs links and navigation": "scripts/docs-check --check",
     "docs are not build inputs": "scripts/no-docs-references.sh",
     "docs lint": "markdownlint-cli2",
@@ -213,6 +213,12 @@ class TreeChecksScriptTests(unittest.TestCase):
 
         self.assertIn("--base", text)
         self.assertIn("check-spec-archive.py", text)
+
+    def test_the_region_check_is_held_to_the_base_not_to_the_world(self) -> None:
+        # A release published after the pushed base must not red a tree that predates it (#1174).
+        text = text_of(SCRIPT)
+
+        self.assertIn('scripts/docs-sync --check --base "$base"', text)
 
     def test_the_script_names_every_check(self) -> None:
         # A red run names the rule that broke instead of "the tree checks".
