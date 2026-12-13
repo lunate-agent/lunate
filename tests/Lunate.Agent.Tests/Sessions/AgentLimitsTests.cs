@@ -166,6 +166,11 @@ public sealed class AgentLimitsTests
             StopReasons.CostLimit,
             Assert.IsType<RunFinished>(events[^1].Value).StopReason
         );
+        SessionExtensionEntry recorded = Assert.Single(
+            session.Entries.OfType<SessionExtensionEntry>()
+        );
+        Assert.Equal("ext/lunate/run-limit", recorded.ExtensionType);
+        Assert.Equal("cost", recorded.Payload!["limit"]!.GetValue<string>());
     }
 
     [Fact]
