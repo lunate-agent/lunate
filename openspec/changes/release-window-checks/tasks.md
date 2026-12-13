@@ -22,8 +22,8 @@
 ## 3. The gate passes the change's base
 
 - [x] 3.1 `scripts/verify.sh`: one `release_base` helper (`GITHUB_BASE_SHA` or `origin/main`, empty
-      on `schedule`), passed to `check-channel-manifests.py` and `docs-sync --check` in the platform
-      and docs profiles.
+      on `schedule`, and empty whenever the revision cannot be read or resolves to HEAD), passed to
+      `check-channel-manifests.py` and `docs-sync --check` in the platform and docs profiles.
 - [x] 3.2 `scripts/tree-checks.sh`: pass its own `--base` to `docs-sync --check`.
 - [x] 3.3 `.github/workflows/process.yml`: fetch the pull request's base commit and pass it to
       `docs-sync --check`.
@@ -34,7 +34,9 @@
       `GITHUB_BASE_STRICT=1` instead for a ref's first push, whose `github.event.before` is all
       zeros.
 - [x] 3.6 `tests/scripts/test_verify_base.py`: pin that wiring, run `release_base` to prove the
-      first-push strict verdict, and pin that the platform profile runs the test.
+      first-push strict verdict, the strict verdict for a manual dispatch on `main` and for a base
+      equal to the checked-out head, and the `origin/main` fallback on a branch; pin that the
+      platform profile runs the test.
 
 ## 4. Docs, changelog and archive
 

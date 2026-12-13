@@ -9,18 +9,24 @@ or the version region would never be held to the release it carries.
 
 The `platform` job therefore supplies the base to the gate: the pushed range's start on a push and
 the base commit on a pull request. A ref's first push has no range before it (its `before` is all
-zero), so the job marks that run explicitly strict; without the marker `release_base` would fall back
-to `origin/main`, which on `main` is the pushed head. The nightly supplies none, so a channel update
+zero), so the job marks that run explicitly strict. The nightly supplies none, so a channel update
 that was never merged is still red within a day.
+
+`release_base` is the one place that decides what "no base" means: when neither the event nor the
+marker supplies a readable revision distinct from the checked-out head, the checks run strict. That
+covers a manual dispatch of `main`, where the fallback `origin/main` is the head itself, without an
+event-specific case that a later trigger could miss.
 
 These tests read the workflow as text -- there is no YAML parser in the gate's Python, and the
 assertions are about wiring, not about a parsed document -- and they run `release_base` itself, so a
-strict first push is proven by its verdict rather than by the text that marks it.
+strict first push, a dispatch on `main` and a base equal to the head are proven by their verdict
+rather than by the text that marks them.
 """
 
 import os
 import re
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -126,6 +132,14 @@ class PlatformJobBaseTests(unittest.TestCase):
         self.assertNotIn("continue-on-error", block)
         self.assertNotIn("|| true", block)
 
+    def test_a_manual_dispatch_is_left_to_the_strict_fallback(self) -> None:
+        # The job resolves the two events that carry a base. Every other event -- workflow_dispatch
+        # included -- reaches `release_base` with none, and that rule lives there once rather than
+        # in a case here that a later trigger could miss.
+        block = self.platform_job()
+
+        self.assertNotIn("workflow_dispatch", block)
+
 
 class ReleaseBaseTests(unittest.TestCase):
     def release_base(self) -> str:
@@ -156,8 +170,58 @@ class ReleaseBaseTests(unittest.TestCase):
 
         self.assertIn("GITHUB_BASE_STRICT", body)
 
+    def test_the_fallback_resolves_the_base_against_the_checked_out_head(self) -> None:
+        # A string comparison is not enough: `origin/main` on `main` is the head under another
+        # name, so `release_base` has to resolve both revisions before it echoes the fallback.
+        body = self.release_base()
 
-def run_release_base(**environment: str) -> str:
+        self.assertIn("rev-parse", body)
+        self.assertIn("HEAD", body)
+
+
+def git(root: Path, *arguments: str) -> str:
+    result = subprocess.run(
+        ["git", *arguments],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout.strip()
+
+
+def repository_with_origin_main_at_head() -> tuple[tempfile.TemporaryDirectory, Path, str]:
+    """A repository whose `origin/main` names the checked-out head, as it does on `main`."""
+    directory = tempfile.TemporaryDirectory()
+    root = Path(directory.name)
+    git(root, "init", "-q")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    (root / "file").write_text("one", encoding="utf-8")
+    git(root, "add", "file")
+    git(root, "commit", "-q", "-m", "one")
+    git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return directory, root, git(root, "rev-parse", "HEAD")
+
+
+def repository_with_origin_main_before_head() -> tuple[tempfile.TemporaryDirectory, Path, str, str]:
+    """A repository on a branch, where `origin/main` is a readable base distinct from the head."""
+    directory = tempfile.TemporaryDirectory()
+    root = Path(directory.name)
+    git(root, "init", "-q")
+    git(root, "config", "user.email", "test@example.com")
+    git(root, "config", "user.name", "Test")
+    (root / "file").write_text("one", encoding="utf-8")
+    git(root, "add", "file")
+    git(root, "commit", "-q", "-m", "one")
+    base = git(root, "rev-parse", "HEAD")
+    (root / "file").write_text("two", encoding="utf-8")
+    git(root, "commit", "-q", "-am", "two")
+    git(root, "update-ref", "refs/remotes/origin/main", base)
+    return directory, root, base, git(root, "rev-parse", "HEAD")
+
+
+def run_release_base(cwd: Path | None = None, **environment: str) -> str:
     """Source `release_base` and return the base it prints under `environment`."""
     body = function_body(without_comments(text_of(VERIFY)), "release_base")
     cleaned = {
@@ -168,6 +232,7 @@ def run_release_base(**environment: str) -> str:
     cleaned.update(environment)
     result = subprocess.run(
         ["bash", "-c", f"{body}\n}}\nrelease_base\n"],
+        cwd=cwd or REPOSITORY_ROOT,
         capture_output=True,
         text=True,
         check=False,
@@ -180,7 +245,10 @@ def run_release_base(**environment: str) -> str:
 
 class ReleaseBaseBehaviourTests(unittest.TestCase):
     def test_a_supplied_base_is_used(self) -> None:
-        self.assertEqual(run_release_base(GITHUB_BASE_SHA="abc123"), "abc123")
+        directory, root, base, _ = repository_with_origin_main_before_head()
+        self.addCleanup(directory.cleanup)
+
+        self.assertEqual(run_release_base(cwd=root, GITHUB_BASE_SHA=base), base)
 
     def test_a_first_push_is_strict_with_no_base_supplied(self) -> None:
         self.assertEqual(run_release_base(GITHUB_BASE_STRICT="1"), "")
@@ -192,10 +260,44 @@ class ReleaseBaseBehaviourTests(unittest.TestCase):
         )
 
     def test_a_local_run_still_uses_origin_main(self) -> None:
-        self.assertEqual(run_release_base(), "origin/main")
+        directory, root, _, _ = repository_with_origin_main_before_head()
+        self.addCleanup(directory.cleanup)
+
+        self.assertEqual(run_release_base(cwd=root), "origin/main")
+
+    def test_a_manual_dispatch_on_main_is_strict(self) -> None:
+        # A dispatch supplies neither a push range nor a pull request base; on `main` the fallback
+        # `origin/main` is the head, so the release checks have to take the strict verdict.
+        directory, root, _ = repository_with_origin_main_at_head()
+        self.addCleanup(directory.cleanup)
+
+        self.assertEqual(run_release_base(cwd=root, GITHUB_EVENT_NAME="workflow_dispatch"), "")
+
+    def test_a_manual_dispatch_on_a_branch_uses_origin_main(self) -> None:
+        # A dispatch is not forced strict when a readable base distinct from the head exists.
+        directory, root, _, _ = repository_with_origin_main_before_head()
+        self.addCleanup(directory.cleanup)
+
+        self.assertEqual(
+            run_release_base(cwd=root, GITHUB_EVENT_NAME="workflow_dispatch"), "origin/main"
+        )
+
+    def test_a_base_equal_to_the_checked_out_head_is_strict(self) -> None:
+        directory, root, _, head = repository_with_origin_main_before_head()
+        self.addCleanup(directory.cleanup)
+
+        self.assertEqual(run_release_base(cwd=root, GITHUB_BASE_SHA=head), "")
+
+    def test_an_unreadable_base_is_strict(self) -> None:
+        # The checks treat an unknown revision as strict; `release_base` must not hand it on as if
+        # it were the change's base.
+        self.assertEqual(run_release_base(GITHUB_BASE_SHA="abc123"), "")
 
     def test_the_nightly_is_strict(self) -> None:
-        self.assertEqual(run_release_base(GITHUB_EVENT_NAME="schedule"), "")
+        directory, root, _ = repository_with_origin_main_at_head()
+        self.addCleanup(directory.cleanup)
+
+        self.assertEqual(run_release_base(cwd=root, GITHUB_EVENT_NAME="schedule"), "")
 
 
 class WiringTests(unittest.TestCase):

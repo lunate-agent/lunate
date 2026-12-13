@@ -496,16 +496,30 @@ sha256_file() {
 # release is published minutes before the channel pull request that carries its manifests and README
 # line merges, so a tree that predates the release must not be red for it (#1174). CI passes
 # GITHUB_BASE_SHA; origin/main is what every other --base check in this script uses, and a local run
-# keeps it. GITHUB_BASE_STRICT=1 marks a run with no range before it -- a ref's first push -- where
-# origin/main is the pushed head, so the checks take the strict verdict instead of comparing the tree
-# with itself. The nightly passes none: a channel update that was never merged is still red within a
-# day, which is the tree that keeps that window honest.
+# on a branch keeps it. The nightly passes none: a channel update that was never merged is still red
+# within a day, which is the tree that keeps that window honest.
+#
+# A base has to be a revision the change did not itself produce. On `main` -- and on any manual
+# dispatch of `main`, which supplies no `before` or pull request base -- the fallback `origin/main`
+# is the checked-out head, so comparing the tree with it would see nothing moved and tolerate a
+# channel update that never landed. GITHUB_BASE_STRICT=1 marks a ref's first push, which has no
+# range before it. Both are the same verdict: when no readable base distinct from HEAD is known, the
+# checks run strict. The rule lives here, once, so an event added later cannot bring the fallback
+# back.
 release_base() {
   if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${GITHUB_BASE_STRICT:-0}" = "1" ]; then
     echo ""
     return
   fi
-  echo "${GITHUB_BASE_SHA:-origin/main}"
+  local base="${GITHUB_BASE_SHA:-origin/main}"
+  local base_sha head_sha
+  base_sha="$(git rev-parse --verify --quiet "${base}^{commit}" 2>/dev/null || true)"
+  head_sha="$(git rev-parse --verify --quiet "HEAD^{commit}" 2>/dev/null || true)"
+  if [ -z "${base_sha}" ] || [ "${base_sha}" = "${head_sha}" ]; then
+    echo ""
+    return
+  fi
+  echo "${base}"
 }
 
 # The steps that do not depend on the operating system: packaging files, formatting, the generated

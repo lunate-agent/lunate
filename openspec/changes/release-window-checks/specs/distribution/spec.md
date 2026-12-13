@@ -29,7 +29,10 @@ what it proved.
 
 The gate SHALL pass the change's own base to both, never a revision the change itself produced.
 `scripts/verify.sh` takes it from `GITHUB_BASE_SHA`, falling back to `origin/main` when nothing is
-supplied (and to none on the nightly), so the job that runs it SHALL supply the base it judges the
+supplied, and SHALL use none — the strict verdict — whenever that revision cannot be read or
+resolves to the checked-out head. The rule SHALL hold for every event, not as a list of events: a
+manual dispatch of `main`, whose fallback `origin/main` is the checked-out head, is strict without a
+`workflow_dispatch` case of its own. The job that runs the gate SHALL supply the base it judges the
 change by: the `platform` job SHALL set `GITHUB_BASE_SHA` to the pushed range's start on a push
 (`github.event.before`, never the pushed head, which `origin/main` is on `main`) and to the pull
 request's base commit on a pull request. A push with no range before it — a ref's first push, whose
@@ -67,6 +70,20 @@ channel update that was never merged is still red within a day.
 - **WHEN** the `platform` job runs the two checks
 - **THEN** it marks the run strict instead of falling back to `origin/main`, so a moved
   `packaging/**` or version region is never treated as unchanged
+
+#### Scenario: A manual dispatch on main is strict
+
+- **GIVEN** a `workflow_dispatch` run on `main`, which supplies neither a push range nor a pull
+  request base, and whose checked-out head is what `origin/main` names
+- **WHEN** the `platform` job runs the two checks
+- **THEN** `release_base` supplies no base and both take the strict verdict, so a moved
+  `packaging/**` or version region is never compared with itself
+
+#### Scenario: A base equal to the checked-out head is strict
+
+- **GIVEN** any event whose supplied base or fallback resolves to the checked-out head
+- **WHEN** the two release-state checks run through `scripts/verify.sh`
+- **THEN** `release_base` supplies no base and both take the strict verdict
 
 #### Scenario: A pull request is judged against its base commit
 

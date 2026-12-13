@@ -28,8 +28,10 @@ release blocks unrelated merges until its channel update lands.
   request's base). The `platform` job supplies `GITHUB_BASE_SHA` itself — the pushed range's start on
   a push, the base commit on a pull request — because on a push to `main` `origin/main` is the pushed
   head, and a tree compared with itself would never be held to the release it carries. A ref's first
-  push has no range before it, so the job marks that run strict instead of letting the fallback name
-  the pushed head.
+  push has no range before it, so the job marks that run strict. The fallback itself refuses a
+  revision equal to the checked-out head: any event that supplies no base, a manual dispatch of
+  `main` included, takes the strict verdict when `origin/main` is the head, so the rule lives once
+  rather than in a case per event.
 - `docs/dev/distribution.md` states the rule.
 
 ## Capabilities
