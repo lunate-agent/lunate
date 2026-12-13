@@ -167,6 +167,50 @@ public sealed class ExtensionTrustStore
         );
 
     /// <summary>
+    /// Whether this repository approved this same extension id with different bytes anywhere —
+    /// the only state in which a re-prompt may say the files changed. A first decision for an id is
+    /// not a change, even when other extensions of the repository are already trusted: nothing about
+    /// this id was approved before. A worktree stored as a flat digest predates keying by id, so it
+    /// cannot say whose bytes it approved and does not count.
+    /// </summary>
+    public bool WasApprovedWithOtherContent(
+        string repositoryIdentity,
+        string extensionId,
+        string contentHash
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryIdentity);
+        ArgumentException.ThrowIfNullOrWhiteSpace(extensionId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(contentHash);
+
+        JsonObject document = ReadDocument();
+        if (
+            document[RepositoriesSection] is not JsonObject repositories
+            || repositories[repositoryIdentity] is not JsonObject repository
+            || repository[WorktreesKey] is not JsonObject worktrees
+        )
+        {
+            return false;
+        }
+
+        foreach ((string _, JsonNode? node) in worktrees)
+        {
+            if (
+                node is JsonObject entries
+                && entries.TryGetPropertyValue(extensionId, out JsonNode? recorded)
+                && recorded is JsonValue value
+                && value.TryGetValue<string>(out string? recordedHash)
+                && !string.Equals(recordedHash, contentHash, StringComparison.Ordinal)
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// The per-server approval record: keyed by repository identity and the canonical hash of the
     /// server's raw definition (never by worktree — a definition can run different code per
     /// repository, so the repository is the boundary; the recorded worktree is audit).

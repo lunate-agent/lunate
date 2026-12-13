@@ -112,6 +112,9 @@ public sealed class ExtensionTrustTests
         await loader.Unload("beta");
 
         Assert.Equal(2, prompt.Calls);
+        // Beta has no prior decision of its own: another extension in the repository being trusted
+        // is not a change to beta's files, so its first question never says they changed.
+        Assert.False(prompt.LastFilesChanged);
 
         // Keyed by id: the second decision did not overwrite the first, and both hold their own
         // digest (the two directories differ in their manifest).
@@ -271,6 +274,84 @@ public sealed class ExtensionTrustTests
     }
 
     [Fact]
+    public async Task An_extension_that_changes_while_the_question_is_shown_asks_again_and_a_denial_records_nothing()
+    {
+        using var temp = new TempDirectory();
+        string store = temp.Subdirectory("store");
+        string worktree = temp.Subdirectory("worktree");
+        string directory = TestExtensions.InstallProjectHelloExtension(worktree, "hello");
+        var log = new RecordingExtensionLog();
+        var loader = new ExtensionLoader(TestExtensions.Options(store, log));
+        loader.Discover(worktree, "repo-1");
+        var prompt = new EditingTrustPrompt(
+            () => File.WriteAllText(Path.Combine(directory, "changed.txt"), "changed"),
+            true,
+            false
+        );
+
+        ExtensionTrustDeniedException exception =
+            await Assert.ThrowsAsync<ExtensionTrustDeniedException>(() =>
+                loader.Load(
+                    "hello",
+                    worktree,
+                    "repo-1",
+                    prompt,
+                    TestContext.Current.CancellationToken
+                )
+            );
+
+        // The first answer covered bytes that are no longer on disk: it asks about the new bytes and
+        // only the second answer decides. Denying it starts no factory and records nothing.
+        Assert.Equal(2, prompt.Calls);
+        Assert.Contains("hello", exception.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(log.Messages, message =>
+            message.Contains("created hello instance", StringComparison.Ordinal)
+        );
+        Assert.False(File.Exists(Path.Combine(store, "trust.json")));
+    }
+
+    [Fact]
+    public async Task An_approval_after_the_directory_changed_records_the_bytes_that_will_load()
+    {
+        using var temp = new TempDirectory();
+        string store = temp.Subdirectory("store");
+        string worktree = temp.Subdirectory("worktree");
+        string directory = TestExtensions.InstallProjectHelloExtension(worktree, "hello");
+        var loader = new ExtensionLoader(TestExtensions.Options(store));
+        loader.Discover(worktree, "repo-1");
+        var prompt = new EditingTrustPrompt(
+            () => File.WriteAllText(Path.Combine(directory, "changed.txt"), "changed"),
+            true,
+            true
+        );
+
+        LoadedExtension loaded = await loader.Load(
+            "hello",
+            worktree,
+            "repo-1",
+            prompt,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal("hello", loaded.Id);
+        Assert.Equal(2, prompt.Calls);
+
+        // The record binds the digest of the directory as it is now, never the pre-edit one.
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllText(Path.Combine(store, "trust.json"))
+        );
+        JsonElement entries = document
+            .RootElement.GetProperty("repositories")
+            .GetProperty("repo-1")
+            .GetProperty("worktrees")
+            .GetProperty(worktree);
+        Assert.Equal(
+            ExtensionTrustStore.ComputeContentHash(directory),
+            entries.GetProperty("hello").GetString()
+        );
+    }
+
+    [Fact]
     public void Content_hash_is_stable_content_sensitive_and_order_independent()
     {
         using var temp = new TempDirectory();
@@ -313,5 +394,39 @@ public sealed class ExtensionTrustTests
             ExtensionTrustDecision.NewWorktree,
             store.Evaluate("repo-1", "/other", "hello", "hash-1")
         );
+    }
+
+    /// <summary>
+    /// A prompt that edits the extension directory before its first answer, then answers from a
+    /// script: the state a directory descends into while the question is on screen.
+    /// </summary>
+    private sealed class EditingTrustPrompt(Action beforeFirstDecision, params bool[] decisions)
+        : IExtensionTrustPrompt
+    {
+        private readonly Queue<bool> _decisions = new(decisions);
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public ValueTask<bool> ApproveAsync(
+            ExtensionTrustRequest request,
+            CancellationToken cancellationToken
+        )
+        {
+            _calls++;
+            if (_calls == 1)
+            {
+                beforeFirstDecision();
+            }
+
+            if (!_decisions.TryDequeue(out bool decision))
+            {
+                throw new InvalidOperationException(
+                    $"EditingTrustPrompt has no decision left (call {_calls})."
+                );
+            }
+
+            return ValueTask.FromResult(decision);
+        }
     }
 }

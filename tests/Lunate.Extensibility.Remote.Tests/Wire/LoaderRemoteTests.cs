@@ -212,6 +212,24 @@ public sealed class LoaderRemoteTests
     }
 
     [Fact]
+    public async Task A_bundled_script_that_changes_while_the_question_is_shown_asks_again()
+    {
+        using var workspace = new RemoteTestWorkspace(project: true);
+        ExtensionLoader loader = workspace.CreateLoader();
+        var prompt = new RewriteBeforeAnswering(workspace, true, false);
+
+        await Assert.ThrowsAsync<ExtensionTrustDeniedException>(() =>
+            workspace.LoadAsync(loader, prompt)
+        );
+
+        // The first answer covered the script as it was before the rewrite: the loader re-hashes,
+        // asks about the new bytes, and the denial starts nothing and records nothing.
+        Assert.Equal(2, prompt.Calls);
+        Assert.Equal(0, workspace.Child.StartCount);
+        Assert.False(File.Exists(Path.Combine(workspace.StorePath, "trust.json")));
+    }
+
+    [Fact]
     public async Task A_manual_restart_through_the_loader_starts_a_fresh_child()
     {
         using var workspace = new RemoteTestWorkspace();
@@ -272,5 +290,42 @@ public sealed class LoaderRemoteTests
         }
 
         Assert.Fail($"condition not reached: {what}");
+    }
+
+    /// <summary>
+    /// A prompt that rewrites the bundled script before its first answer, then answers from a
+    /// script: the state a remote extension directory descends into while the question is on
+    /// screen.
+    /// </summary>
+    private sealed class RewriteBeforeAnswering(
+        RemoteTestWorkspace workspace,
+        params bool[] decisions
+    ) : IExtensionTrustPrompt
+    {
+        private readonly Queue<bool> _decisions = new(decisions);
+        private int _calls;
+
+        public int Calls => _calls;
+
+        public ValueTask<bool> ApproveAsync(
+            ExtensionTrustRequest request,
+            CancellationToken cancellationToken
+        )
+        {
+            _calls++;
+            if (_calls == 1)
+            {
+                workspace.RewriteBundledScript("// changed while the question was shown");
+            }
+
+            if (!_decisions.TryDequeue(out bool decision))
+            {
+                throw new InvalidOperationException(
+                    $"RewriteBeforeAnswering has no decision left (call {_calls})."
+                );
+            }
+
+            return ValueTask.FromResult(decision);
+        }
     }
 }

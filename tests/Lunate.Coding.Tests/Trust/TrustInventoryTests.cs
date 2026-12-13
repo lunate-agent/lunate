@@ -50,6 +50,32 @@ public sealed class TrustInventoryTests
     }
 
     [Fact]
+    public void A_new_extension_does_not_claim_its_files_changed_when_another_extension_was_trusted()
+    {
+        using var temp = new TempDirectory();
+        string worktree = InstallExtension(temp);
+        HelloFixture.Install(Path.Combine(worktree, ".lunate", "extensions", "second"), "second");
+        string store = temp.File("store");
+        Store(store)
+            .RecordTrusted(
+                Identity(worktree),
+                worktree,
+                "hello",
+                ExtensionTrustStore.ComputeContentHash(
+                    Path.Combine(worktree, ".lunate", "extensions", "hello")
+                ),
+                DateTimeOffset.UtcNow
+            );
+
+        TrustInventory inventory = Create(worktree, store);
+
+        PendingExtension extension = Assert.Single(inventory.Extensions);
+        Assert.Equal("second", extension.Descriptor.Id);
+        Assert.Equal(ExtensionTrustDecision.Prompt, extension.Decision);
+        Assert.False(extension.FilesChanged);
+    }
+
+    [Fact]
     public void An_untrusted_project_mcp_config_is_pending()
     {
         using var temp = new TempDirectory();
