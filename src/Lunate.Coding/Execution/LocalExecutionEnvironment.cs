@@ -13,6 +13,15 @@ internal sealed partial class LocalExecutionEnvironment : IExecutionEnvironment
     /// <summary>The default per-stream output cap when the request does not set one.</summary>
     private const int DefaultOutputCapBytes = 1_048_576;
 
+    /// <summary>
+    /// How long a run keeps draining a child's captured pipes after the root process exited before
+    /// it ends what the command left behind. A command that backgrounds a child and exits leaves
+    /// that child holding the pipes' write ends, so end-of-file arrives only when the child ends —
+    /// a wait the run never bounded from the root's side (#1155). A descendant still writing its
+    /// own output keeps the drain; one that merely holds the pipe does not keep the call.
+    /// </summary>
+    private static readonly TimeSpan StreamDrainGrace = TimeSpan.FromSeconds(5);
+
     internal static LocalExecutionEnvironment Instance { get; } = new();
 
     private LocalExecutionEnvironment() { }
@@ -110,10 +119,9 @@ internal sealed partial class LocalExecutionEnvironment : IExecutionEnvironment
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            await CancelAsync(child).ConfigureAwait(false);
-            await AfterCancelAsync(afterCancel).ConfigureAwait(false);
             (string stdout, string stderr, bool stdoutCapped, bool stderrCapped) =
-                await LocalProcessStreams.DrainAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+                await EndTreeAsync(child, afterCancel, stdoutTask, stderrTask)
+                    .ConfigureAwait(false);
             return new ProcessRunResult(null, stdout, stderr, TimedOut: true)
             {
                 StdoutCapped = stdoutCapped,
@@ -122,10 +130,51 @@ internal sealed partial class LocalExecutionEnvironment : IExecutionEnvironment
         }
         catch (OperationCanceledException)
         {
-            await CancelAsync(child).ConfigureAwait(false);
-            await AfterCancelAsync(afterCancel).ConfigureAwait(false);
-            await LocalProcessStreams.DrainAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+            await EndTreeAsync(child, afterCancel, stdoutTask, stderrTask).ConfigureAwait(false);
             throw;
+        }
+
+        // The root exiting does not close the captured pipes: a backgrounded descendant holds
+        // their write ends, so the pumps reach end-of-file when it ends, not when the command does.
+        // The drain therefore stays under the run's own timeout and cancellation — the kill the
+        // caller asked for is the kill that ends this call — and a descendant that outlives the
+        // root without closing the pipes is terminated here instead of awaited for as long as it
+        // lives (#1155).
+        try
+        {
+            await Task.WhenAll(stdoutTask, stderrTask)
+                .WaitAsync(StreamDrainGrace, timeoutCts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            (string stdout, string stderr, bool stdoutCapped, bool stderrCapped) =
+                await EndTreeAsync(child, afterCancel, stdoutTask, stderrTask)
+                    .ConfigureAwait(false);
+            return new ProcessRunResult(null, stdout, stderr, TimedOut: true)
+            {
+                StdoutCapped = stdoutCapped,
+                StderrCapped = stderrCapped,
+            };
+        }
+        catch (OperationCanceledException)
+        {
+            await EndTreeAsync(child, afterCancel, stdoutTask, stderrTask).ConfigureAwait(false);
+            throw;
+        }
+        catch (TimeoutException)
+        {
+            // The root is reaped and something it started still holds the pipes: end the tree, keep
+            // the output the root wrote, and report the root's own exit code — the command did run
+            // to completion, its leftovers did not outlive the call.
+            (string stdout, string stderr, bool stdoutCapped, bool stderrCapped) =
+                await EndTreeAsync(child, afterCancel, stdoutTask, stderrTask)
+                    .ConfigureAwait(false);
+            return new ProcessRunResult(exitCode, stdout, stderr, TimedOut: false)
+            {
+                StdoutCapped = stdoutCapped,
+                StderrCapped = stderrCapped,
+            };
         }
 
         (string outText, bool outCapped) = await stdoutTask.ConfigureAwait(false);
@@ -135,6 +184,28 @@ internal sealed partial class LocalExecutionEnvironment : IExecutionEnvironment
             StdoutCapped = outCapped,
             StderrCapped = errCapped,
         };
+    }
+
+    /// <summary>
+    /// Ends a run's process tree and reaps what its streams already hold: the environment's cancel
+    /// (the host tree kill), then its extra cancel step, then a bounded read of the pumps. The
+    /// bounded read is what keeps a descendant that escaped the kill from holding the call open.
+    /// </summary>
+    private async Task<(
+        string Stdout,
+        string Stderr,
+        bool StdoutCapped,
+        bool StderrCapped
+    )> EndTreeAsync(
+        IExecutionProcess child,
+        Func<Task>? afterCancel,
+        Task<(string Text, bool Capped)> stdoutTask,
+        Task<(string Text, bool Capped)> stderrTask
+    )
+    {
+        await CancelAsync(child).ConfigureAwait(false);
+        await AfterCancelAsync(afterCancel).ConfigureAwait(false);
+        return await LocalProcessStreams.DrainAsync(stdoutTask, stderrTask).ConfigureAwait(false);
     }
 
     /// <summary>Runs the environment's extra cancel step; the host tree kill already happened.</summary>

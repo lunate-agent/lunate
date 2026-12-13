@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using Lunate.Extensibility.Abstractions;
 
@@ -407,6 +409,85 @@ public sealed class ProcessRunnerTests
         Assert.Equal("kept\nstripped\n", result.Stdout.ReplaceLineEndings("\n"));
     }
 
+    [Fact]
+    public async Task A_timeout_still_fires_when_a_child_outlives_the_root_that_held_the_pipes()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip(
+                "the detached-child fixture needs a shell that leaves a backgrounded child in its own process group"
+            );
+        }
+
+        using var temp = new TempDirectory();
+        string pidFile = temp.File("child.pid");
+        DateTime commandStarted = DateTime.Now;
+        using var window = new CancellationTokenSource();
+        Task<ProcessRunResult> execution = RunAsync(
+            temp,
+            DetachedChildRequest(temp, WaitBudgets.TreeKillTimeout)
+        );
+        Task<ChildProcess> watched = ChildProcessProbe.AwaitWrittenAsync(
+            pidFile,
+            commandStarted,
+            window.Token,
+            ProcessWatch(temp, execution)
+        );
+
+        // Prompt completion is the assertion: the root exits at once and the child it backgrounded
+        // keeps the captured pipes open, so before #1155 the run waited for an end-of-file that
+        // only the child could give — past its own timeout.
+        ProcessRunResult result = await execution.WaitAsync(WaitBudgets.InProcess, Ct);
+        window.Cancel();
+        ChildProcess child = await watched;
+
+        Assert.True(result.TimedOut);
+        Assert.Null(result.ExitCode);
+        await ChildProcessProbe.AssertEventuallyDeadAsync(child);
+    }
+
+    [Fact]
+    public async Task Cancelling_after_the_root_exited_ends_the_child_that_held_the_pipes()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip(
+                "the detached-child fixture needs a shell that leaves a backgrounded child in its own process group"
+            );
+        }
+
+        using var temp = new TempDirectory();
+        string rootFile = temp.File("shell.pid");
+        string childFile = temp.File("child.pid");
+        DateTime commandStarted = DateTime.Now;
+        var runner = new ProcessRunner();
+        using var cts = new CancellationTokenSource();
+        Task<ProcessRunResult> execution = runner.RunAsync(
+            DetachedChildRequest(temp, WaitBudgets.TreeKillGuard),
+            cts.Token
+        );
+        using var window = new CancellationTokenSource();
+        Task<ChildProcess> childWatched = ChildProcessProbe.AwaitWrittenAsync(
+            childFile,
+            commandStarted,
+            window.Token,
+            ProcessWatch(temp, execution)
+        );
+        ChildProcess child = await childWatched;
+
+        // The state #1155 is about: the root is reaped, the call still runs only because the child
+        // it backgrounded holds the pipes, and the caller's cancellation has to end it.
+        await WaitForPidExitAsync(rootFile);
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            execution.WaitAsync(WaitBudgets.InProcess, Ct)
+        );
+        window.Cancel();
+
+        await ChildProcessProbe.AssertEventuallyDeadAsync(child);
+    }
+
     private static async Task<ProcessRunResult> RunAsync(
         TempDirectory temp,
         ProcessRunRequest request
@@ -422,6 +503,80 @@ public sealed class ProcessRunnerTests
         string script,
         TimeSpan? timeout = null
     ) => new("node", ["-e", script], temp.Root, Timeout: timeout ?? WaitBudgets.CommandRun);
+
+    /// <summary>
+    /// A command that backgrounds a child and exits: the root is reaped within milliseconds while
+    /// the child keeps the captured pipes open for as long as it lives, which is the state where a
+    /// run used to outlive its own timeout and cancellation (#1155). The shell writes both pids, so
+    /// a test can tell the reaped root and the surviving child apart.
+    /// </summary>
+    private static ProcessRunRequest DetachedChildRequest(TempDirectory temp, TimeSpan timeout) =>
+        new(
+            "/bin/sh",
+            ["-c", "echo $$ > shell.pid; sleep 300 & echo $! > child.pid; exit 0"],
+            temp.Root,
+            Timeout: timeout
+        );
+
+    /// <summary>
+    /// Waits for the pid a command wrote to a file to be gone. The command's own shell exits at once,
+    /// so it is usually already gone before a <see cref="ChildProcessProbe"/> could pin it: the
+    /// number in the file is the question here, and the test cancels only once the root is reaped
+    /// and the child it backgrounded is all that holds the captured pipes (#1155).
+    /// </summary>
+    private static async Task WaitForPidExitAsync(string pidFile)
+    {
+        DateTime deadline = DateTime.UtcNow + WaitBudgets.ProcessExit;
+        while (true)
+        {
+            if (ReadPid(pidFile) is { } pid && !IsStillRunning(pid))
+            {
+                return;
+            }
+
+            Assert.True(
+                DateTime.UtcNow < deadline,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{Path.GetFileName(pidFile)} did not name a process that exited within {WaitBudgets.ProcessExit.TotalSeconds:0} seconds; the test cancels in the state where the root has already exited"
+                )
+            );
+            await Task.Delay(WaitBudgets.ChildMarkerPoll, Ct);
+        }
+    }
+
+    private static int? ReadPid(string pidFile)
+    {
+        try
+        {
+            return int.TryParse(
+                File.ReadAllText(pidFile).Trim(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out int pid
+            )
+                ? pid
+                : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsStillRunning(int pid)
+    {
+        try
+        {
+            using Process process = Process.GetProcessById(pid);
+            return !process.HasExited;
+        }
+        catch (Exception exception)
+            when (exception is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            return false;
+        }
+    }
 
     private static ProcessRunRequest TreeRequest(TempDirectory temp, TimeSpan timeout) =>
         OperatingSystem.IsWindows()

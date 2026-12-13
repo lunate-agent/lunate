@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Text.Json;
 using Lunate.Agent;
 
@@ -64,10 +66,42 @@ public sealed partial class BashBackgroundJobTests
         }
     }
 
+    /// <summary>
+    /// A background job that starts a child and leaves it behind: the shell keeps running until the
+    /// test releases it, then exits, so the child it started stays in the job's process group after
+    /// the direct shell is reaped — the state #1155's kill missed, and one a test can only observe
+    /// if it pins the child before the shell goes.
+    /// </summary>
+    private static string LeftoverChildCommand(string leftover) =>
+        $"{leftover} & while [ ! -f pinned ]; do sleep 0.05; done";
+
     private static string TreeCommand() =>
         OperatingSystem.IsWindows()
             ? "powershell.exe -NoProfile -Command 'Set-Content -Path grandchild.pid -Value $PID; Start-Sleep 300' & sleep 300"
             : "sh -c 'echo $$ > grandchild.pid; exec sleep 300' & sleep 300";
+
+    /// <summary>
+    /// Kills the pinned child if a failed assertion left it running, so the suite never inherits a
+    /// <c>sleep 300</c> a broken job kill abandoned.
+    /// </summary>
+    private static void KillIfAlive(ChildProcess child)
+    {
+        if (child.Pid == 0 || !ChildProcessProbe.IsStillAlive(child))
+        {
+            return;
+        }
+
+        try
+        {
+            using Process process = Process.GetProcessById(child.Pid);
+            process.Kill();
+        }
+        catch (Exception exception)
+            when (exception is ArgumentException or InvalidOperationException or Win32Exception)
+        {
+            // Already gone between the check and the kill: the cleanup is best effort.
+        }
+    }
 
     private static JsonElement JobArgs(string id) =>
         JsonSerializer.SerializeToElement(new { job_id = id });

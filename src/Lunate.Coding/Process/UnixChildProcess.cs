@@ -32,6 +32,7 @@ internal sealed class UnixChildProcess : ChildProcess
         : (short)0;
     private const int OpenReadOnly = 0;
     private const int WaitNoHang = 1;
+    private const int SignalKill = 9;
     private static readonly TimeSpan ReapTimeout = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan WaitPoll = TimeSpan.FromMilliseconds(10);
     private static readonly System.Text.UTF8Encoding Utf8 = new(
@@ -285,10 +286,18 @@ internal sealed class UnixChildProcess : ChildProcess
     {
         if (_reaped)
         {
+            // The root is already reaped, so a `ps` walk from it finds nothing: a descendant that
+            // outlived the root was reparented away from it but is still in the group the root
+            // created, and the group is the only handle left on it (#1155).
+            KillOwnedGroup();
             return;
         }
 
         ProcessRunner.KillPosixTree(_pid);
+        // The walk reaches the tree the root still parents, children before parents; the group
+        // kill reaches what the walk cannot see — a descendant that was reparented to init while
+        // the walk ran, or one whose parent had already gone (#1155).
+        KillOwnedGroup();
         var deadline = DateTime.UtcNow + ReapTimeout;
         while (DateTime.UtcNow < deadline)
         {
@@ -300,6 +309,22 @@ internal sealed class UnixChildProcess : ChildProcess
             }
 
             await Task.Delay(WaitPoll).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Kills the process group this child leads. The spawn makes the child a session and group
+    /// leader (<c>POSIX_SPAWN_SETSID</c>), so its pid is its group id, and the group outlives the
+    /// leader while anything stays in it — a backgrounded grandchild the shell started keeps the
+    /// id after the shell is reaped. The number can be handed to another process once the leader is
+    /// reaped, which is the one way this could name a stranger; the alternative is leaving the
+    /// command's own descendants running with the captured pipes, which is what #1155 was.
+    /// </summary>
+    private void KillOwnedGroup()
+    {
+        if (_pid > 0)
+        {
+            _ = kill(-_pid, SignalKill);
         }
     }
 
@@ -465,4 +490,7 @@ internal sealed class UnixChildProcess : ChildProcess
 
     [DllImport("libc", SetLastError = true)]
     private static extern int waitpid(int pid, out int status, int options);
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int kill(int pid, int signal);
 }

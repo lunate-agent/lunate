@@ -150,6 +150,10 @@ internal sealed partial class BashJob
 
         if (!shouldKill)
         {
+            // A job whose command already ended still settles: the completion ends the process
+            // group it left behind, so a kill returning earlier would say the tree is gone while
+            // `bash_kill` or the session's kill-all still raced it (#1155).
+            await SettleAsync().ConfigureAwait(false);
             return;
         }
 
@@ -208,10 +212,28 @@ internal sealed partial class BashJob
             exitCode = -1;
         }
 
+        bool endedByUs;
         lock (_gate)
         {
             _processExited = true;
             _exitCode = exitCode;
+            endedByUs = _timedOut || _killed;
+        }
+
+        // The command's own exit does not end its tree: a child it backgrounded keeps the group
+        // and the captured pipes after the shell is reaped, where a parent/child walk cannot see
+        // it. Ending the group before the leader handle is disposed is what closes that lifetime
+        // gap (#1155); a job its own timeout or `bash_kill` ended has had its tree ended.
+        if (!endedByUs)
+        {
+            try
+            {
+                await _process.CancelAsync().ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // The environment's kill is best effort; the completion below still settles the job.
+            }
         }
 
         try

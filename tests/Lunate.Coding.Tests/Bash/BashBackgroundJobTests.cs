@@ -108,6 +108,59 @@ public sealed partial class BashBackgroundJobTests
         await ChildProcessProbe.AssertEventuallyDeadAsync(grandchild);
     }
 
+    [Theory]
+    [InlineData("sh -c 'echo $$ > child.pid; exec sleep 300'")]
+    [InlineData("sh -c 'echo $$ > child.pid; exec sleep 300 >/dev/null 2>&1'")]
+    public async Task Ending_a_job_whose_shell_exited_kills_the_child_it_left_behind(
+        string leftover
+    )
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip(
+                "the leftover-child fixture needs a shell that leaves a backgrounded child in its own process group"
+            );
+        }
+
+        // The two cases are the two ways this state settles: the child holds the captured pipes, so
+        // the job's output reaches end-of-file only when the child ends, and the child's output is
+        // redirected away, so the job settles as soon as its shell exits (#1155).
+        using var temp = new TempDirectory();
+        string pidFile = temp.File("child.pid");
+        string release = temp.File("pinned");
+        DateTime commandStarted = DateTime.Now;
+        var tool = new BashTool(new Workspace(temp.Root), null, WaitBudgets.CommandRun);
+        using var window = new CancellationTokenSource();
+        ChildProcess child = default;
+        try
+        {
+            (string id, _) = await StartAsync(tool, LeftoverChildCommand(leftover));
+            child = await ChildProcessProbe.AwaitWrittenAsync(
+                pidFile,
+                commandStarted,
+                window.Token,
+                new CommandUnderTest(temp.Root)
+            );
+
+            // Release the shell only once the child is pinned, so "the direct shell exited" is a
+            // state this test observed rather than one it raced the kill to see.
+            File.WriteAllText(release, string.Empty);
+            await WaitUntilEndedAsync(tool, id);
+
+            // The registry's kill is the assertion: the direct shell is already reaped, and the
+            // child it left in the job's process group must be gone after the kill returns.
+            await tool.Jobs.KillAllAsync();
+
+            await ChildProcessProbe.AssertEventuallyDeadAsync(child);
+        }
+        finally
+        {
+            window.Cancel();
+            KillIfAlive(child);
+            await tool.Jobs.KillAllAsync();
+        }
+    }
+
     [Fact]
     public async Task The_schema_offers_background_and_rejects_a_non_boolean_value()
     {
