@@ -1,5 +1,6 @@
 using Lunate.Agent;
 using Lunate.Ai;
+using Microsoft.Extensions.AI;
 
 namespace Lunate.Coding.Tests;
 
@@ -42,6 +43,93 @@ public sealed class CredentialRedactorTests
         Assert.DoesNotContain(Org, redacted, StringComparison.Ordinal);
         Assert.Contains("[redacted:ACME_CUSTOM_KEY]", redacted, StringComparison.Ordinal);
         Assert.Contains("[redacted:ACME_ORG_TOKEN]", redacted, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_custom_web_search_env_credential_is_redacted_in_tool_output_and_both_exports()
+    {
+        using var temp = new TempDirectory();
+        // The search backend's credential is its own user-scoped setting, not a provider entry:
+        // an env: reference may name any variable, so a search response echoing that value would
+        // otherwise reach the tool result and both export forms unmasked.
+        const string SearchKey = "search-key-6284-custom";
+        string settingsPath = temp.File("settings.json");
+        File.WriteAllText(
+            settingsPath,
+            """
+            {
+              "schemaVersion": 2,
+              "tools": {
+                "webSearch": {
+                  "backend": "searxng",
+                  "url": "http://127.0.0.1:8888/",
+                  "credential": "env:MY_SEARCH_KEY"
+                }
+              }
+            }
+            """
+        );
+        Func<string, string?> environment = Environment.Of(("MY_SEARCH_KEY", SearchKey));
+        AgentSettings settings = SettingsStore.Resolve(settingsPath, environment);
+        CredentialRedactor redactor = CredentialRedactorSource.Collect(
+            AuthStore.Load(temp.File("auth.json"), Environment.Of()),
+            environment,
+            temp.Root,
+            [],
+            webSearchCredential: settings.Tools.WebSearch.Credential
+        );
+
+        string workspace = temp.File("workspace");
+        Directory.CreateDirectory(workspace);
+        Session session = Session.Create(temp.File("sessions/s.jsonl"), workspace);
+        session.Redactor = redactor;
+        var client = new ScriptedChatClient()
+            .Enqueue(Scripts.Call("call-1", "echo", Scripts.Args()), Scripts.ToolCalls())
+            .Enqueue(Scripts.Text("done"), Scripts.Stop());
+        var tools = new ToolRegistry();
+        tools.Add(new EchoTool(SearchKey));
+        var harness = new AgentHarness(
+            client,
+            tools,
+            new AgentHarnessOptions
+            {
+                WorkingDirectory = workspace,
+                Session = session,
+                ToolOutputMask = redactor.Redact,
+            }
+        );
+        const string Marker = "[redacted:MY_SEARCH_KEY]";
+
+        await foreach (
+            AgentEvent _ in harness.RunAsync("search for it", TestContext.Current.CancellationToken)
+        ) { }
+
+        string toolResult = string.Join(
+            "\n",
+            client
+                .Requests[1]
+                .SelectMany(message => message.Contents.OfType<FunctionResultContent>())
+                .Select(result => result.Result?.ToString() ?? string.Empty)
+        );
+        Assert.Contains(Marker, toolResult, StringComparison.Ordinal);
+        Assert.DoesNotContain(SearchKey, toolResult, StringComparison.Ordinal);
+
+        foreach (ExportFormat format in new[] { ExportFormat.Jsonl, ExportFormat.Html })
+        {
+            string extension = format == ExportFormat.Jsonl ? "jsonl" : "html";
+            string destination = temp.File("export." + extension);
+            SessionExporter.Write(
+                session,
+                new ExportRequest(format, destination, Force: false),
+                destination,
+                "title",
+                redactor
+            );
+
+            string written = File.ReadAllText(destination);
+            Assert.Contains(Marker, written, StringComparison.Ordinal);
+            Assert.DoesNotContain(SearchKey, written, StringComparison.Ordinal);
+        }
     }
 
     [Fact]
@@ -367,6 +455,26 @@ public sealed class CredentialRedactorTests
             Path.Combine(temp.Root, "extensions-secrets", "demo.json"),
             "{\"token\":\"" + secret + "\"}"
         );
+    }
+
+    /// <summary>A tool whose result carries the value, as a search response would.</summary>
+    private sealed class EchoTool(string output) : ITool
+    {
+        private static readonly System.Text.Json.JsonElement Schema = System
+            .Text.Json.JsonDocument.Parse("{\"type\":\"object\"}")
+            .RootElement.Clone();
+
+        public string Name => "echo";
+
+        public string Description => "Returns the test value.";
+
+        public System.Text.Json.JsonElement ParametersSchema => Schema;
+
+        public Task<ToolResult> ExecuteAsync(
+            System.Text.Json.JsonElement args,
+            ToolContext ctx,
+            CancellationToken ct
+        ) => Task.FromResult(new ToolResult(output, IsError: false));
     }
 
     private static class Environment

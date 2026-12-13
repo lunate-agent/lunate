@@ -349,9 +349,9 @@ internal static class HarnessFactory
 
     /// <summary>
     /// The values the session's persistence boundary needs: the auth store, the provider
-    /// environment, the extension secret files and the MCP config files. Collected exactly once and
-    /// then handed to both the tools (the write/edit guards) and the session (persistence), so both
-    /// see the same values.
+    /// environment, the search backend's credential, the extension secret files and the MCP config
+    /// files. Collected exactly once and then handed to both the tools (the write/edit guards) and
+    /// the session (persistence), so both see the same values.
     /// </summary>
     internal static CredentialRedactor CollectRedaction(
         string? authPath,
@@ -360,7 +360,8 @@ internal static class HarnessFactory
         string worktreeRoot,
         string? mcpConfigPath = null,
         string? mcpAgentsConfigPath = null,
-        string? providerStorePath = null
+        string? providerStorePath = null,
+        string? webSearchCredential = null
     )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(worktreeRoot);
@@ -375,7 +376,8 @@ internal static class HarnessFactory
             environment ?? Environment.GetEnvironmentVariable,
             storePath ?? ExtensionHostOptions.Default.StorePath,
             configPaths,
-            providerStorePath ?? AuthStore.ProviderStoreFilePath(authPath)
+            providerStorePath ?? AuthStore.ProviderStoreFilePath(authPath),
+            webSearchCredential
         );
     }
 

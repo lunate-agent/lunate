@@ -44,6 +44,32 @@ public sealed class SessionExportTests
     }
 
     [Fact]
+    public void An_html_export_redacts_a_credential_that_is_the_recorded_model_id()
+    {
+        using var temp = new TempDirectory();
+        // The model id is written into the entry head, not the message text: it must go through
+        // the same redaction as every other value taken from the session.
+        const string Sentinel = "sk-model-id-sentinel-4711";
+        Session session = Session.Create(temp.File("s_20261024-093000-abcd.jsonl"), temp.Root);
+        session.AppendMessage(new ChatMessage(ChatRole.User, "hello"));
+        session.AppendMessage(new ChatMessage(ChatRole.Assistant, "done"), Sentinel);
+        string destination = temp.File("out.html");
+        CredentialRedactor redactor = new([("model", Sentinel)]);
+
+        SessionExporter.Write(
+            session,
+            new ExportRequest(ExportFormat.Html, destination, Force: false),
+            destination,
+            "title",
+            redactor
+        );
+
+        string written = File.ReadAllText(destination);
+        Assert.DoesNotContain(Sentinel, written, StringComparison.Ordinal);
+        Assert.Contains("[redacted:model]", written, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_default_destination_is_the_exports_directory_with_the_date_and_name()
     {
         // Paths are built, never written as POSIX literals: on Windows the same code resolves to

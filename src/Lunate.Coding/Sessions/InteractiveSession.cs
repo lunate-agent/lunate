@@ -612,7 +612,8 @@ internal sealed partial class InteractiveSession : IDisposable
             _workspace.WorktreeRoot,
             _options.McpConfigPath,
             _options.McpAgentsConfigPath,
-            AuthStore.ProviderStoreFilePath(_options.AuthPath)
+            AuthStore.ProviderStoreFilePath(_options.AuthPath),
+            _settings.Tools.WebSearch.Credential
         );
         // Before anything of this session's own state is created: a store inside the tree this
         // session governs could have its trust records written by that tree.
