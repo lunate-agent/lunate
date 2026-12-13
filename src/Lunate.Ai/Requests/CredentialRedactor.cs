@@ -6,15 +6,15 @@ namespace Lunate.Ai;
 /// Replaces the credential values Lunate itself holds with <c>[redacted:&lt;name&gt;]</c> at every
 /// boundary where content leaves the live process: a session file, a spill file, an export; the
 /// agent loop applies the same redactor on the way into the context. Replacement is by exact value
-/// only (no "looks like a key" patterns) over what Lunate knows: the auth store, the provider
-/// environment variables, the extension secret files and the MCP server environment values of the
-/// session's config files; <c>Lunate.Coding</c> collects them and this one implementation serves
-/// both hosts. Invariant: no known value remains anywhere in the output — not as itself, not as a
-/// substring, not inside a marker label. Each entry emits one precomputed marker labelled with its
-/// name; a name that contains a known value gets an encoded label (first 12 lowercase hex
-/// characters of SHA-256 over the name's UTF-8 bytes) that resolves back through
-/// <see cref="CredentialNameForLabel"/>. Values shorter than <see cref="MinimumValueLength"/> are
-/// never known values.
+/// only (no "looks like a key" patterns) over what Lunate knows: the auth store, the provider and
+/// search backend environment variables, the extension secret files and the MCP server
+/// environment values of the session's config files; <c>Lunate.Coding</c> collects them and this
+/// one implementation serves both hosts. Invariant: no known value remains anywhere in the
+/// output — not as itself, not as a substring, not inside a marker label. Each entry emits one
+/// precomputed marker labelled with its name; a name that contains a known value gets an encoded
+/// label (first 12 lowercase hex characters of SHA-256 over the name's UTF-8 bytes) that resolves
+/// back through <see cref="CredentialNameForLabel"/>. Values shorter than
+/// <see cref="MinimumValueLength"/> are never known values.
 /// The scan is global, in passes: keep the marker-shaped spans that qualify for verbatim
 /// pass-through, enumerate every value occurrence outside them, keep the longest disjoint matches
 /// (ties by earlier start, then entry order) and emit — every match is accepted, broken by a

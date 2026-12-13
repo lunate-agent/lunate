@@ -49,7 +49,7 @@ public sealed class SessionExportTests
         using var temp = new TempDirectory();
         // The model id is written into the entry head, not the message text: it must go through
         // the same redaction as every other value taken from the session.
-        const string Sentinel = "sk-model-id-sentinel-4711";
+        const string Sentinel = "model-id-sentinel-4711";
         Session session = Session.Create(temp.File("s_20261024-093000-abcd.jsonl"), temp.Root);
         session.AppendMessage(new ChatMessage(ChatRole.User, "hello"));
         session.AppendMessage(new ChatMessage(ChatRole.Assistant, "done"), Sentinel);
