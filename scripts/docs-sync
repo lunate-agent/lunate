@@ -23,7 +23,9 @@ Three mechanisms, all driven by markers in a Markdown file:
       reads the same definition from `scripts/published_release.py`. README.md must carry this pair;
       a missing marker is a failure, not a page without a generated region. With `--check --base
       <rev>`, a region the change did not move against `<rev>` may keep naming the release its base
-      knew: the release a tree is held to is the change's, not the world's (#1174).
+      knew: the release a tree is held to is the change's, not the world's (#1174). A tolerated
+      region is reported with the release it kept and the base it was compared with, so a green
+      check says what it proved.
 
   <!-- snippet: <repo-relative path> -->
       replaced with a fenced code block holding that file's text. If the file carries a
@@ -69,6 +71,7 @@ SETTINGS_END = "<!-- /docs-sync: settings -->"
 VERSION_PAGE = "README.md"
 VERSION_START = "<!-- docs-sync: version -->"
 VERSION_END = "<!-- /docs-sync: version -->"
+VERSION_NUMBER = re.compile(r"\*\*(\d+\.\d+\.\d+)\*\*")
 
 SNIPPET_PREFIX = "<!-- snippet:"
 SNIPPET_SUFFIX = "-->"
@@ -330,6 +333,12 @@ def version_region(text):
     return None
 
 
+def region_release(region):
+    """The release number a version region names, or None when it names none."""
+    match = VERSION_NUMBER.search("\n".join(region))
+    return match.group(1) if match else None
+
+
 def unchanged_version_region(root, base):
     """The version region a change did not move, read from `base`; None when it moved.
 
@@ -491,9 +500,13 @@ def run(root, write, fetch=None, base=None):
     # Only a check is scoped to the change's base: a write always writes the newest release.
     keep_version = None if write or not base else unchanged_version_region(root, base)
     if keep_version is not None:
+        # A tolerated region names the release it kept and the base it was compared with, so the
+        # log says what the green check proved, not only that nothing moved (#1175 review).
+        release = region_release(keep_version)
+        kept = f" ({release})" if release else ""
         print(
             f"docs-sync: {VERSION_PAGE}'s version region is unchanged against {base}, so it may "
-            "keep the release its base knew"
+            f"keep the release its base knew{kept}"
         )
     changes = plan(root, fetch, keep_version)
     if not changes:
@@ -866,10 +879,10 @@ def self_test():
                 "self-test: --check without a base must still name the stale README.md"
             )
         status, out, err = capture(scratch, False, fetch, "HEAD")
-        if status != 0 or "unchanged against HEAD" not in out:
+        if status != 0 or "unchanged against HEAD" not in out or "0.2.1" not in out:
             raise DocsSyncError(
-                "self-test: a region unchanged against the base must keep the release it names, "
-                f"not be red: {err}"
+                "self-test: a region unchanged against the base must keep the release it names "
+                f"and report it with the base, not be red: {err} {out}"
             )
         write_text(release_page, window_region.replace("0.2.1", "0.1.0"))
         status, _, _ = capture(scratch, False, fetch, "HEAD")
