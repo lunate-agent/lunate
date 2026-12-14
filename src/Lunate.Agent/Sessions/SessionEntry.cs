@@ -4,8 +4,14 @@ using Microsoft.Extensions.AI;
 
 namespace Lunate.Agent;
 
-/// <summary>One line of a session file: a header, a message, a store entry or an extension entry.</summary>
-public abstract record SessionEntry(string Id);
+/// <summary>
+/// One line of a session file: a header, a message, a store entry or an extension entry. The
+/// hierarchy is <c>closed</c>: the records below are the whole set of entry kinds, so a consumer's
+/// match is exhaustive without a fallback and a new kind fails the build until it is handled. The
+/// parser still refuses an unknown discriminator at run time, because a session file written by a
+/// newer Lunate can carry one.
+/// </summary>
+public closed record SessionEntry(string Id);
 
 /// <summary>The header line: format schema, session id, working directory, creation time, MEAI version.</summary>
 public sealed record SessionHeaderEntry(

@@ -168,13 +168,15 @@ public sealed class ImageInputInteractiveTests
         public static UnavailableClipboard Instance { get; } = new();
 
         public Task<ClipboardImageResult> ReadAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(ClipboardImageResult.Unavailable("pngpaste"));
+            Task.FromResult<ClipboardImageResult>(new ClipboardImageResult.Unavailable("pngpaste"));
     }
 
     private sealed class FixedClipboard(byte[] bytes) : IClipboardImageSource
     {
         public Task<ClipboardImageResult> ReadAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(ClipboardImageResult.Image(bytes, "pngpaste"));
+            Task.FromResult<ClipboardImageResult>(
+                new ClipboardImageResult.Image(bytes, "pngpaste")
+            );
     }
 
     private sealed class CountingClipboard(byte[] bytes) : IClipboardImageSource
@@ -184,7 +186,9 @@ public sealed class ImageInputInteractiveTests
         public Task<ClipboardImageResult> ReadAsync(CancellationToken cancellationToken)
         {
             Reads++;
-            return Task.FromResult(ClipboardImageResult.Image(bytes, "pngpaste"));
+            return Task.FromResult<ClipboardImageResult>(
+                new ClipboardImageResult.Image(bytes, "pngpaste")
+            );
         }
     }
 }

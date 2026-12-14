@@ -76,10 +76,11 @@ public sealed class ToolOutputSpillReadTests
         Session session = CreateSession(temp, workspace);
         string full = new('x', 4_000);
         ToolOutputSpillResult spill = ToolOutputSpill.TryWrite(session, "run", 1, full);
-        MarkKnownSpill(session, spill.Path!);
+        string spillPath = Assert.IsType<ToolOutputSpillResult.Spilled>(spill.Value).Path;
+        MarkKnownSpill(session, spillPath);
         var tool = new ReadTool(new Workspace(workspace));
 
-        ToolResult result = await ReadAsync(tool, spill.Path!, workspace, session);
+        ToolResult result = await ReadAsync(tool, spillPath, workspace, session);
 
         Assert.False(result.IsError);
         Assert.Equal(full, result.Output);
@@ -93,11 +94,12 @@ public sealed class ToolOutputSpillReadTests
         Session session = CreateSession(temp, workspace);
         string full = new('y', 4_000);
         ToolOutputSpillResult spill = ToolOutputSpill.TryWrite(session, "run", 1, full);
-        MarkKnownSpill(session, spill.Path!);
+        string spillPath = Assert.IsType<ToolOutputSpillResult.Spilled>(spill.Value).Path;
+        MarkKnownSpill(session, spillPath);
         Session resumed = Session.Load(session.Path);
         var tool = new ReadTool(new Workspace(workspace));
 
-        ToolResult result = await ReadAsync(tool, spill.Path!, workspace, resumed);
+        ToolResult result = await ReadAsync(tool, spillPath, workspace, resumed);
 
         Assert.False(result.IsError);
         Assert.Equal(full, result.Output);

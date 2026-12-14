@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 
 namespace Lunate.Agent.Tests;
@@ -297,6 +298,49 @@ public sealed class SessionFormatTests
         var result = Assert.IsType<FunctionResultContent>(Assert.Single(parsed.Message.Contents));
         Assert.Equal("call-1", result.CallId);
         Assert.Equal("ok", result.Result!.ToString());
+    }
+
+    [Fact]
+    public void The_entry_hierarchy_is_closed_over_the_twelve_entry_kinds()
+    {
+        // Closed hierarchies are a compile-time fact: this match names every entry kind and has
+        // no fallback, so an entry kind without a line here does not build. The reflection below
+        // pins the set the compiler closes.
+        static string Describe(SessionEntry entry) =>
+            entry switch
+            {
+                SessionHeaderEntry => "header",
+                SessionMessageEntry => "message",
+                SessionModelUsageEntry => "modelUsage",
+                SessionCompactionEntry => "compaction",
+                SessionModelChangeEntry => "model",
+                SessionActiveToolsEntry => "tools",
+                SessionPromptSectionEntry => "section",
+                SessionChildSessionEntry => "childSession",
+                SessionNestedCallsEntry => "nestedCalls",
+                SessionActiveLeafEntry => "activeLeaf",
+                SessionBranchSummaryEntry => "branchSummary",
+                SessionExtensionEntry => "extension",
+            };
+
+        Assert.Equal(
+            "header",
+            Describe(new SessionHeaderEntry("e_01", 4, "/work", Recorded, "10.10.1"))
+        );
+        Assert.True(
+            Attribute.IsDefined(typeof(SessionEntry), typeof(IsClosedTypeAttribute)),
+            "SessionEntry must be a closed hierarchy"
+        );
+        Type[] directSubtypes =
+        [
+            .. typeof(SessionEntry)
+                .Assembly.GetTypes()
+                .Where(type => type.BaseType == typeof(SessionEntry)),
+        ];
+        Assert.Equal(12, directSubtypes.Length);
+        Assert.All(directSubtypes, type =>
+            Assert.True(type.IsSealed, $"{type.Name} must be sealed")
+        );
     }
 
     [Fact]
