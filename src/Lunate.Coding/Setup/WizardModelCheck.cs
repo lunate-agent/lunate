@@ -43,6 +43,14 @@ internal static class WizardModelCheck
         return false;
     }
 
+    /// <summary>The failed check for a custom provider whose model family does not parse, or null
+    /// when the family is fine. Every check entry point runs it before it resolves a credential or
+    /// builds a client (#1185).</summary>
+    private static WizardCheckResult? RefuseUnknownFamily(WizardModelRef model) =>
+        TryCustomFamily(model.Provider, model.Model, out _, out string? refusal)
+            ? null
+            : new WizardCheckResult(WizardProgress.Failed, refusal);
+
     /// <summary>The request's model: a known catalog entry stays itself; the custom path builds
     /// the model on the entry's endpoint, placement and models URL; a preset rides its kind.</summary>
     internal static ModelInfo ModelFor(WizardModelRef model, ModelCatalog catalog)
@@ -215,11 +223,11 @@ internal static class WizardModelCheck
         CancellationToken ct
     )
     {
-        if (!TryCustomFamily(model.Provider, model.Model, out _, out string? refusal))
+        if (RefuseUnknownFamily(model) is { } refused)
         {
             // Refused before a credential is resolved or a client is built: the bad family is
             // reported as an unverified model, exactly as any other failed check.
-            return new WizardCheckResult(WizardProgress.Failed, refusal);
+            return refused;
         }
 
         ModelInfo checkModel = DecisionModelFor(model, catalog);
@@ -287,9 +295,18 @@ internal static class WizardModelCheck
         Func<string?> resolveCredential,
         RequestContext? context,
         CancellationToken ct
-    ) =>
-        RunDecisionForAsync(
-            DecisionRef(wizard, wizard.DecisionProfile!),
+    )
+    {
+        WizardModelRef model = DecisionRef(wizard, wizard.DecisionProfile!);
+        if (RefuseUnknownFamily(model) is { } refused)
+        {
+            // The wrapper resolves the credential lazily, so the guard has to run before this
+            // call: an unparseable family never reads an environment or stored key (#1185).
+            return Task.FromResult(refused);
+        }
+
+        return RunDecisionForAsync(
+            model,
             catalog,
             factory,
             auth,
@@ -298,6 +315,7 @@ internal static class WizardModelCheck
             context,
             ct
         );
+    }
 
     /// <summary>
     /// The decision check's request: one noul, the fixed yes/no answers the contract requires and
@@ -343,12 +361,12 @@ internal static class WizardModelCheck
         ProviderEntry entry = model.Entry;
         RequestContext identity = context ?? RequestContext.Ephemeral();
         string? credential = credentialOverride;
-        if (!TryCustomFamily(provider, choice, out _, out string? refusal))
+        if (RefuseUnknownFamily(model) is { } refused)
         {
             // Refused before any credential is read or client created: a custom provider's
             // adapter is its model's family, so a family that does not parse has no adapter to
             // check through (#1185).
-            return new WizardCheckResult(WizardProgress.Failed, refusal);
+            return refused;
         }
 
         try
@@ -438,9 +456,18 @@ internal static class WizardModelCheck
         Func<string?> resolveCredential,
         RequestContext? context,
         CancellationToken ct
-    ) =>
-        RunForAsync(
-            RefFor(wizard, wizard.Model!),
+    )
+    {
+        WizardModelRef model = RefFor(wizard, wizard.Model!);
+        if (RefuseUnknownFamily(model) is { } refused)
+        {
+            // The wrapper resolves the credential lazily, so the guard has to run before this
+            // call: an unparseable family never reads an environment or stored key (#1185).
+            return Task.FromResult(refused);
+        }
+
+        return RunForAsync(
+            model,
             catalog,
             factory,
             auth,
@@ -449,6 +476,7 @@ internal static class WizardModelCheck
             context,
             ct
         );
+    }
 
     /// <summary>
     /// The key the check's client will send, so a failure detail can redact exactly that value: the

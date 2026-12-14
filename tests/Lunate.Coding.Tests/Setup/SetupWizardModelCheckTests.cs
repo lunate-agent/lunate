@@ -164,6 +164,7 @@ public sealed class SetupWizardModelCheckTests
             new ScriptedChatClient().Enqueue(Scripts.Text("OK"))
         );
         SetupWizardModel wizard = CustomWizard(family);
+        var resolverCalls = 0;
 
         WizardCheckResult result = await WizardModelCheck.RunAsync(
             wizard,
@@ -171,7 +172,11 @@ public sealed class SetupWizardModelCheckTests
             factory,
             AuthStore.Load(temp.File("auth.json"), _ => null),
             _ => null,
-            () => "model-check-test-key",
+            () =>
+            {
+                resolverCalls++;
+                return "model-check-test-key";
+            },
             context: null,
             TestContext.Current.CancellationToken
         );
@@ -183,6 +188,7 @@ public sealed class SetupWizardModelCheckTests
             StringComparison.Ordinal
         );
         Assert.Null(factory.CreatedModel);
+        Assert.Equal(0, resolverCalls);
     }
 
     [Fact]
@@ -225,6 +231,7 @@ public sealed class SetupWizardModelCheckTests
         wizard.RecordDecisionProfile(
             new WizardUsageChoice("decisions", "local", "gpt-4o", family!, Native: false)
         );
+        var resolverCalls = 0;
 
         WizardCheckResult result = await WizardModelCheck.RunDecisionAsync(
             wizard,
@@ -232,7 +239,11 @@ public sealed class SetupWizardModelCheckTests
             factory,
             AuthStore.Load(temp.File("auth.json"), _ => null),
             _ => null,
-            () => "model-check-test-key",
+            () =>
+            {
+                resolverCalls++;
+                return "model-check-test-key";
+            },
             context: null,
             TestContext.Current.CancellationToken
         );
@@ -244,6 +255,7 @@ public sealed class SetupWizardModelCheckTests
             StringComparison.Ordinal
         );
         Assert.Null(factory.CreatedModel);
+        Assert.Equal(0, resolverCalls);
     }
 
     /// <summary>A custom-provider walk whose model choice names <paramref name="family"/>: the
