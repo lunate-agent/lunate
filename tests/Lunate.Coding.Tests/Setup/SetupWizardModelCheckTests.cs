@@ -157,9 +157,7 @@ public sealed class SetupWizardModelCheckTests
     [Theory]
     [InlineData(null)]
     [InlineData("bogus-wire")]
-    public async Task An_unparseable_custom_family_is_refused_before_the_model_check(
-        string? family
-    )
+    public async Task An_unparseable_custom_family_is_refused_before_the_model_check(string? family)
     {
         using var temp = new TempDirectory();
         var factory = new FakeChatClientFactory(
@@ -210,6 +208,42 @@ public sealed class SetupWizardModelCheckTests
         Assert.Equal(WizardProgress.Passed, result.Outcome);
         Assert.Equal("anthropic-messages", factory.CreatedModel?.ApiFamily);
         Assert.Equal("anthropic", factory.CreatedModel?.Provider);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("bogus-wire")]
+    public async Task An_unparseable_custom_decision_family_is_refused_before_the_decision_check(
+        string? family
+    )
+    {
+        using var temp = new TempDirectory();
+        var factory = new FakeChatClientFactory(
+            new ScriptedChatClient().Enqueue(Scripts.Text("OK"))
+        );
+        SetupWizardModel wizard = CustomWizard(ProviderApiFamilies.OpenAiChat);
+        wizard.RecordDecisionProfile(
+            new WizardUsageChoice("decisions", "local", "gpt-4o", family!, Native: false)
+        );
+
+        WizardCheckResult result = await WizardModelCheck.RunDecisionAsync(
+            wizard,
+            ModelCatalog.Load(temp.File("models.json")),
+            factory,
+            AuthStore.Load(temp.File("auth.json"), _ => null),
+            _ => null,
+            () => "model-check-test-key",
+            context: null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(WizardProgress.Failed, result.Outcome);
+        Assert.Contains(
+            ProviderApiFamilies.Unsupported(family, "apiFamily"),
+            result.Detail ?? string.Empty,
+            StringComparison.Ordinal
+        );
+        Assert.Null(factory.CreatedModel);
     }
 
     /// <summary>A custom-provider walk whose model choice names <paramref name="family"/>: the

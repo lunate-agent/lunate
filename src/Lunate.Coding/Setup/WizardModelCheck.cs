@@ -52,7 +52,14 @@ internal static class WizardModelCheck
         ModelInfo? known = WizardModelLookup.Resolve(provider, catalog, choice.ModelId).Match;
         if (provider.Custom)
         {
-            if (!TryCustomFamily(provider, choice, out ProviderApiFamily family, out string? refusal))
+            if (
+                !TryCustomFamily(
+                    provider,
+                    choice,
+                    out ProviderApiFamily family,
+                    out string? refusal
+                )
+            )
             {
                 throw new InvalidOperationException(refusal);
             }
