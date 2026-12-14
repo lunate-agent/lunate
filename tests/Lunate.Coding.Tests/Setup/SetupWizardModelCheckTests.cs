@@ -154,6 +154,131 @@ public sealed class SetupWizardModelCheckTests
         await run;
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("bogus-wire")]
+    public async Task An_unparseable_custom_family_is_refused_before_the_model_check(string? family)
+    {
+        using var temp = new TempDirectory();
+        var factory = new FakeChatClientFactory(
+            new ScriptedChatClient().Enqueue(Scripts.Text("OK"))
+        );
+        SetupWizardModel wizard = CustomWizard(family);
+        var resolverCalls = 0;
+
+        WizardCheckResult result = await WizardModelCheck.RunAsync(
+            wizard,
+            ModelCatalog.Load(temp.File("models.json")),
+            factory,
+            AuthStore.Load(temp.File("auth.json"), _ => null),
+            _ => null,
+            () =>
+            {
+                resolverCalls++;
+                return "model-check-test-key";
+            },
+            context: null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(WizardProgress.Failed, result.Outcome);
+        Assert.Contains(
+            ProviderApiFamilies.Unsupported(family, "apiFamily"),
+            result.Detail ?? string.Empty,
+            StringComparison.Ordinal
+        );
+        Assert.Null(factory.CreatedModel);
+        Assert.Equal(0, resolverCalls);
+    }
+
+    [Fact]
+    public async Task A_known_custom_family_is_still_checked_through_its_adapter()
+    {
+        using var temp = new TempDirectory();
+        var factory = new FakeChatClientFactory(
+            new ScriptedChatClient().Enqueue(Scripts.Text("OK"))
+        );
+        SetupWizardModel wizard = CustomWizard("anthropic-messages");
+
+        WizardCheckResult result = await WizardModelCheck.RunAsync(
+            wizard,
+            ModelCatalog.Load(temp.File("models.json")),
+            factory,
+            AuthStore.Load(temp.File("auth.json"), _ => null),
+            _ => null,
+            () => "model-check-test-key",
+            context: null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(WizardProgress.Passed, result.Outcome);
+        Assert.Equal("anthropic-messages", factory.CreatedModel?.ApiFamily);
+        Assert.Equal("anthropic", factory.CreatedModel?.Provider);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("bogus-wire")]
+    public async Task An_unparseable_custom_decision_family_is_refused_before_the_decision_check(
+        string? family
+    )
+    {
+        using var temp = new TempDirectory();
+        var factory = new FakeChatClientFactory(
+            new ScriptedChatClient().Enqueue(Scripts.Text("OK"))
+        );
+        SetupWizardModel wizard = CustomWizard(ProviderApiFamilies.OpenAiChat);
+        wizard.RecordDecisionProfile(
+            new WizardUsageChoice("decisions", "local", "gpt-4o", family!)
+        );
+        var resolverCalls = 0;
+
+        WizardCheckResult result = await WizardModelCheck.RunDecisionAsync(
+            wizard,
+            ModelCatalog.Load(temp.File("models.json")),
+            factory,
+            AuthStore.Load(temp.File("auth.json"), _ => null),
+            _ => null,
+            () =>
+            {
+                resolverCalls++;
+                return "model-check-test-key";
+            },
+            context: null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(WizardProgress.Failed, result.Outcome);
+        Assert.Contains(
+            ProviderApiFamilies.Unsupported(family, "apiFamily"),
+            result.Detail ?? string.Empty,
+            StringComparison.Ordinal
+        );
+        Assert.Null(factory.CreatedModel);
+        Assert.Equal(0, resolverCalls);
+    }
+
+    /// <summary>A custom-provider walk whose model choice names <paramref name="family"/>: the
+    /// provider itself serves a known family, so only the choice can carry one no family parses.</summary>
+    private static SetupWizardModel CustomWizard(string? family)
+    {
+        var wizard = new SetupWizardModel();
+        wizard.RecordProvider(
+            new WizardProviderChoice(
+                "local",
+                Custom: true,
+                Region: null,
+                Endpoint: new Uri("https://local.example.test/v1"),
+                ApiFamily: ProviderApiFamilies.OpenAiChat,
+                Placement: CredentialPlacement.Bearer,
+                ModelsUrl: null
+            )
+        );
+        wizard.RecordCredential(new WizardCredentialChoice("local", Key: "model-check-test-key"));
+        wizard.RecordModel(new WizardModelChoice("gpt-4o", family!));
+        return wizard;
+    }
+
     private static async Task ReachModelCheckAsync(InteractiveSessionHost host)
     {
         await host.WaitForFrameAsync("Select provider");
