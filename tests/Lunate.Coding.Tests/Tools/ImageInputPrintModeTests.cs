@@ -81,6 +81,8 @@ public sealed class ImageInputPrintModeTests
     private sealed class StubClipboard(byte[] bytes) : IClipboardImageSource
     {
         public Task<ClipboardImageResult> ReadAsync(CancellationToken cancellationToken) =>
-            Task.FromResult(ClipboardImageResult.Image(bytes, "pngpaste"));
+            Task.FromResult<ClipboardImageResult>(
+                new ClipboardImageResult.Image(bytes, "pngpaste")
+            );
     }
 }
