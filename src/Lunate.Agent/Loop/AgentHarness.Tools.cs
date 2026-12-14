@@ -222,20 +222,45 @@ public sealed partial class AgentHarness
             Interlocked.Increment(ref _spillSequence)
         );
         ToolOutputSpillResult spill = ToolOutputSpill.TryWrite(session, runId, sequence, output);
-        if (spill.Error is { } error)
+        return spill switch
         {
-            channel.Emit(new ToolOutputSpillFailed(runId, error));
-        }
+            ToolOutputSpillResult.Spilled spilled => PointAtSpill(
+                callId,
+                output,
+                spilled.Path,
+                includePreview
+            ),
+            ToolOutputSpillResult.TooLarge => ToolOutput.Truncate(
+                output,
+                _options.ToolOutputLimit,
+                tooLarge: true
+            ),
+            ToolOutputSpillResult.Failed failed => ReportSpillFailure(
+                runId,
+                output,
+                failed.Error,
+                channel
+            ),
+        };
+    }
 
-        if (spill.Path is { } path)
-        {
-            RecordSpillPath(callId, path);
-            string rendered = ToolOutput.RenderPointer(output, path, includePreview);
-            RecordSpillSaving(output, rendered);
-            return rendered;
-        }
+    private string PointAtSpill(string callId, string output, string path, bool includePreview)
+    {
+        RecordSpillPath(callId, path);
+        string rendered = ToolOutput.RenderPointer(output, path, includePreview);
+        RecordSpillSaving(output, rendered);
+        return rendered;
+    }
 
-        return ToolOutput.Truncate(output, _options.ToolOutputLimit, spill.TooLarge);
+    private string ReportSpillFailure(
+        string runId,
+        string output,
+        string error,
+        AgentEventChannel channel
+    )
+    {
+        channel.Emit(new ToolOutputSpillFailed(runId, error));
+        return ToolOutput.Truncate(output, _options.ToolOutputLimit, tooLarge: false);
     }
 
     private static string JoinAnswerAndTranscript(string answer, string transcript) =>
@@ -684,7 +709,7 @@ public sealed partial class AgentHarness
                 )
             ),
             AgentToolCallingResult.Proceed { Arguments: { } mutated } => (mutated, null),
-            _ => (args, null),
+            AgentToolCallingResult.Proceed => (args, null),
         };
     }
 

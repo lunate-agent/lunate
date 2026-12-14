@@ -131,8 +131,7 @@ internal static partial class DoctorFacts
                 string? variable = PresentVariable(preset, environment);
                 if (variable is not null)
                 {
-                    return new DoctorCredential(
-                        "present",
+                    return new CredentialPresent(
                         FormattableString.Invariant($"environment ({variable})")
                     );
                 }
@@ -140,7 +139,7 @@ internal static partial class DoctorFacts
 
             return auth.TryGet(name) is null
                 ? DoctorCredential.Absent
-                : new DoctorCredential("present", "stored");
+                : new CredentialPresent("stored");
         }
 
         if (reference.StartsWith(EnvironmentPrefix, StringComparison.Ordinal))
@@ -148,10 +147,7 @@ internal static partial class DoctorFacts
             string variable = reference[EnvironmentPrefix.Length..];
             return string.IsNullOrWhiteSpace(environment(variable))
                 ? DoctorCredential.Absent
-                : new DoctorCredential(
-                    "present",
-                    FormattableString.Invariant($"environment ({variable})")
-                );
+                : new CredentialPresent(FormattableString.Invariant($"environment ({variable})"));
         }
 
         // A helper reference is accepted by the store schema but no host resolves one yet.

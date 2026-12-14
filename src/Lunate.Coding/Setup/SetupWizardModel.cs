@@ -149,9 +149,21 @@ internal sealed record WizardModelRef(
 );
 
 /// <summary>
-/// A usage's answer: the profile it writes and the model that serves it. The fast usage may reuse
-/// the chat profile (<see cref="ReuseChatProfile"/>) when the picked model is the chat model; the
-/// decision usage carries the native <c>systemone</c> label and its pinned version.
+/// The one route a usage answer takes: reuse the chat profile, write a separate profile, or write
+/// the native decision profile. Exactly one route is selected, so a choice cannot be both a reuse
+/// and a native decision.
+/// </summary>
+internal enum WizardUsageRoute
+{
+    SeparateModel,
+    ReuseChat,
+    NativeDecision,
+}
+
+/// <summary>
+/// A usage's answer: the profile it writes and the model that serves it. <see cref="Route"/> says
+/// how the commit and manifest write it: a fast reuse of the chat profile, a separate model
+/// profile, or the native <c>systemone</c> decision profile with its pinned version.
 /// </summary>
 internal sealed record WizardUsageChoice(
     string ProfileName,
@@ -159,9 +171,8 @@ internal sealed record WizardUsageChoice(
     string ModelId,
     string ApiFamily,
     string? ReasoningLevel = null,
-    bool Native = false,
     string? PinnedVersion = null,
-    bool ReuseChatProfile = false
+    WizardUsageRoute Route = WizardUsageRoute.SeparateModel
 );
 
 /// <summary>
@@ -672,7 +683,7 @@ internal sealed partial class SetupWizardModel
                     chat.ModelId,
                     Model!.ApiFamily,
                     chat.ReasoningLevel,
-                    ReuseChatProfile: true
+                    Route: WizardUsageRoute.ReuseChat
                 )
             );
             return;

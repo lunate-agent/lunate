@@ -4,41 +4,34 @@ using Lunate.Extensibility.Abstractions;
 
 namespace Lunate.Coding;
 
-/// <summary>What a clipboard helper produced: one image, an empty clipboard, or no helper.</summary>
-internal enum ClipboardImageStatus
-{
-    Image,
-    Empty,
-    Unavailable,
-    TooLarge,
-    TimedOut,
-}
-
 /// <summary>
-/// The clipboard probe result; <see cref="Helper"/> names the platform helper and
-/// <see cref="Length"/> is the helper's output size when it was refused as too large.
+/// The clipboard probe result: exactly one outcome, each carrying only the fields it uses.
+/// <see cref="Image"/> carries the bytes and the helper that produced them, <see cref="TooLarge"/>
+/// the helper's output size, and every other case only the helper's name. The union makes the
+/// exclusive shape a compile-time fact, so no status can arrive beside data the producer excluded.
 /// </summary>
-internal sealed record ClipboardImageResult(
-    ClipboardImageStatus Status,
-    ReadOnlyMemory<byte> Data,
-    string Helper,
-    long Length = 0
+internal union ClipboardImageResult(
+    ClipboardImageResult.Image,
+    ClipboardImageResult.Empty,
+    ClipboardImageResult.Unavailable,
+    ClipboardImageResult.TooLarge,
+    ClipboardImageResult.TimedOut
 )
 {
-    public static ClipboardImageResult Image(ReadOnlyMemory<byte> data, string helper) =>
-        new(ClipboardImageStatus.Image, data, helper, data.Length);
+    /// <summary>One image, read from the helper's private temporary file.</summary>
+    internal sealed record Image(ReadOnlyMemory<byte> Data, string Helper);
 
-    public static ClipboardImageResult Empty(string helper) =>
-        new(ClipboardImageStatus.Empty, ReadOnlyMemory<byte>.Empty, helper);
+    /// <summary>The helper produced no image.</summary>
+    internal sealed record Empty(string Helper);
 
-    public static ClipboardImageResult Unavailable(string helper) =>
-        new(ClipboardImageStatus.Unavailable, ReadOnlyMemory<byte>.Empty, helper);
+    /// <summary>No platform helper resolved.</summary>
+    internal sealed record Unavailable(string Helper);
 
-    public static ClipboardImageResult TooLarge(long length, string helper) =>
-        new(ClipboardImageStatus.TooLarge, ReadOnlyMemory<byte>.Empty, helper, length);
+    /// <summary>The helper's output was over the cap, so it was never read.</summary>
+    internal sealed record TooLarge(long Length, string Helper);
 
-    public static ClipboardImageResult TimedOut(string helper) =>
-        new(ClipboardImageStatus.TimedOut, ReadOnlyMemory<byte>.Empty, helper);
+    /// <summary>The helper did not finish in time.</summary>
+    internal sealed record TimedOut(string Helper);
 }
 
 /// <summary>The seam behind <c>@clipboard</c>; tests substitute a fake instead of a real clipboard.</summary>
@@ -85,38 +78,38 @@ internal sealed class PlatformClipboardImageSource(IProcessRunner? runner = null
             catch (Exception exception)
                 when (exception is Win32Exception or IOException or InvalidOperationException)
             {
-                return ClipboardImageResult.Unavailable(helper);
+                return new ClipboardImageResult.Unavailable(helper);
             }
 
             if (result.TimedOut)
             {
-                return ClipboardImageResult.TimedOut(helper);
+                return new ClipboardImageResult.TimedOut(helper);
             }
 
             if (result.ExitCode != 0 || !File.Exists(path))
             {
-                return ClipboardImageResult.Empty(helper);
+                return new ClipboardImageResult.Empty(helper);
             }
 
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             long length = stream.Length;
             if (length > ImageLimits.MaxBytes)
             {
-                return ClipboardImageResult.TooLarge(length, helper);
+                return new ClipboardImageResult.TooLarge(length, helper);
             }
 
             if (length == 0)
             {
-                return ClipboardImageResult.Empty(helper);
+                return new ClipboardImageResult.Empty(helper);
             }
 
             byte[] data = new byte[length];
             stream.ReadExactly(data);
-            return ClipboardImageResult.Image(data, helper);
+            return new ClipboardImageResult.Image(data, helper);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return ClipboardImageResult.Empty(helper);
+            return new ClipboardImageResult.Empty(helper);
         }
         finally
         {

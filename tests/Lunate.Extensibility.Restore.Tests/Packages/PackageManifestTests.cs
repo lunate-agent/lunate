@@ -19,11 +19,40 @@ public sealed class PackageManifestTests
 
         PackageInfo info = PackageReader.Read(nupkg);
 
-        Assert.Equal(["skills", "extension"], [.. info.Manifest.Content.Select(item => item.Kind)]);
+        Assert.Equal(
+            ["skills", "extension"],
+            [.. info.Manifest.Content.Select(item => item.ManifestName)]
+        );
         Assert.Equal("skills", info.Manifest.Skills);
         Assert.Equal("extension", info.Manifest.Extension);
         Assert.Equal("acme-tools", info.Extension!.Manifest.Id);
         Assert.Equal(["greek"], [.. info.Skills.Select(skill => skill.Name)]);
+    }
+
+    [Fact]
+    public void A_manifest_content_kind_is_one_of_extension_or_skills()
+    {
+        foreach (PackageContentKind kind in Enum.GetValues<PackageContentKind>())
+        {
+            var content = new PackageContent(kind, "folder");
+            string manifestName = content.Kind switch
+            {
+                PackageContentKind.Extension => PackageManifest.ExtensionKind,
+                PackageContentKind.Skills => PackageManifest.SkillsKind,
+                _ => throw new ArgumentOutOfRangeException(nameof(content), content.Kind, null),
+            };
+            Assert.Equal(manifestName, content.ManifestName);
+        }
+
+        PackageManifest manifest = PackageManifest.Parse(
+            """{"schema":1,"skills":"skills","extension":"extension"}""",
+            "lunate.package.json"
+        );
+
+        Assert.Equal(
+            [PackageContentKind.Skills, PackageContentKind.Extension],
+            [.. manifest.Content.Select(item => item.Kind)]
+        );
     }
 
     [Fact]
@@ -37,7 +66,10 @@ public sealed class PackageManifestTests
         Assert.Equal(1, manifest.Schema);
         Assert.Equal("extension", manifest.Extension);
         Assert.Equal("content/skills", manifest.Skills);
-        Assert.Equal(["skills", "extension"], [.. manifest.Content.Select(item => item.Kind)]);
+        Assert.Equal(
+            ["skills", "extension"],
+            [.. manifest.Content.Select(item => item.ManifestName)]
+        );
         Assert.Equal(
             ["content/skills", "extension"],
             [.. manifest.Content.Select(item => item.Directory)]

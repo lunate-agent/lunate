@@ -272,7 +272,7 @@ public sealed class ContainerExecutionEnvironmentTests
         string state = Path.Combine(temp.Root, "state");
         var guard = new BashGuard(
             new GuardTarget(state, Path.Combine(state, "auth.json"), temp.Root, temp.Root),
-            Fake.Unix(macOs: true, sandboxExec: true)
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true)
         );
         ContainerExecutionEnvironment environment = Environment(
             new FakeHost(),

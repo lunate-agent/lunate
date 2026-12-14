@@ -360,7 +360,7 @@ public sealed class SetupWizardModelTests
                 "openai",
                 "jev-1.14",
                 ProviderApiFamilies.SystemOne,
-                Native: true,
+                Route: WizardUsageRoute.NativeDecision,
                 PinnedVersion: "jev-1.14"
             )
         );

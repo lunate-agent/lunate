@@ -79,25 +79,27 @@ internal sealed partial class BashJob
         (string stdout, bool stdoutDropped) = _stdout.Drain();
         (string stderr, bool stderrDropped) = _stderr.Drain();
 
-        bool timedOut;
-        bool killed;
         int? exitCode;
-        bool running;
+        BashJobOutcome outcome;
         lock (_gate)
         {
-            timedOut = _timedOut;
-            killed = _killed;
             exitCode = _exitCode;
-            running = !_processExited && !_timedOut && !_killed;
+            outcome =
+                _timedOut ? BashJobOutcome.TimedOut
+                : _killed ? BashJobOutcome.Killed
+                : _processExited ? BashJobOutcome.Exited
+                : BashJobOutcome.Running;
         }
 
-        string footer =
-            timedOut
-                ? $"job {Id}: timed out after {_timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s; process tree killed"
-            : killed ? $"job {Id}: killed; process tree stopped"
-            : exitCode is { } code
-                ? $"job {Id}: exit code: {code.ToString(CultureInfo.InvariantCulture)}"
-            : $"job {Id}: running";
+        string footer = outcome switch
+        {
+            BashJobOutcome.TimedOut =>
+                $"job {Id}: timed out after {_timeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture)}s; process tree killed",
+            BashJobOutcome.Killed => $"job {Id}: killed; process tree stopped",
+            BashJobOutcome.Exited when exitCode is { } code =>
+                $"job {Id}: exit code: {code.ToString(CultureInfo.InvariantCulture)}",
+            _ => $"job {Id}: running",
+        };
 
         var text = new StringBuilder();
         if (stdoutDropped || stderrDropped)
@@ -122,14 +124,7 @@ internal sealed partial class BashJob
         }
 
         text.Append(footer);
-        return new BashJobRead(
-            text.ToString(),
-            timedOut || (exitCode is { } exited && exited != 0),
-            exitCode,
-            running,
-            timedOut,
-            killed
-        );
+        return new BashJobRead(text.ToString(), exitCode, outcome);
     }
 
     /// <summary>

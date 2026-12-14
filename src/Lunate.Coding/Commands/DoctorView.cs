@@ -105,11 +105,7 @@ internal static class DoctorView
             },
             ["provider"] = Text(report.Provider),
             ["model"] = Text(report.Model),
-            ["credential"] = new JsonObject
-            {
-                ["state"] = report.Credential.State,
-                ["source"] = Text(report.Credential.Source),
-            },
+            ["credential"] = CredentialJson(report.Credential),
             ["containerEngines"] = new JsonObject
             {
                 ["docker"] = report.ContainerEngines.Docker,
@@ -120,7 +116,7 @@ internal static class DoctorView
             {
                 ["enabled"] = report.BashGuard.Status.Enabled,
                 ["mechanism"] = report.BashGuard.Status.Mechanism,
-                ["probe"] = report.BashGuard.Status.ProbeState,
+                ["probe"] = report.BashGuard.Status.ProbeText,
                 ["notice"] = Text(report.BashGuard.Notice),
             },
             ["tools"] = tools,
@@ -161,9 +157,27 @@ internal static class DoctorView
         );
 
     private static string CredentialText(DoctorCredential credential) =>
-        credential.State == "present" && credential.Source is { Length: > 0 } source
-            ? FormattableString.Invariant($"present ({source})")
-            : credential.State;
+        credential switch
+        {
+            CredentialAbsent => "absent",
+            CredentialPresent { Source.Length: > 0 } present => FormattableString.Invariant(
+                $"present ({present.Source})"
+            ),
+            CredentialPresent => "present",
+            _ => throw new ArgumentOutOfRangeException(nameof(credential), credential, null),
+        };
+
+    private static JsonObject CredentialJson(DoctorCredential credential) =>
+        credential switch
+        {
+            CredentialAbsent => new JsonObject { ["state"] = "absent", ["source"] = null },
+            CredentialPresent present => new JsonObject
+            {
+                ["state"] = "present",
+                ["source"] = present.Source,
+            },
+            _ => throw new ArgumentOutOfRangeException(nameof(credential), credential, null),
+        };
 
     private static string ContainerText(DoctorContainerEngines engines)
     {

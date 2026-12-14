@@ -34,7 +34,7 @@ conversions from each case, an exhaustive `switch` with no `default`, and no han
 base record or private constructor. The compiler synthesises the wrapper's constructors, `Value`
 property and conversions.
 
-**Two real examples.**
+**Real examples.**
 
 - [`LiveArea.cs`](../../src/Lunate.Tui/Rendering/LiveArea.cs) — `LiveArea.LiveAreaInput` is a private abstract
   record with more than a dozen sealed cases (`KeyInput`, `ResizeInput`, `SpinnerTick`,
@@ -43,6 +43,11 @@ property and conversions.
 - [`SequenceParser.cs`](../../src/Mermaid.Terminal/Sequence/SequenceParser.cs) — `SequenceStatement` is an
   internal union over `SequenceMessage` and `SequenceNote`; `SequenceDraw` matches it, so the two
   variants are a closed set and the abstract base record is gone.
+- [`ToolOutputSpill.cs`](../../src/Lunate.Agent/Tools/ToolOutputSpill.cs) and
+  [`ClipboardImage.cs`](../../src/Lunate.Coding/Interaction/ClipboardImage.cs) — the spill and clipboard
+  results used to be a record of independent payload fields that could describe a contradictory
+  outcome. They are now unions of three and five cases, so the caller's match cannot see a pointer
+  beside a failure or image data beside a refusal.
 
 The contract's closed sets were the case this inventory deferred, and #919 decided them as
 [ADR-0043](../../adr/0043-contract-unions.md) (superseding
@@ -74,7 +79,7 @@ is exhaustive without a `default` arm. Unlike a union, the cases stay real class
 properties, inheritance and the existing public shape are preserved. That matters where a wrapper
 would change an API or where the base class carries behaviour.
 
-**Two real examples.**
+**Real examples.**
 
 - [`TranscriptEntry.cs`](../../src/Lunate.Tui/Transcript/TranscriptEntry.cs) — `TranscriptEntry` is
   the base of the committed transcript entries. The renderer switches over it in
@@ -84,6 +89,12 @@ would change an API or where the base class carries behaviour.
   `closed` public result base with `MermaidDiagramResult` and `MermaidFallbackResult`. It has a
   `private protected` constructor and real properties, so a union wrapper is the wrong shape; `closed`
   gives the hosts exhaustive matching while keeping the class contract.
+- [`SessionEntry.cs`](../../src/Lunate.Agent/Sessions/SessionEntry.cs) — the public base of the twelve
+  session entry records. `closed` makes a consumer's switch cover the entry kinds while the parser
+  keeps refusing an unknown discriminator at run time, because a newer session file can carry one.
+- [`AgentHookRecords.cs`](../../src/Lunate.Agent/Loop/AgentHookRecords.cs) — `AgentToolCallingResult`
+  closes the tool-calling outcome. The harness dispatch names `Block` and `Proceed` and has no
+  wildcard, so an outcome added here fails the build instead of letting the call proceed.
 
 **Runtime / BCL.** Needs `net11.0`. The compiler emits/consumes
 `System.Runtime.CompilerServices.IsClosedTypeAttribute`; a `net10.0` target fails with CS0656. A
