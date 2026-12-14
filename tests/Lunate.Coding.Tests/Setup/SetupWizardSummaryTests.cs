@@ -187,7 +187,7 @@ public sealed class SetupWizardSummaryTests
                 "openrouter",
                 "openrouter/typesafe/jev-1.14",
                 ProviderApiFamilies.SystemOne,
-                Native: true,
+                Route: WizardUsageRoute.NativeDecision,
                 PinnedVersion: "openrouter/typesafe/jev-1.14"
             )
         );

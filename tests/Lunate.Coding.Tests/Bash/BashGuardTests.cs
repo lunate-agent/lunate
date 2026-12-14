@@ -1,5 +1,6 @@
 using Lunate.Agent;
 using Lunate.Ai;
+using Lunate.Tui;
 
 namespace Lunate.Coding.Tests;
 
@@ -11,6 +12,46 @@ namespace Lunate.Coding.Tests;
 public sealed class BashGuardTests
 {
     internal static readonly ResolvedShell Shell = new(ShellKind.Bash, "/bin/bash", "bash", ["-c"]);
+
+    [Theory]
+    [InlineData("Windows", "Windows unsupported")]
+    [InlineData("MacOs", "macOS sandbox-exec")]
+    [InlineData("Linux", "Linux bubblewrap")]
+    [InlineData("Other", "Linux bubblewrap")]
+    public void Guard_probe_selects_exactly_one_platform(
+        string platformName,
+        string expectedMechanism
+    )
+    {
+        GuardPlatform platform = platformName switch
+        {
+            "Windows" => GuardPlatform.Windows,
+            "MacOs" => GuardPlatform.MacOs,
+            "Linux" => GuardPlatform.Linux,
+            "Other" => GuardPlatform.Other,
+            _ => throw new ArgumentOutOfRangeException(nameof(platformName), platformName, null),
+        };
+        using var temp = new TempDirectory();
+        GuardProbe probe = platform switch
+        {
+            GuardPlatform.Windows => Fake.Unix(platform: GuardPlatform.Windows),
+            GuardPlatform.MacOs => Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true),
+            GuardPlatform.Linux => Fake.Unix(
+                platform: GuardPlatform.Linux,
+                bwrap: "/usr/bin/bwrap"
+            ),
+            GuardPlatform.Other => Fake.Unix(
+                platform: GuardPlatform.Other,
+                bwrap: "/usr/bin/bwrap"
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(platform), platform, null),
+        };
+        var guard = new BashGuard(Target(temp.Root), probe);
+
+        var launch = guard.Wrap(Shell, temp.Root);
+
+        Assert.Equal(expectedMechanism, launch.Mechanism);
+    }
 
     [Fact]
     public void The_mechanism_probe_passes_arguments_to_the_process_it_starts()
@@ -37,7 +78,10 @@ public sealed class BashGuardTests
         string state = Path.Combine(temp.Root, "state");
         string prefix = Path.Combine(temp.Root, "prefix");
         var target = new GuardTarget(state, Path.Combine(state, "auth.json"), prefix, temp.Root);
-        var guard = new BashGuard(target, Fake.Unix(macOs: true, sandboxExec: true));
+        var guard = new BashGuard(
+            target,
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true)
+        );
 
         var launch = guard.Wrap(Shell, Path.Combine(temp.Root, "ws"));
 
@@ -69,7 +113,7 @@ public sealed class BashGuardTests
         // the nested profile: the command is not unconfined, and the guard's own rules are absent.
         using var temp = new TempDirectory();
         const string probeOutput = "sandbox-exec: sandbox_apply: Operation not permitted";
-        var probe = Fake.Unix(macOs: true, sandboxExec: true) with
+        var probe = Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true) with
         {
             Run = (_, _) => (1, probeOutput),
         };
@@ -79,7 +123,7 @@ public sealed class BashGuardTests
 
         Assert.False(launch.Wrapped);
         Assert.Equal("none", launch.Mechanism);
-        Assert.Equal("failure", launch.ProbeState);
+        Assert.Equal(GuardProbeState.Failure, launch.ProbeState);
         Assert.Equal("/bin/bash", launch.FileName);
         Assert.Equal(["-c"], launch.ArgumentsPrefix);
         string notice = launch.Notice ?? "";
@@ -94,7 +138,7 @@ public sealed class BashGuardTests
     public void A_macos_probe_failure_that_is_not_nesting_still_says_the_command_runs_unconfined()
     {
         using var temp = new TempDirectory();
-        var probe = Fake.Unix(macOs: true, sandboxExec: true) with
+        var probe = Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true) with
         {
             Run = (_, _) => (1, "sandbox-exec: invalid profile"),
         };
@@ -118,7 +162,7 @@ public sealed class BashGuardTests
         var target = new GuardTarget(state, auth, prefix, temp.Root);
         var guard = new BashGuard(
             target,
-            Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap", authExists: true)
+            Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap", authExists: true)
         );
 
         var launch = guard.Wrap(Shell, ws);
@@ -153,7 +197,7 @@ public sealed class BashGuardTests
         var target = new GuardTarget(state, auth, Path.Combine(temp.Root, "prefix"), temp.Root);
         bool authExists = false;
         // The state root exists; only the credential file is still missing when the guard resolves.
-        GuardProbe probe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap") with
+        GuardProbe probe = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap") with
         {
             FileExists = path =>
                 path.EndsWith("auth.json", StringComparison.Ordinal) ? authExists : true,
@@ -187,7 +231,7 @@ public sealed class BashGuardTests
         var target = new GuardTarget(state, auth, Path.Combine(temp.Root, "prefix"), temp.Root);
         string mask = $"--ro-bind /dev/null {auth}";
         bool authExists = false;
-        GuardProbe probe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap") with
+        GuardProbe probe = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap") with
         {
             FileExists = path =>
                 path.EndsWith("auth.json", StringComparison.Ordinal) ? authExists : true,
@@ -223,7 +267,7 @@ public sealed class BashGuardTests
         var target = new GuardTarget(state, auth, Path.Combine(temp.Root, "prefix"), temp.Root);
         string mask = $"--ro-bind /dev/null {auth}";
         bool authExists = true;
-        GuardProbe probe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap") with
+        GuardProbe probe = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap") with
         {
             FileExists = path =>
                 path.EndsWith("auth.json", StringComparison.Ordinal) ? authExists : true,
@@ -253,7 +297,7 @@ public sealed class BashGuardTests
         string prefix = Path.Combine(temp.Root, "prefix");
         var target = new GuardTarget(state, Path.Combine(state, "auth.json"), prefix, temp.Root);
         GuardProbe probe = Fake.Unix(
-            macOs: false,
+            platform: GuardPlatform.Linux,
             bwrap: "/usr/bin/bwrap",
             authExists: false,
             directoryExists: path => path != state && path != prefix
@@ -285,7 +329,7 @@ public sealed class BashGuardTests
             temp.Root
         );
         GuardProbe probe = Fake.Unix(
-            macOs: false,
+            platform: GuardPlatform.Linux,
             setpriv: "/usr/bin/setpriv",
             directoryExists: path => path != state
         );
@@ -304,7 +348,7 @@ public sealed class BashGuardTests
         using var temp = new TempDirectory();
         var target = Target(temp.Root);
         var probe = Fake.Unix(
-            macOs: false,
+            platform: GuardPlatform.Linux,
             bwrap: "/usr/bin/bwrap",
             bwrapOutput: "bwrap: Creating new namespace failed: Operation not permitted",
             apparmorRestrictsUserns: true
@@ -325,7 +369,7 @@ public sealed class BashGuardTests
     {
         using var temp = new TempDirectory();
         var probe = Fake.Unix(
-            macOs: false,
+            platform: GuardPlatform.Linux,
             bwrap: "/usr/bin/bwrap",
             bwrapOutput: "bwrap: Creating new namespace failed: Operation not permitted"
         );
@@ -345,7 +389,7 @@ public sealed class BashGuardTests
         using var temp = new TempDirectory();
         var guard = new BashGuard(
             Target(temp.Root),
-            Fake.Unix(macOs: false, bwrap: null, setpriv: null)
+            Fake.Unix(platform: GuardPlatform.Linux, bwrap: null, setpriv: null)
         );
 
         var launch = guard.Wrap(Shell, temp.Root);
@@ -371,7 +415,7 @@ public sealed class BashGuardTests
         var guard = new BashGuard(
             target,
             Fake.Unix(
-                macOs: false,
+                platform: GuardPlatform.Linux,
                 setpriv: "/usr/bin/setpriv",
                 directoryChildren: new Dictionary<string, IReadOnlyList<string>>(
                     StringComparer.Ordinal
@@ -418,7 +462,7 @@ public sealed class BashGuardTests
         var guard = new BashGuard(
             target,
             Fake.Unix(
-                macOs: false,
+                platform: GuardPlatform.Linux,
                 setpriv: "/usr/bin/setpriv",
                 directoryChildren: new Dictionary<string, IReadOnlyList<string>>(
                     StringComparer.Ordinal
@@ -468,7 +512,7 @@ public sealed class BashGuardTests
         string ws = Path.Combine(temp.Root, "ws");
         var target = new GuardTarget(state, Path.Combine(state, "auth.json"), prefix, profile);
         var probe = Fake.Unix(
-            macOs: false,
+            platform: GuardPlatform.Linux,
             bwrap: null,
             setpriv: "/usr/bin/setpriv",
             directoryChildren: new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
@@ -517,7 +561,7 @@ public sealed class BashGuardTests
     {
         using var temp = new TempDirectory();
         var probe = Fake.Unix(
-            macOs: false,
+            platform: GuardPlatform.Linux,
             bwrap: null,
             setpriv: "/usr/bin/setpriv",
             setprivOutput: "setpriv: invalid Landlock access: fs"
@@ -536,7 +580,7 @@ public sealed class BashGuardTests
     public void On_windows_the_guard_names_itself_unsupported()
     {
         using var temp = new TempDirectory();
-        var guard = new BashGuard(Target(temp.Root), Fake.Unix(macOs: false, isWindows: true));
+        var guard = new BashGuard(Target(temp.Root), Fake.Unix(platform: GuardPlatform.Windows));
 
         var launch = guard.Wrap(Shell, temp.Root);
 
@@ -553,7 +597,7 @@ public sealed class BashGuardTests
         using var temp = new TempDirectory();
         var guard = new BashGuard(
             Target(temp.Root),
-            Fake.Unix(macOs: true, sandboxExec: true, shellExists: false)
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true, shellExists: false)
         );
 
         var launch = guard.Wrap(Shell, Path.Combine(temp.Root, "ws"));
@@ -571,7 +615,7 @@ public sealed class BashGuardTests
         using var temp = new TempDirectory();
         var guard = new BashGuard(
             Target(temp.Root),
-            Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap", shellExists: false)
+            Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap", shellExists: false)
         );
 
         var launch = guard.Wrap(Shell, temp.Root);
@@ -600,8 +644,8 @@ public sealed class BashGuardTests
         );
         var probe = mechanism switch
         {
-            "macOS sandbox-exec" => Fake.Unix(macOs: true, sandboxExec: true),
-            _ => Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
+            "macOS sandbox-exec" => Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true),
+            _ => Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap"),
         };
         var guard = new BashGuard(target, probe);
         var launch = guard.Wrap(Shell, Path.Combine(temp.Root, "ws"));
@@ -623,7 +667,10 @@ public sealed class BashGuardTests
     public void Commands_that_do_not_write_a_denied_target_are_not_refused(string commandText)
     {
         using var temp = new TempDirectory();
-        var guard = new BashGuard(Target(temp.Root), Fake.Unix(macOs: true, sandboxExec: true));
+        var guard = new BashGuard(
+            Target(temp.Root),
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true)
+        );
         var launch = guard.Wrap(Shell, Path.Combine(temp.Root, "ws"));
 
         Assert.Null(guard.Refusal(commandText, launch));
@@ -639,7 +686,7 @@ public sealed class BashGuardTests
                 "/home/dev/.local/bin",
                 "/home/dev"
             ),
-            Fake.Unix(macOs: true, sandboxExec: true)
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true)
         );
         var launch = guard.Wrap(Shell, "/home/dev/ws");
 
@@ -662,8 +709,8 @@ public sealed class BashGuardTests
         var target = Target(temp.Root);
         var probe = mechanism switch
         {
-            "macOS sandbox-exec" => Fake.Unix(macOs: true, sandboxExec: true),
-            _ => Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
+            "macOS sandbox-exec" => Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true),
+            _ => Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap"),
         };
         var guard = new BashGuard(target, probe);
         var launch = guard.Wrap(Shell, Path.Combine(temp.Root, "ws"));
@@ -684,7 +731,10 @@ public sealed class BashGuardTests
     )
     {
         using var temp = new TempDirectory();
-        var guard = new BashGuard(Target(temp.Root), Fake.Unix(macOs: true, sandboxExec: true));
+        var guard = new BashGuard(
+            Target(temp.Root),
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true)
+        );
         var launch = guard.Wrap(Shell, Path.Combine(temp.Root, "ws"));
 
         Assert.Null(guard.Hint(commandText, stderr, launch));
@@ -719,7 +769,10 @@ public sealed class BashGuardProcessDirectoryTests
         string prefix = Path.Combine(temp.Root, "prefix");
         Directory.CreateDirectory(prefix);
         var target = new GuardTarget(state, Path.Combine(state, "auth.json"), prefix, temp.Root);
-        var guard = new BashGuard(target, Fake.Unix(macOs: true, sandboxExec: true));
+        var guard = new BashGuard(
+            target,
+            Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true)
+        );
         var launch = guard.Wrap(BashGuardTests.Shell, Path.Combine(temp.Root, "ws"));
 
         string previous = Environment.CurrentDirectory;

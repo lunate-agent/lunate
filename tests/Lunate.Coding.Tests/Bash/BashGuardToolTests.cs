@@ -95,7 +95,7 @@ public sealed class BashGuardToolTests
         string state = Directory.CreateDirectory(temp.File("state")).FullName;
         string prefix = Directory.CreateDirectory(temp.File("prefix")).FullName;
         var target = new GuardTarget(state, Path.Combine(state, "auth.json"), prefix, temp.Root);
-        GuardProbe probe = Fake.Unix(macOs: true, sandboxExec: true) with
+        GuardProbe probe = Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true) with
         {
             // The tool resolves the machine's real shell, and where that shell lives differs by
             // host (macOS /bin/bash, Linux usually /usr/bin/bash). A fake that reports only one
@@ -159,9 +159,7 @@ public sealed class BashGuardToolTests
         int probeCalls = 0;
         GuardProbe probe = GuardProbe.Current with
         {
-            IsWindows = false,
-            IsMacOs = false,
-            IsLinux = true,
+            Platform = GuardPlatform.Linux,
             FindOnPath = name => name == "bwrap" ? "bwrap" : null,
             FileExists = _ => true,
             DirectoryExists = _ => true,

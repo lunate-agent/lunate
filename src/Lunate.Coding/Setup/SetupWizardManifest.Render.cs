@@ -116,7 +116,7 @@ internal static partial class SetupWizardManifest
             AddCheck(checks, "model check" + suffix, run.ModelCheck, "the model");
         }
 
-        if (wizard.FastUsage is { ReuseChatProfile: false })
+        if (wizard.FastUsage is { Route: not WizardUsageRoute.ReuseChat })
         {
             AddCheck(checks, "fast check", wizard.FastCheck, "the fast profile", notRun: true);
         }

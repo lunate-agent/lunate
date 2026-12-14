@@ -64,5 +64,5 @@ internal static partial class DoctorFacts
     }
 
     private static DoctorGuard Unresolved(string notice) =>
-        new(new BashGuardStatus("none", "not run", Enabled: true), notice);
+        new(new BashGuardStatus("none", GuardProbeState.NotRun, Enabled: true), notice);
 }

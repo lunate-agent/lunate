@@ -3,7 +3,24 @@ using System.Text.Json;
 namespace Lunate.Extensibility.Restore;
 
 /// <summary>One content kind a package declares, and the package-relative folder it lives in.</summary>
-internal sealed record PackageContent(string Kind, string Directory);
+internal sealed record PackageContent(PackageContentKind Kind, string Directory)
+{
+    /// <summary>The manifest property name this kind uses; the model itself stays closed.</summary>
+    internal string ManifestName =>
+        Kind switch
+        {
+            PackageContentKind.Extension => PackageManifest.ExtensionKind,
+            PackageContentKind.Skills => PackageManifest.SkillsKind,
+            _ => throw new ArgumentOutOfRangeException(nameof(Kind), Kind, null),
+        };
+}
+
+/// <summary>The content kinds this version installs.</summary>
+internal enum PackageContentKind
+{
+    Extension,
+    Skills,
+}
 
 /// <summary>
 /// A package's <c>lunate.package.json</c> (design D2): schema 1, one folder per content kind, in the
@@ -23,10 +40,10 @@ internal sealed record PackageManifest
     public required IReadOnlyList<PackageContent> Content { get; init; }
 
     /// <summary>The <c>extension</c> folder, or null when the manifest does not declare one.</summary>
-    public string? Extension => DirectoryOf(ExtensionKind);
+    public string? Extension => DirectoryOf(PackageContentKind.Extension);
 
     /// <summary>The <c>skills</c> folder, or null when the manifest does not declare one.</summary>
-    public string? Skills => DirectoryOf(SkillsKind);
+    public string? Skills => DirectoryOf(PackageContentKind.Skills);
 
     public static PackageManifest Parse(string json, string fileName)
     {
@@ -75,7 +92,7 @@ internal sealed record PackageManifest
 
                         content.Add(
                             new PackageContent(
-                                property.Name,
+                                KindOf(property.Name),
                                 PackagePaths.Folder(property.Value, fileName, property.Name)
                             )
                         );
@@ -107,10 +124,20 @@ internal sealed record PackageManifest
         }
     }
 
-    private string? DirectoryOf(string kind) =>
-        Content
-            .FirstOrDefault(item => string.Equals(item.Kind, kind, StringComparison.Ordinal))
-            ?.Directory;
+    private string? DirectoryOf(PackageContentKind kind) =>
+        Content.FirstOrDefault(item => item.Kind == kind)?.Directory;
+
+    private static PackageContentKind KindOf(string manifestName) =>
+        manifestName switch
+        {
+            ExtensionKind => PackageContentKind.Extension,
+            SkillsKind => PackageContentKind.Skills,
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(manifestName),
+                manifestName,
+                "Only the declared content kinds reach this mapping."
+            ),
+        };
 
     private static int ReadSchema(JsonElement root, string fileName)
     {

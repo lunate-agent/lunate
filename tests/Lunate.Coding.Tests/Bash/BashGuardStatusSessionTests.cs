@@ -127,27 +127,30 @@ public sealed class BashGuardStatusSessionTests
     {
         GuardProbe probe = fixture switch
         {
-            "sandbox-success" => Fake.Unix(macOs: true, sandboxExec: true),
-            "sandbox-failure" => Fake.Unix(macOs: true, sandboxExec: true) with
+            "sandbox-success" => Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true),
+            "sandbox-failure" => Fake.Unix(platform: GuardPlatform.MacOs, sandboxExec: true) with
             {
                 Run = (_, _) => (1, "sandbox-exec fixture failure"),
             },
-            "bwrap-success" => Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
-            "landlock-success" => Fake.Unix(macOs: false, setpriv: "/usr/bin/setpriv"),
+            "bwrap-success" => Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap"),
+            "landlock-success" => Fake.Unix(
+                platform: GuardPlatform.Linux,
+                setpriv: "/usr/bin/setpriv"
+            ),
             "landlock-fallback" => Fake.Unix(
-                macOs: false,
+                platform: GuardPlatform.Linux,
                 bwrap: "/usr/bin/bwrap",
                 setpriv: "/usr/bin/setpriv",
                 bwrapOutput: "bwrap fixture failure"
             ),
             "none-failure" => Fake.Unix(
-                macOs: false,
+                platform: GuardPlatform.Linux,
                 bwrap: "/usr/bin/bwrap",
                 setpriv: "/usr/bin/setpriv",
                 bwrapOutput: "bwrap fixture failure",
                 setprivOutput: "setpriv fixture failure"
             ),
-            "disabled" => Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
+            "disabled" => Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap"),
             _ => throw new ArgumentOutOfRangeException(nameof(fixture), fixture, "unknown fixture"),
         };
 

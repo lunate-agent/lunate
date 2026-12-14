@@ -206,7 +206,7 @@ internal static partial class SetupWizardManifest
         // binds the chat profile and writes no second entry, the way the commit decides.
         if (
             wizard.FastUsage is { } fast
-            && !fast.ReuseChatProfile
+            && fast.Route != WizardUsageRoute.ReuseChat
             && !wizard.IsCarried(SetupStep.FastProfile)
         )
         {
@@ -238,9 +238,10 @@ internal static partial class SetupWizardManifest
             writes.Add(new(file, group, "reasoning level", thinking));
         }
 
-        string? apiFamily = usage.Native
-            ? ProviderApiFamilies.Name(ProviderApiFamily.SystemOne)
-            : UsageFamily(usage);
+        string? apiFamily =
+            usage.Route == WizardUsageRoute.NativeDecision
+                ? ProviderApiFamilies.Name(ProviderApiFamily.SystemOne)
+                : UsageFamily(usage);
         if (apiFamily is { } family)
         {
             writes.Add(new(file, group, "api family", family));

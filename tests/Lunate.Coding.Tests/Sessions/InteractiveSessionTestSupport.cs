@@ -662,7 +662,7 @@ internal sealed class InteractiveSessionHost : IDisposable
             Clock = clock,
             EditorTempDirectory = editorTempDirectory,
             UpdateCheck = updateCheck,
-            BashGuardProbe = bashGuardProbe ?? Fake.Unix(macOs: false),
+            BashGuardProbe = bashGuardProbe ?? Fake.Unix(platform: GuardPlatform.Linux),
             HardlinkScanRoot = hardlinkScanRoot,
             HardlinkScanFileSystem = hardlinkScanFileSystem,
             DiscoveryTransport = discoveryTransport,
