@@ -57,6 +57,35 @@ first question naming the arm. The summary records the locator each arm's hint n
 arm and in every question row — so the per-question flips off → grep-hint → semantic-hint read from
 one summary.
 
+## The `-p` print-overlay pair
+
+ADR-0048 decision 6 gates the `-p` mode overlay against the base it composes on. The doc-search half
+expresses that pair as a second definition kind: two arms named `base` and `overlay`. `base` runs
+with no prepared home; `overlay` runs with a home whose only settings file is
+`{"schemaVersion": 2, "printOverlay": true}` — the same home the SWE-bench twin's
+`print_overlay_home_files` writes. Both arms name `semanticSearch` off, carry no hint, prompt class
+or embeddings model, pass the definition's chat model as `--model` (the home names no profile), and
+run no preflight. Only the row differs, so a question the overlay arm resolves and base does not is
+the overlay's gain, and one base resolves and overlay does not is its loss.
+
+A definition is either the semantic comparison or the pair, never both. The loader refuses a pair
+that names only one of its two arms, a mixed definition, `printOverlay: true` on `base` or on a
+semantic arm, a non-boolean row, or an arm id outside the seven. A definition still names one chat
+model and one credential, so the gate's four-arm/two-model set is two definitions, one per model;
+run each with its own `--run-id`:
+
+```json
+"models": [
+  {"arm": "base", "tier": "frontier", "id": "<chat-model>", "credential": "<KEY>",
+   "semanticSearch": "off"},
+  {"arm": "overlay", "tier": "frontier", "id": "<chat-model>", "credential": "<KEY>",
+   "semanticSearch": "off", "printOverlay": true}
+]
+```
+
+The summary records `printOverlay` per question and per arm and prints an `Overlay` column in both
+tables, so one question's base and overlay rows read side by side.
+
 The on arms bind `openrouter/openai/text-embedding-3-small` over OpenRouter — the route the #1028
 code comparison used — so the two runs are comparable and no Google key is needed. The generated
 provider entry takes every family URL from the repository preset, including `openai-chat` when the
@@ -69,7 +98,7 @@ All five arms run the same chat model (`opencode-go/deepseek-v4.1-flash`) and th
 set; they differ only in the tool state and the hint. One cost cap, US$2.00, bounds the run. The
 harness at [`scripts/eval/doc_search.py`](../../../scripts/eval/doc_search.py) passes each
 arm's declared chat model as `--model`, refuses a definition with a missing required arm, an arm
-outside the four, a duplicate arm, an on arm without an embeddings model, an off arm with one, a
+outside the seven, a duplicate arm, an on arm without an embeddings model, an off arm with one, a
 hint that names no single locator or one its arm does not offer, or no positive cap, and refuses to
 start when a credential variable its arms name is not set.
 
