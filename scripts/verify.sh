@@ -403,7 +403,7 @@ docs_profile() {
 
   step "generated docs regions"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_published_release.py"
-  python3 "${SCRIPT_DIR}/docs-sync" --check
+  python3 "${SCRIPT_DIR}/docs-sync" --check --base "$(release_base)"
 
   step "docs links and navigation"
   python3 "${SCRIPT_DIR}/docs-check" --self-test
@@ -492,6 +492,36 @@ sha256_file() {
   fi
 }
 
+# The revision the two release-state checks are held to: the change's own base, not the world's. A
+# release is published minutes before the channel pull request that carries its manifests and README
+# line merges, so a tree that predates the release must not be red for it (#1174). CI passes
+# GITHUB_BASE_SHA; origin/main is what every other --base check in this script uses, and a local run
+# on a branch keeps it. The nightly passes none: a channel update that was never merged is still red
+# within a day, which is the tree that keeps that window honest.
+#
+# A base has to be a revision the change did not itself produce. On `main` -- and on any manual
+# dispatch of `main`, which supplies no `before` or pull request base -- the fallback `origin/main`
+# is the checked-out head, so comparing the tree with it would see nothing moved and tolerate a
+# channel update that never landed. GITHUB_BASE_STRICT=1 marks a ref's first push, which has no
+# range before it. Both are the same verdict: when no readable base distinct from HEAD is known, the
+# checks run strict. The rule lives here, once, so an event added later cannot bring the fallback
+# back.
+release_base() {
+  if [ "${GITHUB_EVENT_NAME:-}" = "schedule" ] || [ "${GITHUB_BASE_STRICT:-0}" = "1" ]; then
+    echo ""
+    return
+  fi
+  local base="${GITHUB_BASE_SHA:-origin/main}"
+  local base_sha head_sha
+  base_sha="$(git rev-parse --verify --quiet "${base}^{commit}" 2>/dev/null || true)"
+  head_sha="$(git rev-parse --verify --quiet "HEAD^{commit}" 2>/dev/null || true)"
+  if [ -z "${base_sha}" ] || [ "${base_sha}" = "${head_sha}" ]; then
+    echo ""
+    return
+  fi
+  echo "${base}"
+}
+
 # The steps that do not depend on the operating system: packaging files, formatting, the generated
 # docs regions, the link/navigation check, the guard that the docs tree is not a build input or a
 # test's subject, markdownlint, the two agent-hygiene checks, the public
@@ -508,7 +538,8 @@ platform_checks() {
   # request; the post-tag channel PR moves them to the new release. The guard below
   # compares them with the newest *published* stable release and that release's
   # SHA256SUMS -- a tag whose release never attached assets is skipped, the same
-  # definition docs-sync uses.
+  # definition docs-sync uses -- or, when the change did not move packaging/ against its
+  # base, with the release the manifests name (`release_base`, #1174).
   for packaging_file in \
     packaging/homebrew/lunate.rb \
     packaging/scoop/lunate.json \
@@ -531,9 +562,15 @@ platform_checks() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_published_release.py"
   python3 "${SCRIPT_DIR}/check-channel-manifests.py" --self-test
 
+  # The base both release-state checks are held to is supplied by the job that runs this profile: on
+  # a push to `main` `origin/main` is the pushed head, so a diff against it would prove nothing
+  # (#1174).
+  step "the release-state checks are held to the change's base"
+  python3 "${SCRIPT_DIR}/../tests/scripts/test_verify_base.py"
+
   step "channel manifests"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_fill_release_hashes.py"
-  python3 "${SCRIPT_DIR}/check-channel-manifests.py" --root "$PWD"
+  python3 "${SCRIPT_DIR}/check-channel-manifests.py" --root "$PWD" --base "$(release_base)"
 
   step "published channel version guard"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_channel_version.py"
@@ -545,7 +582,7 @@ platform_checks() {
   dotnet format analyzers lunate.slnx --verify-no-changes --no-restore
 
   step "generated docs regions"
-  python3 "${SCRIPT_DIR}/docs-sync" --check
+  python3 "${SCRIPT_DIR}/docs-sync" --check --base "$(release_base)"
 
   step "docs links and navigation"
   python3 "${SCRIPT_DIR}/docs-check" --self-test

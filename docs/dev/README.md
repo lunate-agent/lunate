@@ -83,7 +83,10 @@ Lunate keeps each kind of document in exactly one home. Start here, then jump to
   `Process` job (that job's checkout fetches the tags, which the version region reads), and in the
   tree checks — `tree-checks.yml` on every push to `main` and the merge queue's `tree-checks` job,
   both calling `scripts/tree-checks.sh` — a docs-only push skips the matrix, so the push is the one
-  place a stale region had no gate at all without them.
+  place a stale region had no gate at all without them. `--check --base <rev>` holds a region the
+  change did not move against `<rev>` to the release its base knew rather than to one published
+  after it, so a release's channel update landing minutes later does not red every tree that meets
+  it; the nightly passes no base and stays strict.
 - **The docs tree stays prose no build or test reads.** `scripts/no-docs-references.sh` fails when a
   project item names a docs path, when a test that resolves the repository root names one, or when a
   `File`/`Directory` call is made on one; it prints every allowance it applies — an in-memory fixture

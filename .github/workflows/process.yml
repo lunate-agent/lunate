@@ -23,12 +23,23 @@ jobs:
           # does not carry; fetch them so the check below can never pass vacuously.
           fetch-tags: true
 
+      # The region is compared against the pull request's base, and a depth-1 checkout of the merge
+      # ref does not carry that commit. Without it the check falls back to holding the tree to the
+      # newest published release, which reds every pull request that meets a release's channel
+      # update (#1174).
+      - name: Fetch the pull request's base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: git fetch --depth=1 origin "${BASE_SHA}"
+
       # docs-sync --check runs in the docs profile only, so a prose-only pull request that
       # stales a generated region failed no PR gate until the tag: v0.2.0-rc.1 shipped a stale
       # docs/extensions/README.md (#433 fixed it after the tag). This always-on leg fails the
       # pull request that causes the staleness instead.
       - name: Check the generated docs regions
-        run: python3 scripts/docs-sync --check
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/docs-sync --check --base "${BASE_SHA}"
 
       - name: Check the documentation tree
         run: python3 scripts/docs-check --check

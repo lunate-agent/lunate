@@ -21,7 +21,11 @@ Three mechanisms, all driven by markers in a Markdown file:
       the release does. A tag whose release never published is not a release, so a failed release
       cannot make the README advertise a version nobody can install. The channel-manifest guard
       reads the same definition from `scripts/published_release.py`. README.md must carry this pair;
-      a missing marker is a failure, not a page without a generated region.
+      a missing marker is a failure, not a page without a generated region. With `--check --base
+      <rev>`, a region the change did not move against `<rev>` may keep naming the release its base
+      knew: the release a tree is held to is the change's, not the world's (#1174). A tolerated
+      region is reported with the release it kept and the base it was compared with, so a green
+      check says what it proved.
 
   <!-- snippet: <repo-relative path> -->
       replaced with a fenced code block holding that file's text. If the file carries a
@@ -33,6 +37,7 @@ Usage:
   scripts/docs-sync            # write the regions
   scripts/docs-sync --write    # the same, said explicitly (the release runbook and the lane use it)
   scripts/docs-sync --check    # write nothing; exit 1 when a region is stale
+  scripts/docs-sync --check --base <rev>   # too, but a region unchanged against <rev> may lag
   scripts/docs-sync --self-test
 
 Python 3 only (standard library); every CI runner and macOS ships it.
@@ -66,6 +71,7 @@ SETTINGS_END = "<!-- /docs-sync: settings -->"
 VERSION_PAGE = "README.md"
 VERSION_START = "<!-- docs-sync: version -->"
 VERSION_END = "<!-- /docs-sync: version -->"
+VERSION_NUMBER = re.compile(r"\*\*(\d+\.\d+\.\d+)\*\*")
 
 SNIPPET_PREFIX = "<!-- snippet:"
 SNIPPET_SUFFIX = "-->"
@@ -286,11 +292,13 @@ def version_region_lines(root, fetch=None):
     ]
 
 
-def replace_version_region(root, path, text, fetch=None):
+def replace_version_region(root, path, text, fetch=None, expected=None):
     """Swaps the lines between the version markers for the release line built from the releases.
 
     Only pages that declare the start marker are rewritten; the release lookup runs exactly
-    when a region is about to be written or checked.
+    when a region is about to be written or checked. `expected` is the region a `--base` run
+    already knows the change did not move: it is used instead of the newest published release,
+    so the release lookup does not run for a line this change did not write (#1174).
     """
     lines = lines_of(text)
     if not any(line.strip() == VERSION_START for line in lines):
@@ -307,8 +315,55 @@ def replace_version_region(root, path, text, fetch=None):
         VERSION_START,
         VERSION_END,
         "'/docs-sync: version'",
-        version_region_lines(root, fetch),
+        version_region_lines(root, fetch) if expected is None else expected,
     )
+
+
+def version_region(text):
+    """The lines a page carries between its version markers, or None when it carries none."""
+    lines = lines_of(text)
+    start = next(
+        (index for index, line in enumerate(lines) if line.strip() == VERSION_START), None
+    )
+    if start is None:
+        return None
+    for index in range(start + 1, len(lines)):
+        if lines[index].strip() == VERSION_END:
+            return lines[start + 1 : index]
+    return None
+
+
+def region_release(region):
+    """The release number a version region names, or None when it names none."""
+    match = VERSION_NUMBER.search("\n".join(region))
+    return match.group(1) if match else None
+
+
+def unchanged_version_region(root, base):
+    """The version region a change did not move, read from `base`; None when it moved.
+
+    A release is published before the change that carries its README line merges, so a tree that
+    predates the release is not stale: it is what its base was. Comparing the region rather than
+    the whole file means a page edited elsewhere in the same change is still free to keep the
+    line its base knew, while a change that writes the line itself is held to the newest
+    published release. An unreadable base is not "nothing moved": it returns None, and the
+    caller falls back to the strict verdict.
+    """
+    current = version_region(read_text(root / VERSION_PAGE))
+    if current is None:
+        return None
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(root), "show", f"{base}:{VERSION_PAGE}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    if result.returncode != 0 or version_region(result.stdout) != current:
+        return None
+    return current
 
 
 def dedent(lines):
@@ -384,14 +439,20 @@ def expand_snippets(root, path, lines):
     return expanded
 
 
-def page(root, path, fetch=None):
-    """The page's expected text: its generated regions regenerated and its snippets expanded."""
+def page(root, path, fetch=None, keep_version=None):
+    """The page's expected text: its generated regions regenerated and its snippets expanded.
+
+    `keep_version` is the version region a `--base` run already knows the change did not move;
+    it is only ever passed for the page that carries the region (`VERSION_PAGE`).
+    """
     relative = path.relative_to(root).as_posix()
     text = read_text(path)
     if relative == KEYS_PAGE or any(line.strip() == KEYS_START for line in lines_of(text)):
         text = replace_keys_region(root, relative, text)
     text = replace_settings_region(root, relative, text)
-    text = replace_version_region(root, relative, text, fetch)
+    text = replace_version_region(
+        root, relative, text, fetch, keep_version if relative == VERSION_PAGE else None
+    )
     return "\n".join(expand_snippets(root, relative, lines_of(text))) + "\n"
 
 
@@ -410,11 +471,11 @@ def pages(root):
     return sorted(path for path in docs.rglob("*.md") if path.is_file()) + [root / VERSION_PAGE]
 
 
-def plan(root, fetch=None):
+def plan(root, fetch=None, keep_version=None):
     """Every generated page whose text differs from what is on disk."""
     changes = []
     for path in pages(root):
-        text = page(root, path, fetch)
+        text = page(root, path, fetch, keep_version)
         if text != read_text(path):
             changes.append((path, text))
     return changes
@@ -435,8 +496,19 @@ def differences(before, after, limit=10):
     return "\n".join(shown)
 
 
-def run(root, write, fetch=None):
-    changes = plan(root, fetch)
+def run(root, write, fetch=None, base=None):
+    # Only a check is scoped to the change's base: a write always writes the newest release.
+    keep_version = None if write or not base else unchanged_version_region(root, base)
+    if keep_version is not None:
+        # A tolerated region names the release it kept and the base it was compared with, so the
+        # log says what the green check proved, not only that nothing moved (#1175 review).
+        release = region_release(keep_version)
+        kept = f" ({release})" if release else ""
+        print(
+            f"docs-sync: {VERSION_PAGE}'s version region is unchanged against {base}, so it may "
+            f"keep the release its base knew{kept}"
+        )
+    changes = plan(root, fetch, keep_version)
     if not changes:
         print("docs-sync: up to date")
         return 0
@@ -456,13 +528,13 @@ def run(root, write, fetch=None):
     return 1
 
 
-def capture(root, write, fetch=None):
+def capture(root, write, fetch=None, base=None):
     """Runs the real report path with its two streams captured, as main() reports them."""
     out = io.StringIO()
     err = io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
         try:
-            status = run(root, write, fetch)
+            status = run(root, write, fetch, base)
         except (DocsSyncError, json.JSONDecodeError, OSError) as failure:
             print(f"docs-sync: {failure}", file=sys.stderr)
             status = 1
@@ -783,7 +855,56 @@ def self_test():
             )
         write_text(release_page, stable_written)
 
-        # 13. Nothing published at all is a clear failure, never a silent pass with an old line.
+        # 13. The release a region is held to is the change's, not the world's (#1174): a region the
+        #     change did not move may keep the release its base knew, a region it moves is held to
+        #     the newest published release, and the markers are checked either way.
+        cases += 1
+        subprocess.run(["git", "tag", "v0.4.0"], cwd=scratch, check=True)
+        published.add("v0.4.0")
+        subprocess.run(["git", "add", "-A"], cwd=scratch, check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=self-test", "-c", "user.email=self-test@example.com",
+             "commit", "-q", "-m", "the region the base knew"],
+            cwd=scratch,
+            check=True,
+        )
+        window_region = read_text(release_page)
+        if version_region(window_region) != [release_notes]:
+            raise DocsSyncError(
+                "self-test: the window case needs a region that lags the newest release, 0.4.0"
+            )
+        status, _, err = check_scratch(write=False)
+        if status != 1 or "README.md" not in err:
+            raise DocsSyncError(
+                "self-test: --check without a base must still name the stale README.md"
+            )
+        status, out, err = capture(scratch, False, fetch, "HEAD")
+        if status != 0 or "unchanged against HEAD" not in out or "0.2.1" not in out:
+            raise DocsSyncError(
+                "self-test: a region unchanged against the base must keep the release it names "
+                f"and report it with the base, not be red: {err} {out}"
+            )
+        write_text(release_page, window_region.replace("0.2.1", "0.1.0"))
+        status, _, _ = capture(scratch, False, fetch, "HEAD")
+        if status != 1:
+            raise DocsSyncError(
+                "self-test: a change that moves the region must be held to the newest published "
+                "release, so 0.2.1 while 0.4.0 is published is red"
+            )
+        write_text(release_page, window_region.replace(VERSION_END + "\n", ""))
+        status, _, err = capture(scratch, False, fetch, "HEAD")
+        if status != 1 or "docs-sync: version" not in err:
+            raise DocsSyncError(
+                "self-test: a base must not hide a lost version marker"
+            )
+        status, _, _ = capture(scratch, False, fetch, "no-such-revision")
+        if status != 1:
+            raise DocsSyncError(
+                "self-test: a base the checkout cannot read must fall back to the strict verdict"
+            )
+        write_text(release_page, window_region)
+
+        # 14. Nothing published at all is a clear failure, never a silent pass with an old line.
         cases += 1
         published.clear()
         status, _, err = check_scratch(write=False)
@@ -801,14 +922,24 @@ def self_test():
 def main(arguments):
     root = pathlib.Path(__file__).resolve().parent.parent
     write = True
+    base = None
     if "--check" in arguments and "--write" in arguments:
         print("docs-sync: --check and --write are opposites; pass one", file=sys.stderr)
         return 2
-    for argument in arguments:
+    arguments = list(arguments)
+    while arguments:
+        argument = arguments.pop(0)
         if argument == "--check":
             write = False
         elif argument == "--write":
             write = True
+        elif argument == "--base":
+            if not arguments:
+                print("docs-sync: --base requires a revision", file=sys.stderr)
+                return 2
+            base = arguments.pop(0)
+        elif argument.startswith("--base="):
+            base = argument.removeprefix("--base=")
         elif argument == "--self-test":
             return self_test()
         elif argument in ("--help", "-h"):
@@ -819,7 +950,7 @@ def main(arguments):
             return 2
 
     try:
-        return run(root, write)
+        return run(root, write, base=base)
     except (DocsSyncError, json.JSONDecodeError, OSError) as failure:
         print(f"docs-sync: {failure}", file=sys.stderr)
         return 1
