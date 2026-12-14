@@ -229,7 +229,7 @@ public sealed class SetupWizardModelCheckTests
         );
         SetupWizardModel wizard = CustomWizard(ProviderApiFamilies.OpenAiChat);
         wizard.RecordDecisionProfile(
-            new WizardUsageChoice("decisions", "local", "gpt-4o", family!, Native: false)
+            new WizardUsageChoice("decisions", "local", "gpt-4o", family!)
         );
         var resolverCalls = 0;
 
