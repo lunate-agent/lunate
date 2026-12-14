@@ -1247,6 +1247,40 @@ public sealed class PrintModeTests
     }
 
     [Fact]
+    public async Task A_token_budget_stop_reports_its_finish_reason()
+    {
+        using var temp = new TempDirectory();
+        var client = new ScriptedChatClient().Enqueue(
+            Scripts.Text("Partial answer. "),
+            Scripts.Call("call-1", "read", Scripts.Args(("path", "note.txt"))),
+            Scripts.Usage(10, 5),
+            Scripts.ToolCalls()
+        );
+        PrintModeOptions options = PrintModeTestSupport.BaseOptions(
+            temp,
+            new FakeChatClientFactory(client)
+        ) with
+        {
+            Prompt = "Spend the budget.",
+            // The budget is spent by the first model call, so the harness stops before the second
+            // one with the documented token_limit finish reason.
+            ConfigureHarness = harness => harness with { TokenBudget = 1 },
+        };
+
+        (int exitCode, string output, string errors) = await PrintModeTestSupport.RunAsync(options);
+
+        Assert.Equal(1, exitCode);
+        Assert.Equal("Partial answer. ", output);
+        Assert.Contains(
+            "lunate: the run stopped at the token limit.\n",
+            errors,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("without a finish event", errors, StringComparison.Ordinal);
+        Assert.Single(client.Requests);
+    }
+
+    [Fact]
     public async Task A_step_limit_run_exits_two_and_streams_the_limit_event()
     {
         using var temp = new TempDirectory();
