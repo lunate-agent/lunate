@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using static Lunate.Agent.Tests.AgentHookPointsTestSupport;
@@ -244,6 +245,33 @@ public sealed class AgentHookPointsTests
         Assert.True(result.IsError);
         Assert.Contains("secrets are off limits", result.Output, StringComparison.Ordinal);
         Assert.Contains("was blocked", result.Output, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_tool_calling_outcome_is_closed_and_has_no_wildcard_that_proceeds()
+    {
+        // The harness dispatch mirrors this match: every outcome by name and no wildcard, so an
+        // outcome added to the set does not build until the call path handles it.
+        static bool Proceeds(AgentToolCallingResult result) =>
+            result switch
+            {
+                AgentToolCallingResult.Block => false,
+                AgentToolCallingResult.Proceed => true,
+            };
+
+        Assert.False(Proceeds(new AgentToolCallingResult.Block("held")));
+        Assert.True(Proceeds(new AgentToolCallingResult.Proceed(null)));
+        Assert.True(
+            Proceeds(
+                new AgentToolCallingResult.Proceed(
+                    AgentHookTestSupport.Json("""{"path":"b.txt"}""")
+                )
+            )
+        );
+        Assert.True(
+            Attribute.IsDefined(typeof(AgentToolCallingResult), typeof(IsClosedTypeAttribute)),
+            "AgentToolCallingResult must be a closed hierarchy"
+        );
     }
 
     [Fact]

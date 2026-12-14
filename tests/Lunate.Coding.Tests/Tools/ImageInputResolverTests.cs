@@ -354,41 +354,25 @@ public sealed class ImageInputResolverTests
 
     private sealed class FakeClipboard : IClipboardImageSource
     {
-        private readonly byte[]? _bytes;
-        private readonly ClipboardImageStatus _status;
-        private readonly string _helper;
+        private readonly ClipboardImageResult _result;
 
         public FakeClipboard(byte[] bytes, string helper = "pngpaste")
-        {
-            _bytes = bytes;
-            _status = ClipboardImageStatus.Image;
-            _helper = helper;
-        }
+            : this(new ClipboardImageResult.Image(bytes, helper)) { }
 
-        private FakeClipboard(ClipboardImageStatus status, string helper)
-        {
-            _status = status;
-            _helper = helper;
-        }
+        private FakeClipboard(ClipboardImageResult result) => _result = result;
 
         public int ReadCount { get; private set; }
 
         public Task<ClipboardImageResult> ReadAsync(CancellationToken cancellationToken)
         {
             ReadCount++;
-            return Task.FromResult(
-                _status switch
-                {
-                    ClipboardImageStatus.Image => ClipboardImageResult.Image(_bytes!, _helper),
-                    ClipboardImageStatus.Empty => ClipboardImageResult.Empty(_helper),
-                    _ => ClipboardImageResult.Unavailable(_helper),
-                }
-            );
+            return Task.FromResult(_result);
         }
 
-        public static FakeClipboard Empty(string helper) => new(ClipboardImageStatus.Empty, helper);
+        public static FakeClipboard Empty(string helper) =>
+            new(new ClipboardImageResult.Empty(helper));
 
         public static FakeClipboard Unavailable(string helper) =>
-            new(ClipboardImageStatus.Unavailable, helper);
+            new(new ClipboardImageResult.Unavailable(helper));
     }
 }

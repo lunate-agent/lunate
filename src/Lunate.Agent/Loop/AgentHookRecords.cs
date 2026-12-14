@@ -88,8 +88,12 @@ public sealed record AgentToolCallingContext(
     public string? ParentRunId { get; init; }
 }
 
-/// <summary>The outcome of the tool-calling seam point.</summary>
-public abstract record AgentToolCallingResult
+/// <summary>
+/// The outcome of the tool-calling seam point. The hierarchy is <c>closed</c>: the cases below are
+/// the whole set, so the harness's dispatch names every outcome with no wildcard and an outcome
+/// added here fails the build until the call path handles it.
+/// </summary>
+public closed record AgentToolCallingResult
 {
     private AgentToolCallingResult() { }
 

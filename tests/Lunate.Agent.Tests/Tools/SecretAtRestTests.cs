@@ -99,7 +99,7 @@ public sealed class SecretAtRestTests
         );
         session.AppendMessage(new ChatMessage(ChatRole.User, "hello"));
         ToolOutputSpillResult spill = ToolOutputSpill.TryWrite(session, "run_1", 1, "output");
-        Assert.NotNull(spill.Path);
+        string spillPath = Assert.IsType<ToolOutputSpillResult.Spilled>(spill.Value).Path;
 
         Assert.Equal(
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
@@ -111,11 +111,11 @@ public sealed class SecretAtRestTests
         );
         Assert.Equal(
             UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
-            File.GetUnixFileMode(Path.GetDirectoryName(spill.Path)!)
+            File.GetUnixFileMode(Path.GetDirectoryName(spillPath)!)
         );
         Assert.Equal(
             UnixFileMode.UserRead | UnixFileMode.UserWrite,
-            File.GetUnixFileMode(spill.Path)
+            File.GetUnixFileMode(spillPath)
         );
     }
 }

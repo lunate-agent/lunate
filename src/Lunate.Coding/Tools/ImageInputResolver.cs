@@ -307,32 +307,37 @@ internal sealed class ImageInputResolver
         }
 
         ClipboardImageResult result = await _clipboard.ReadAsync(cancellationToken);
-        switch (result.Status)
+        return result switch
         {
-            case ClipboardImageStatus.Unavailable:
-                return ClipboardRefusal(
-                    $"the clipboard image helper {result.Helper} was not found; install it to attach a clipboard image with @clipboard."
-                );
-            case ClipboardImageStatus.Empty:
-                return ImageInputResult.Refused(
-                    "the clipboard does not contain an image; copy an image and submit @clipboard again."
-                );
-            case ClipboardImageStatus.TooLarge:
-                return ImageInputResult.Refused(TooLarge("the clipboard image", result.Length));
-            case ClipboardImageStatus.TimedOut:
-                return ImageInputResult.Refused(
-                    $"the clipboard image helper {result.Helper} timed out; try @clipboard again."
-                );
-        }
+            ClipboardImageResult.Unavailable unavailable => ClipboardRefusal(
+                $"the clipboard image helper {unavailable.Helper} was not found; install it to attach a clipboard image with @clipboard."
+            ),
+            ClipboardImageResult.Empty => ImageInputResult.Refused(
+                "the clipboard does not contain an image; copy an image and submit @clipboard again."
+            ),
+            ClipboardImageResult.TooLarge tooLarge => ImageInputResult.Refused(
+                TooLarge("the clipboard image", tooLarge.Length)
+            ),
+            ClipboardImageResult.TimedOut timedOut => ImageInputResult.Refused(
+                $"the clipboard image helper {timedOut.Helper} timed out; try @clipboard again."
+            ),
+            ClipboardImageResult.Image image => AttachClipboardImage(image, attachments),
+        };
+    }
 
-        if (result.Data.Length > ImageLimits.MaxBytes)
+    private static ImageInputResult? AttachClipboardImage(
+        ClipboardImageResult.Image image,
+        List<ImageAttachment> attachments
+    )
+    {
+        if (image.Data.Length > ImageLimits.MaxBytes)
         {
-            return ImageInputResult.Refused(TooLarge("the clipboard image", result.Data.Length));
+            return ImageInputResult.Refused(TooLarge("the clipboard image", image.Data.Length));
         }
 
         if (
             !ImageFile.TryReadDimensions(
-                result.Data.Span,
+                image.Data.Span,
                 out string mime,
                 out int width,
                 out int height
@@ -354,7 +359,7 @@ internal sealed class ImageInputResolver
             return limitError;
         }
 
-        attachments.Add(new ImageAttachment(mime, width, height, result.Data));
+        attachments.Add(new ImageAttachment(mime, width, height, image.Data));
         return null;
     }
 

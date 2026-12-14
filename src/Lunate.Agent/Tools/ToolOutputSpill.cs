@@ -6,8 +6,26 @@ using Microsoft.Extensions.AI;
 
 namespace Lunate.Agent;
 
-/// <summary>The outcome of one best-effort spill write.</summary>
-internal readonly record struct ToolOutputSpillResult(string? Path, bool TooLarge, string? Error);
+/// <summary>
+/// The outcome of one best-effort spill write: exactly one of a written file, a result over the
+/// ceiling, or a failed write. The union makes the exclusive shape a compile-time fact, so a caller
+/// can never see a pointer beside a failure or beside the too-large marker.
+/// </summary>
+internal union ToolOutputSpillResult(
+    ToolOutputSpillResult.Spilled,
+    ToolOutputSpillResult.TooLarge,
+    ToolOutputSpillResult.Failed
+)
+{
+    /// <summary>The full output was written to this path.</summary>
+    internal sealed record Spilled(string Path);
+
+    /// <summary>The output is over the spill ceiling and was not written.</summary>
+    internal sealed record TooLarge;
+
+    /// <summary>The write failed; the caller keeps the count-only marker and reports this notice.</summary>
+    internal sealed record Failed(string Error);
+}
 
 /// <summary>
 /// Writes a truncated tool result's full output beside its session at
@@ -84,7 +102,7 @@ internal static class ToolOutputSpill
         string redacted = session.Redactor.Redact(output);
         if (Encoding.UTF8.GetByteCount(redacted) > MaxBytes)
         {
-            return new(Path: null, TooLarge: true, Error: null);
+            return new ToolOutputSpillResult.TooLarge();
         }
 
         string directory = DirectoryFor(session);
@@ -121,15 +139,13 @@ internal static class ToolOutputSpill
             }
 
             File.Move(temp, target, overwrite: true);
-            return new(Path.GetFullPath(target), TooLarge: false, Error: null);
+            return new ToolOutputSpillResult.Spilled(Path.GetFullPath(target));
         }
         catch (Exception exception)
         {
             TryDelete(temp);
-            return new(
-                Path: null,
-                TooLarge: false,
-                Error: $"could not spill truncated tool output to '{target}': {exception.Message}"
+            return new ToolOutputSpillResult.Failed(
+                $"could not spill truncated tool output to '{target}': {exception.Message}"
             );
         }
     }

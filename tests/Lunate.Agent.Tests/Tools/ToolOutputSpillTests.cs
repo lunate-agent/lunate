@@ -1,3 +1,5 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.AI;
 using static Lunate.Agent.Tests.AgentTestSupport;
@@ -85,9 +87,10 @@ public sealed class ToolOutputSpillTests
         ToolOutputSpillResult first = ToolOutputSpill.TryWrite(session, "run_1", 1, "first");
         ToolOutputSpillResult second = ToolOutputSpill.TryWrite(session, "run_1", 1, "second");
 
-        Assert.NotNull(first.Path);
-        Assert.Equal(first.Path, second.Path);
-        Assert.Equal("second", File.ReadAllText(first.Path));
+        string firstPath = Assert.IsType<ToolOutputSpillResult.Spilled>(first.Value).Path;
+        string secondPath = Assert.IsType<ToolOutputSpillResult.Spilled>(second.Value).Path;
+        Assert.Equal(firstPath, secondPath);
+        Assert.Equal("second", File.ReadAllText(firstPath));
         string directory = Path.Combine(temp.Root, session.SessionId, "tool-output");
         Assert.Single(Directory.GetFiles(directory));
     }
@@ -105,9 +108,37 @@ public sealed class ToolOutputSpillTests
 
         ToolOutputSpillResult result = ToolOutputSpill.TryWrite(session, "run_1", 1, output);
 
-        Assert.True(result.TooLarge);
-        Assert.Null(result.Path);
+        Assert.IsType<ToolOutputSpillResult.TooLarge>(result.Value);
         Assert.False(Directory.Exists(Path.Combine(temp.Root, session.SessionId, "tool-output")));
+    }
+
+    [Fact]
+    public void A_spill_result_is_exactly_one_exclusive_outcome()
+    {
+        // Every outcome by name and no wildcard: a case added to the union fails this match until
+        // a caller handles it, and no case carries another case's field.
+        static string Describe(ToolOutputSpillResult result) =>
+            result switch
+            {
+                ToolOutputSpillResult.Spilled spilled => $"spilled {spilled.Path}",
+                ToolOutputSpillResult.TooLarge => "too large",
+                ToolOutputSpillResult.Failed failed => $"failed {failed.Error}",
+            };
+
+        Assert.Equal("spilled /s.txt", Describe(new ToolOutputSpillResult.Spilled("/s.txt")));
+        Assert.Equal("too large", Describe(new ToolOutputSpillResult.TooLarge()));
+        Assert.Equal("failed boom", Describe(new ToolOutputSpillResult.Failed("boom")));
+        Assert.True(typeof(IUnion).IsAssignableFrom(typeof(ToolOutputSpillResult)));
+        Assert.Equal(
+            ["Failed", "Spilled", "TooLarge"],
+            typeof(ToolOutputSpillResult)
+                .GetConstructors()
+                .Select(constructor => constructor.GetParameters()[0].ParameterType.Name)
+                .Order(StringComparer.Ordinal)
+        );
+        Assert.Equal(["Path"], FieldsOf(typeof(ToolOutputSpillResult.Spilled)));
+        Assert.Empty(FieldsOf(typeof(ToolOutputSpillResult.TooLarge)));
+        Assert.Equal(["Error"], FieldsOf(typeof(ToolOutputSpillResult.Failed)));
     }
 
     [Fact]
@@ -197,6 +228,13 @@ public sealed class ToolOutputSpillTests
     }
 
     private static string FullOutput() => string.Join("\n", Enumerable.Repeat("line", 200));
+
+    private static string[] FieldsOf(Type type) =>
+        [
+            .. type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Select(property => property.Name)
+                .Order(StringComparer.Ordinal),
+        ];
 
     internal static string PathFromMarker(string marker)
     {
