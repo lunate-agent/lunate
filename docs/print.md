@@ -59,7 +59,7 @@ stdin never prompts, and `TERM=dumb` without a terminal is print mode only
 | Code | Meaning |
 | --- | --- |
 | 0 | the run finished with the `stop` reason |
-| 1 | a run error, or a failure before a clean finish |
+| 1 | a run error, a `token_limit` stop, or a failure before a clean finish |
 | 2 | a `length` or `step_limit` finish, every usage error, and a startup refusal (an explicitly enabled tool that cannot be offered) |
 | 3 | a `cost_limit` finish |
 | 4 | a `time_limit` finish |

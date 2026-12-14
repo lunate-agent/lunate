@@ -65,6 +65,9 @@ internal sealed partial record PrintModeOptions
     /// <summary>The launch flags parsed once by the CLI; defaults stand in for direct calls.</summary>
     public LaunchOptions Launch { get; init; } = new();
 
+    /// <summary>Adjusts the composed harness options; tests pin budgets and retry delays here.</summary>
+    public Func<AgentHarnessOptions, AgentHarnessOptions>? ConfigureHarness { get; init; }
+
     /// <summary>The run's monotonic clock; null uses the system clock. Tests inject one.</summary>
     public TimeProvider? TimeProvider { get; init; }
 }
@@ -83,7 +86,13 @@ internal static class PrintMode
     internal const string YoloWarning =
         "--yolo disables the approval boundary: no tool call is shown before it runs, so the trust boundary goes with it.";
 
-    /// <summary>Runs one prompt; returns the process exit code (0 stop, 1 error, 2 launch usage error or length/step limit, 3 cost limit, 4 time limit, 130 cancelled).</summary>
+    /// <summary>
+    /// The diagnostic for a run whose token budget was spent before a model call. The run finished,
+    /// so this says why it stopped instead of claiming that no finish event arrived.
+    /// </summary>
+    internal const string TokenLimitDiagnostic = "the run stopped at the token limit.";
+
+    /// <summary>Runs one prompt; returns the process exit code (0 stop, 1 error or token limit, 2 launch usage error or length/step limit, 3 cost limit, 4 time limit, 130 cancelled).</summary>
     internal static async Task<int> RunAsync(
         PrintModeOptions options,
         TextWriter output,
@@ -584,7 +593,12 @@ internal static class PrintMode
             _ => null,
         };
 
-    private static int Finish(
+    /// <summary>
+    /// Maps the run's terminal state onto the print-mode contract: the answer goes to stdout for
+    /// every finish reason (a limit stop keeps its partial output), the exit code is the reason's,
+    /// and the no-finish diagnostic is reserved for a stream that carried no stop reason at all.
+    /// </summary>
+    internal static int Finish(
         PrintRunSummary summary,
         bool cancelled,
         bool json,
@@ -617,9 +631,25 @@ internal static class PrintMode
             case StopReasons.TimeLimit:
                 WriteAnswer(summary, json, output);
                 return 4;
-            default:
+            case StopReasons.TokenLimit:
+                // The budget was spent before a model call: the run finished, so its partial answer
+                // is real, and the limit that stopped it is the reason it is a failure.
+                WriteAnswer(summary, json, output);
+                interaction.Notify(new UserNotice(NoticeLevel.Warning, TokenLimitDiagnostic));
+                return 1;
+            case null:
                 interaction.Notify(
                     new UserNotice(NoticeLevel.Error, "the run ended without a finish event.")
+                );
+                return 1;
+            default:
+                // A reason this frontend does not map is still a finish: name the reason that
+                // arrived instead of claiming that no terminal event did.
+                interaction.Notify(
+                    new UserNotice(
+                        NoticeLevel.Error,
+                        $"the run ended with the finish reason '{summary.StopReason}'."
+                    )
                 );
                 return 1;
         }
@@ -1110,6 +1140,11 @@ internal static class PrintMode
                 withheld: PrintOverlay.Withholds
             ),
         };
+
+        if (options.ConfigureHarness is { } configure)
+        {
+            harnessOptions = configure(harnessOptions);
+        }
 
         return new AgentHarness(
             chat.CreateClient(
