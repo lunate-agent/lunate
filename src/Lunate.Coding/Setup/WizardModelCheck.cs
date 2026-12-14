@@ -16,6 +16,33 @@ namespace Lunate.Coding;
 /// </summary>
 internal static class WizardModelCheck
 {
+    /// <summary>The family a model choice names: a custom provider's adapter is chosen by it, so
+    /// a family that does not parse has no adapter and is refused by name — never defaulted to the
+    /// enum's zero value, <c>openai-chat</c> (#1185). True without touching the family for a preset
+    /// choice, which rides its preset's own family through the family resolver.</summary>
+    private static bool TryCustomFamily(
+        WizardProviderChoice provider,
+        WizardModelChoice choice,
+        out ProviderApiFamily family,
+        out string? refusal
+    )
+    {
+        family = default;
+        refusal = null;
+        if (!provider.Custom)
+        {
+            return true;
+        }
+
+        if (ProviderApiFamilies.TryParse(choice.ApiFamily, out family))
+        {
+            return true;
+        }
+
+        refusal = ProviderApiFamilies.Unsupported(choice.ApiFamily, "apiFamily");
+        return false;
+    }
+
     /// <summary>The request's model: a known catalog entry stays itself; the custom path builds
     /// the model on the entry's endpoint, placement and models URL; a preset rides its kind.</summary>
     internal static ModelInfo ModelFor(WizardModelRef model, ModelCatalog catalog)
@@ -25,7 +52,11 @@ internal static class WizardModelCheck
         ModelInfo? known = WizardModelLookup.Resolve(provider, catalog, choice.ModelId).Match;
         if (provider.Custom)
         {
-            _ = ProviderApiFamilies.TryParse(choice.ApiFamily, out ProviderApiFamily family);
+            if (!TryCustomFamily(provider, choice, out ProviderApiFamily family, out string? refusal))
+            {
+                throw new InvalidOperationException(refusal);
+            }
+
             return new ModelInfo(
                 choice.ModelId,
                 CustomProvider.KindFor(family),
@@ -177,6 +208,13 @@ internal static class WizardModelCheck
         CancellationToken ct
     )
     {
+        if (!TryCustomFamily(model.Provider, model.Model, out _, out string? refusal))
+        {
+            // Refused before a credential is resolved or a client is built: the bad family is
+            // reported as an unverified model, exactly as any other failed check.
+            return new WizardCheckResult(WizardProgress.Failed, refusal);
+        }
+
         ModelInfo checkModel = DecisionModelFor(model, catalog);
         ProviderEntry entry = model.Entry;
         string? credential = credentialOverride;
@@ -298,6 +336,14 @@ internal static class WizardModelCheck
         ProviderEntry entry = model.Entry;
         RequestContext identity = context ?? RequestContext.Ephemeral();
         string? credential = credentialOverride;
+        if (!TryCustomFamily(provider, choice, out _, out string? refusal))
+        {
+            // Refused before any credential is read or client created: a custom provider's
+            // adapter is its model's family, so a family that does not parse has no adapter to
+            // check through (#1185).
+            return new WizardCheckResult(WizardProgress.Failed, refusal);
+        }
+
         try
         {
             credential = CheckCredential(entry, auth, environment, credentialOverride);
