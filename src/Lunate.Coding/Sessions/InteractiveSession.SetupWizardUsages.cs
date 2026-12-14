@@ -300,7 +300,9 @@ internal sealed partial class InteractiveSession
                 model.Provider.Id,
                 model.Model.ModelId,
                 model.Model.ApiFamily,
-                Native: model.Native,
+                Route: model.Native
+                    ? WizardUsageRoute.NativeDecision
+                    : WizardUsageRoute.SeparateModel,
                 PinnedVersion: model.PinnedVersion
             );
             wizard.RecordDecisionProfile(usage);
@@ -537,7 +539,7 @@ internal sealed partial class InteractiveSession
             chat.ModelId,
             model.Model.ApiFamily,
             chat.ReasoningLevel,
-            ReuseChatProfile: true
+            Route: WizardUsageRoute.ReuseChat
         );
 
     private static string Detail(WizardModelRef model, string? kind) =>

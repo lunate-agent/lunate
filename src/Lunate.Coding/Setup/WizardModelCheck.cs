@@ -141,7 +141,7 @@ internal static class WizardModelCheck
             wizard.Credential,
             SetupWizardCommit.StagedEntry(wizard),
             new WizardModelChoice(decision.ModelId, decision.ApiFamily),
-            decision.Native,
+            decision.Route == WizardUsageRoute.NativeDecision,
             decision.PinnedVersion
         );
 

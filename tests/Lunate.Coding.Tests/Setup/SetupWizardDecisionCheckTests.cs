@@ -210,7 +210,7 @@ public sealed class SetupWizardDecisionCheckTests : IDisposable
                 "openai",
                 "gpt-5",
                 "openai-chat",
-                Native: false,
+                Route: WizardUsageRoute.SeparateModel,
                 PinnedVersion: null
             )
         );
@@ -473,7 +473,7 @@ public sealed class SetupWizardDecisionCheckTests : IDisposable
                 provider,
                 decisionId,
                 ProviderApiFamilies.SystemOne,
-                Native: true,
+                Route: WizardUsageRoute.NativeDecision,
                 PinnedVersion: decisionId
             )
         );

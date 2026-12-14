@@ -142,7 +142,7 @@ public sealed class WelcomeHeaderRendererTests
     {
         WelcomeHeaderState guarded = Full with
         {
-            GuardStatus = new BashGuardStatus("bwrap", "success", Enabled: true),
+            GuardStatus = new BashGuardStatus("bwrap", GuardProbeState.Success, Enabled: true),
         };
 
         string[] text = Text(guarded, width: 80, Capabilities(unicode: true, colored: false));
@@ -155,7 +155,7 @@ public sealed class WelcomeHeaderRendererTests
     {
         WelcomeHeaderState container = Full with
         {
-            GuardStatus = new BashGuardStatus("bwrap", "success", Enabled: true),
+            GuardStatus = new BashGuardStatus("bwrap", GuardProbeState.Success, Enabled: true),
             Environment = ExecutionEnvironmentStatus.StartingFor("podman:alpine"),
         };
 

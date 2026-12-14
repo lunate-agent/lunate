@@ -51,6 +51,31 @@ public sealed class GraphLayoutTests
     }
 
     [Fact]
+    public void A_drawing_cell_has_one_rendering_kind()
+    {
+        foreach (CellKind kind in Enum.GetValues<CellKind>())
+        {
+            Cell cell = kind switch
+            {
+                CellKind.Frame => Cell.Frame("|"),
+                CellKind.Label => Cell.Label("x"),
+                CellKind.Continuation => Cell.ContinuationCell,
+                _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+            };
+            string rendering = cell.Kind switch
+            {
+                CellKind.Frame => "frame",
+                CellKind.Label => "label",
+                CellKind.Continuation => "continuation",
+                _ => throw new ArgumentOutOfRangeException(nameof(cell), cell.Kind, null),
+            };
+            Assert.Equal(kind.ToString().ToLowerInvariant(), rendering);
+            Assert.Equal(kind == CellKind.Label, cell.Textual);
+            Assert.Equal(kind == CellKind.Continuation, cell.Continuation);
+        }
+    }
+
+    [Fact]
     public void A_label_is_measured_by_its_widest_line()
     {
         var label = new GraphLabel("one\nthree");

@@ -74,6 +74,25 @@ public sealed class CopyAnswerTests
     }
 
     [Fact]
+    public void Only_one_copy_message_role_can_be_selected()
+    {
+        foreach (CopyMessageRole role in Enum.GetValues<CopyMessageRole>())
+        {
+            var message = new CopyMessage(role, "text");
+            // The closed match is the assertion: one role selects one kind and cannot be both a
+            // user-turn boundary and the assistant answer.
+            string selected = message.Role switch
+            {
+                CopyMessageRole.User => "user",
+                CopyMessageRole.Assistant => "assistant",
+                CopyMessageRole.Other => "other",
+                _ => throw new ArgumentOutOfRangeException(nameof(message), message.Role, null),
+            };
+            Assert.Equal(role.ToString().ToLowerInvariant(), selected);
+        }
+    }
+
+    [Fact]
     public void The_session_entries_carry_the_same_answer_with_their_roles()
     {
         SessionMessageEntry[] entries =
@@ -90,9 +109,9 @@ public sealed class CopyAnswerTests
         );
     }
 
-    private static CopyMessage User(string text) => new(FromUser: true, FromAssistant: false, text);
+    private static CopyMessage User(string text) => new(CopyMessageRole.User, text);
 
-    private static CopyMessage Assistant(string text) => new(false, true, text);
+    private static CopyMessage Assistant(string text) => new(CopyMessageRole.Assistant, text);
 
     private static SessionMessageEntry Message(string id, ChatRole role, string text) =>
         new(id, null, DateTimeOffset.UnixEpoch, new ChatMessage(role, text), null, null);

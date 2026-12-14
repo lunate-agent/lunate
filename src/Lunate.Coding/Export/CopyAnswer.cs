@@ -8,7 +8,15 @@ namespace Lunate.Coding;
 /// One message the copy selector reads: who produced it and what it said. A turn starts at a user
 /// message; the selector is only interested in the assistant text inside it.
 /// </summary>
-internal readonly record struct CopyMessage(bool FromUser, bool FromAssistant, string Text);
+internal readonly record struct CopyMessage(CopyMessageRole Role, string Text);
+
+/// <summary>The one author a copy message can have.</summary>
+internal enum CopyMessageRole
+{
+    User,
+    Assistant,
+    Other,
+}
 
 /// <summary>
 /// Which answer <c>/copy</c> writes (design decision 1): the final assistant message of the most
@@ -45,7 +53,10 @@ internal static class CopyAnswer
         int start = LastUserIndex(messages, end) + 1;
         for (var index = end; index >= start; index--)
         {
-            if (messages[index] is { FromAssistant: true } message && message.Text.Length > 0)
+            if (
+                messages[index] is { Role: CopyMessageRole.Assistant } message
+                && message.Text.Length > 0
+            )
             {
                 return message.Text;
             }
@@ -63,13 +74,11 @@ internal static class CopyAnswer
         {
             if (entry is SessionMessageEntry message)
             {
-                messages.Add(
-                    new CopyMessage(
-                        message.Message.Role == ChatRole.User,
-                        message.Message.Role == ChatRole.Assistant,
-                        message.Message.Text ?? string.Empty
-                    )
-                );
+                CopyMessageRole role =
+                    message.Message.Role == ChatRole.User ? CopyMessageRole.User
+                    : message.Message.Role == ChatRole.Assistant ? CopyMessageRole.Assistant
+                    : CopyMessageRole.Other;
+                messages.Add(new CopyMessage(role, message.Message.Text ?? string.Empty));
             }
         }
 
@@ -91,10 +100,10 @@ internal static class CopyAnswer
             switch (entry)
             {
                 case TranscriptUserEntry user:
-                    messages.Add(new CopyMessage(FromUser: true, FromAssistant: false, user.Text));
+                    messages.Add(new CopyMessage(CopyMessageRole.User, user.Text));
                     break;
                 case TranscriptAssistantEntry assistant:
-                    messages.Add(new CopyMessage(false, true, assistant.Markdown));
+                    messages.Add(new CopyMessage(CopyMessageRole.Assistant, assistant.Markdown));
                     break;
             }
         }
@@ -106,7 +115,7 @@ internal static class CopyAnswer
     {
         for (var index = from; index >= 0; index--)
         {
-            if (messages[index].FromUser)
+            if (messages[index].Role == CopyMessageRole.User)
             {
                 return index;
             }

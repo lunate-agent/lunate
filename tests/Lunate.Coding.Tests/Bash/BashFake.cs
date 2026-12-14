@@ -8,7 +8,7 @@ internal static class Fake
     private const string ShellPath = "/bin/bash";
 
     internal static GuardProbe Unix(
-        bool macOs,
+        GuardPlatform platform = GuardPlatform.Linux,
         bool sandboxExec = false,
         string? bwrap = null,
         string? setpriv = null,
@@ -21,7 +21,6 @@ internal static class Fake
         IReadOnlyList<string>? localChildren = null,
         bool authExists = false,
         bool shellExists = true,
-        bool isWindows = false,
         Func<string, bool>? directoryExists = null
     )
     {
@@ -35,9 +34,7 @@ internal static class Fake
             };
 
         return new GuardProbe(
-            IsWindows: isWindows,
-            IsMacOs: macOs,
-            IsLinux: !macOs && !isWindows,
+            Platform: platform,
             FindOnPath: byName,
             FileExists: path =>
                 path == ShellPath

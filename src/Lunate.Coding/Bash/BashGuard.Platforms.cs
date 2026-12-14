@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Lunate.Ai;
+using Lunate.Tui;
 
 namespace Lunate.Coding;
 
@@ -60,14 +61,19 @@ internal sealed partial class BashGuard
             // still applies, but this guard's rule set was never added.
             if (output.Contains(NestedSandboxMarker, StringComparison.Ordinal))
             {
-                return Unwrapped(shell, "none", NestedSandboxNotice(reason), probeState: "failure");
+                return Unwrapped(
+                    shell,
+                    "none",
+                    NestedSandboxNotice(reason),
+                    probeState: GuardProbeState.Failure
+                );
             }
 
             return Unwrapped(
                 shell,
                 "none",
                 $"the bash guard could not start: sandbox-exec probe failed ({reason}); this command runs unconfined",
-                probeState: "failure"
+                probeState: GuardProbeState.Failure
             );
         }
 
@@ -77,7 +83,7 @@ internal sealed partial class BashGuard
             MacOsMechanism,
             Wrapped: true,
             Notice: null,
-            ProbeState: "success"
+            ProbeState: GuardProbeState.Success
         );
     }
 
@@ -152,7 +158,7 @@ internal sealed partial class BashGuard
                     LinuxBwrapMechanism,
                     Wrapped: true,
                     Notice: null,
-                    ProbeState: "success"
+                    ProbeState: GuardProbeState.Success
                 );
             }
 
@@ -171,7 +177,7 @@ internal sealed partial class BashGuard
                 shell,
                 "unavailable",
                 Notice(reasons),
-                probeState: bwrap is null ? "not run" : "failure"
+                probeState: bwrap is null ? GuardProbeState.NotRun : GuardProbeState.Failure
             );
         }
 
@@ -188,7 +194,7 @@ internal sealed partial class BashGuard
                 shell,
                 "unavailable",
                 Notice(reasons),
-                probeState: bwrap is null ? "not run" : "failure"
+                probeState: bwrap is null ? GuardProbeState.NotRun : GuardProbeState.Failure
             );
         }
 
@@ -202,7 +208,7 @@ internal sealed partial class BashGuard
                 shell,
                 "unavailable",
                 Notice(reasons),
-                probeState: bwrap is null ? "not run" : "failure"
+                probeState: bwrap is null ? GuardProbeState.NotRun : GuardProbeState.Failure
             );
         }
 
@@ -221,12 +227,17 @@ internal sealed partial class BashGuard
                 LinuxLandlockMechanism,
                 Wrapped: true,
                 Notice: null,
-                ProbeState: "success"
+                ProbeState: GuardProbeState.Success
             );
         }
 
         reasons.Add($"setpriv's Landlock probe failed ({landlockOutput})");
-        return Unwrapped(shell, "unavailable", Notice(reasons), probeState: "failure");
+        return Unwrapped(
+            shell,
+            "unavailable",
+            Notice(reasons),
+            probeState: GuardProbeState.Failure
+        );
     }
 
     /// <summary>

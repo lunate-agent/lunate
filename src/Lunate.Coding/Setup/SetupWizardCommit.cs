@@ -466,7 +466,7 @@ internal static class SetupWizardCommit
 
         if (model.FastUsage is { } fast && !model.IsCarried(SetupStep.FastProfile))
         {
-            if (!fast.ReuseChatProfile)
+            if (fast.Route != WizardUsageRoute.ReuseChat)
             {
                 // A model on another provider (or another model of this one) needs its own
                 // profile; the reuse route binds the chat profile and writes no second entry.
@@ -497,7 +497,7 @@ internal static class SetupWizardCommit
                     decision.ProfileName,
                     decision.ProviderId,
                     decision.ModelId,
-                    ApiFamily: decision.Native
+                    ApiFamily: decision.Route == WizardUsageRoute.NativeDecision
                         ? ProviderApiFamilies.SystemOne
                         : ProfileFamily(decision.ProviderId, decision.ApiFamily),
                     Description: Description(decisions, decision.ProfileName)

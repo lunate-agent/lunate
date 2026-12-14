@@ -20,6 +20,46 @@ public sealed class SetupWizardUsageRoutesTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
+    [Fact]
+    public void A_usage_choice_has_exactly_one_route_kind()
+    {
+        foreach (WizardUsageRoute route in Enum.GetValues<WizardUsageRoute>())
+        {
+            var usage = new WizardUsageChoice("profile", "provider", "model", "family")
+            {
+                Route = route,
+            };
+            // The closed match is the assertion: a choice is a reuse, a separate profile or a
+            // native decision, never two of them.
+            string kind = usage.Route switch
+            {
+                WizardUsageRoute.SeparateModel => "separate",
+                WizardUsageRoute.ReuseChat => "reuse",
+                WizardUsageRoute.NativeDecision => "native",
+                _ => throw new ArgumentOutOfRangeException(nameof(usage), usage.Route, null),
+            };
+            Assert.Equal(
+                route.ToString().ToLowerInvariant(),
+                kind switch
+                {
+                    "separate" => "separatemodel",
+                    "reuse" => "reusechat",
+                    _ => "nativedecision",
+                }
+            );
+        }
+
+        var reuse = new WizardUsageChoice("main", "openai", "gpt-5", "openai-chat")
+        {
+            Route = WizardUsageRoute.ReuseChat,
+        };
+        var native = new WizardUsageChoice("decisions", "openai", "jev-1.14", "systemone")
+        {
+            Route = WizardUsageRoute.NativeDecision,
+        };
+        Assert.NotEqual(reuse.Route, native.Route);
+    }
+
     /// <summary>The reported symptom: a walk that configured openai could only pick openai models.
     /// The list now spans the other configured provider too, in both usages.</summary>
     [Fact]
@@ -90,7 +130,7 @@ public sealed class SetupWizardUsageRoutesTests : IDisposable
         wizard.RecordFastProfile(true);
 
         Assert.NotNull(wizard.FastUsage);
-        Assert.True(wizard.FastUsage!.ReuseChatProfile);
+        Assert.Equal(WizardUsageRoute.ReuseChat, wizard.FastUsage!.Route);
         Assert.Equal("main", wizard.FastUsage.ProfileName);
         Assert.Equal(WizardProgress.Passed, wizard.ModelCheck!.Outcome);
 
@@ -187,7 +227,7 @@ public sealed class SetupWizardUsageRoutesTests : IDisposable
             "opencode-go",
             "opencode-go/jev-1.13",
             ProviderApiFamilies.SystemOne,
-            Native: true,
+            Route: WizardUsageRoute.NativeDecision,
             PinnedVersion: "opencode-go/jev-1.13"
         );
         wizard.RecordDecisionProfile(usage);
