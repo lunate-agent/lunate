@@ -27,5 +27,5 @@
       keep the ASCII example's rendered output unchanged.
 - [x] 3.2 `docs/dev/csharp-15.md`: describe the two sets as closed now, not as a future slice.
 - [x] 3.3 `changes/<pr>.md`: the release note under `### Changed`.
-- [ ] 3.4 `dotnet csharpier format .`, `openspec validate --all --strict`, sync the delta spec, then
+- [x] 3.4 `dotnet csharpier format .`, `openspec validate --all --strict`, sync the delta spec, then
       `openspec archive closed-mermaid-result-types --yes` as the last commit.
