@@ -171,12 +171,11 @@ internal static class DoctorView
         credential switch
         {
             CredentialAbsent => new JsonObject { ["state"] = "absent", ["source"] = null },
-            CredentialPresent { Source.Length: > 0 } present => new JsonObject
+            CredentialPresent present => new JsonObject
             {
                 ["state"] = "present",
                 ["source"] = present.Source,
             },
-            CredentialPresent => new JsonObject { ["state"] = "present", ["source"] = null },
             _ => throw new ArgumentOutOfRangeException(nameof(credential), credential, null),
         };
 
