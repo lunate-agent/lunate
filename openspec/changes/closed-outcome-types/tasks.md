@@ -22,4 +22,4 @@
 
 - [x] 5.1 Run `dotnet csharpier format .`, build the touched projects and their test projects, and run the named test classes.
 - [x] 5.2 Update `docs/dev/csharp-15.md` with the new examples.
-- [ ] 5.3 Write `changes/<pr>.md`, run `openspec validate --all --strict`, sync the delta specs and archive the change as the last commit.
+- [x] 5.3 Write `changes/<pr>.md`, run `openspec validate --all --strict`, sync the delta specs and archive the change as the last commit.
