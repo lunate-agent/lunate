@@ -57,7 +57,11 @@ public sealed class MermaidLine
 }
 
 /// <summary>Either a drawing or the reason the source was not drawn; never both.</summary>
-public abstract class MermaidRenderResult
+/// <remarks>
+/// The type is <c>closed</c>: the two results below are the whole set, so a host's dispatch over a
+/// result is exhaustive and a variant the host does not handle is a build error.
+/// </remarks>
+public closed class MermaidRenderResult
 {
     private protected MermaidRenderResult() { }
 }

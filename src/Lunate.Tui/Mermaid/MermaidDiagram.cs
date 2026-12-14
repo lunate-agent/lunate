@@ -21,13 +21,17 @@ internal static class MermaidDiagram
             terminalWidth,
             capabilities.Unicode ? MermaidGlyphSet.Unicode : MermaidGlyphSet.Ascii
         );
-        if (result is MermaidFallbackResult fallback)
+        return result switch
         {
-            return Fallback(fallback.Source, fallback.Reason);
-        }
+            MermaidFallbackResult fallback => Fallback(fallback.Source, fallback.Reason),
+            MermaidDiagramResult diagram => Diagram(diagram),
+        };
+    }
 
+    private static List<StyledLine> Diagram(MermaidDiagramResult result)
+    {
         var lines = new List<StyledLine> { Label() };
-        foreach (MermaidLine line in ((MermaidDiagramResult)result).Lines)
+        foreach (MermaidLine line in result.Lines)
         {
             lines.Add(Styled(line));
         }

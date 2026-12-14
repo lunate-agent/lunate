@@ -2,12 +2,13 @@ namespace Mermaid.Terminal;
 
 internal sealed record SequenceParticipant(string Id, string Name);
 
-internal abstract record SequenceStatement;
+// The statement set is a union over its two cases: the parser constructs either record, and
+// SequenceDraw matches the union, so a third statement is a compile error at every dispatch.
+internal union SequenceStatement(SequenceMessage, SequenceNote);
 
-internal sealed record SequenceMessage(int From, int To, string Content, bool Dotted, bool Head)
-    : SequenceStatement;
+internal sealed record SequenceMessage(int From, int To, string Content, bool Dotted, bool Head);
 
-internal sealed record SequenceNote(string Content, int[] Over) : SequenceStatement;
+internal sealed record SequenceNote(string Content, int[] Over);
 
 internal sealed record SequenceModel(
     IReadOnlyList<SequenceParticipant> Participants,

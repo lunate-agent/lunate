@@ -29,15 +29,13 @@ internal static class SequenceDraw
         foreach (SequenceStatement statement in model.Statements)
         {
             lines.Add(Lifeline(layout, unicode));
-            switch (statement)
-            {
-                case SequenceMessage message:
-                    lines.AddRange(MessageLines(layout, message, unicode));
-                    break;
-                case SequenceNote note:
-                    lines.AddRange(NoteLines(layout, note, unicode));
-                    break;
-            }
+            lines.AddRange(
+                statement switch
+                {
+                    SequenceMessage message => MessageLines(layout, message, unicode),
+                    SequenceNote note => NoteLines(layout, note, unicode),
+                }
+            );
         }
 
         lines.Add(Lifeline(layout, unicode));
