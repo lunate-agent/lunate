@@ -41,8 +41,8 @@ property and conversions.
   `ApprovalInput`, …). A union removes the abstract base and the private-constructor ceremony, and the
   one dispatch method becomes an exhaustive match over the cases.
 - [`SequenceParser.cs`](../../src/Mermaid.Terminal/Sequence/SequenceParser.cs) — `SequenceStatement` is an
-  internal abstract record with `SequenceMessage` and `SequenceNote`; `SequenceDraw` pattern-matches
-  it. A union makes the two variants closed and deletes the base record.
+  internal union over `SequenceMessage` and `SequenceNote`; `SequenceDraw` matches it, so the two
+  variants are a closed set and the abstract base record is gone.
 
 The contract's closed sets were the case this inventory deferred, and #919 decided them as
 [ADR-0043](../../adr/0043-contract-unions.md) (superseding
@@ -80,8 +80,8 @@ would change an API or where the base class carries behaviour.
   the base of the committed transcript entries. The renderer switches over it in
   `TranscriptViewerRenderer.EntryLines`, and the picker switches over it in `TranscriptViewer.Matches`;
   `closed` makes both switches exhaustive.
-- [`RenderResult.cs`](../../src/Mermaid.Terminal/Rendering/RenderResult.cs) — `MermaidRenderResult` is the
-  public result base with `MermaidDiagramResult` and `MermaidFallbackResult`. It has a
+- [`RenderResult.cs`](../../src/Mermaid.Terminal/Rendering/RenderResult.cs) — `MermaidRenderResult` is a
+  `closed` public result base with `MermaidDiagramResult` and `MermaidFallbackResult`. It has a
   `private protected` constructor and real properties, so a union wrapper is the wrong shape; `closed`
   gives the hosts exhaustive matching while keeping the class contract.
 
@@ -173,8 +173,8 @@ note states the runtime requirement. The self-contained installers are unaffecte
 **The public contract has no `net10.0` floor.** There are no external extension authors and one user,
 so the `net10.0` asset the first decision kept bought nothing and cost the rule that no union or
 closed type may appear on the contract surface. The contract's closed sets are now unions
-(#919, [ADR-0043](../../adr/0043-contract-unions.md)); the `Lunate.Tui`/`Mermaid.Terminal`
-refactor slices stay their own work. Reintroducing multi-targeting before the first external release
+(#919, [ADR-0043](../../adr/0043-contract-unions.md)); the remaining internal refactor slices stay
+their own work. Reintroducing multi-targeting before the first external release
 or the first published library version is a deliberate, breaking decision with its own ADR, never a
 silent addition inside a feature card.
 

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace Mermaid.Terminal.Tests;
 
 /// <summary>
@@ -43,7 +45,10 @@ public sealed class MermaidSequenceTests
             }
         );
 
-        var messages = model.Statements.OfType<SequenceMessage>().ToList();
+        var messages = model
+            .Statements.Select(static statement => statement.Value)
+            .OfType<SequenceMessage>()
+            .ToList();
         Assert.Collection(
             messages,
             message => Assert.Equal((0, 1, "RunAsync", false, true), Details(message)),
@@ -52,7 +57,7 @@ public sealed class MermaidSequenceTests
             message => Assert.Equal((1, 0, "done", true, true), Details(message))
         );
 
-        var note = Assert.IsType<SequenceNote>(model.Statements[^1]);
+        var note = Assert.IsType<SequenceNote>(model.Statements[^1].Value);
         Assert.Equal("spans", note.Content);
         Assert.Equal([0, 1], note.Over);
     }
@@ -81,6 +86,37 @@ public sealed class MermaidSequenceTests
 
         Assert.False(SequenceParser.TryParse(source, out _, out string? failure));
         Assert.Equal("line 3: unsupported statement 'loop'", failure);
+    }
+
+    [Fact]
+    public void Every_sequence_statement_case_is_dispatched()
+    {
+        SequenceStatement[] statements =
+        [
+            new SequenceMessage(0, 1, "hi", false, true),
+            new SequenceNote("noted", [0]),
+        ];
+
+        Assert.Equal(["message", "note"], statements.Select(Describe));
+        Assert.True(typeof(IUnion).IsAssignableFrom(typeof(SequenceStatement)));
+
+        Type[] cases =
+        [
+            .. typeof(SequenceStatement)
+                .GetConstructors()
+                .Select(static constructor => constructor.GetParameters())
+                .Where(static parameters =>
+                    parameters is [var parameter]
+                    && parameter.ParameterType != typeof(SequenceStatement)
+                )
+                .Select(static parameters => parameters[0].ParameterType),
+        ];
+        Assert.Equal(2, cases.Length);
+        Assert.All(cases, @case =>
+        {
+            Assert.True(@case.IsSealed, $"{@case.Name} must be sealed");
+            Assert.Same(typeof(SequenceStatement).Assembly, @case.Assembly);
+        });
     }
 
     [Fact]
@@ -174,6 +210,14 @@ public sealed class MermaidSequenceTests
         Assert.Contains("columns wide, this terminal has 40", fallback.Reason);
         Assert.Equal(source, fallback.Source);
     }
+
+    // The switch has no fallback arm: a third case added to the union fails this compilation.
+    private static string Describe(SequenceStatement statement) =>
+        statement switch
+        {
+            SequenceMessage => "message",
+            SequenceNote => "note",
+        };
 
     private static (int From, int To, string Content, bool Dotted, bool Head) Details(
         SequenceMessage message

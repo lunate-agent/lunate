@@ -37,18 +37,23 @@ MermaidRenderResult result = MermaidRenderer.Render(
     glyphs: MermaidGlyphSet.Unicode
 );
 
-if (result is MermaidDiagramResult diagram)
+switch (result)
 {
-    foreach (MermaidLine line in diagram.Lines)
-    {
-        Console.WriteLine(line.Text);
-    }
-}
-else if (result is MermaidFallbackResult fallback)
-{
-    Console.WriteLine($"mermaid: {fallback.Reason}");
+    case MermaidDiagramResult diagram:
+        foreach (MermaidLine line in diagram.Lines)
+        {
+            Console.WriteLine(line.Text);
+        }
+
+        break;
+    case MermaidFallbackResult fallback:
+        Console.WriteLine($"mermaid: {fallback.Reason}");
+        break;
 }
 ```
+
+The result is `closed`: the drawing and the fallback are the whole set, so a host's switch over it is
+exhaustive and a result it does not handle is a build error.
 
 That program prints the Unicode drawing:
 

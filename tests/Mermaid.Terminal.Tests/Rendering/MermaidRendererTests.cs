@@ -57,6 +57,16 @@ public sealed class MermaidRendererTests
     }
 
     [Fact]
+    public void A_result_is_either_the_drawing_or_the_reason()
+    {
+        MermaidRenderResult drawing = MermaidRenderer.Render(Flowchart, int.MaxValue);
+        MermaidRenderResult fallback = MermaidRenderer.Render("stateDiagram-v2", int.MaxValue);
+
+        Assert.Equal(ResultKind.Drawing, Kind(drawing));
+        Assert.Equal(ResultKind.Fallback, Kind(fallback));
+    }
+
+    [Fact]
     public void An_unsupported_diagram_type_falls_back_to_its_source()
     {
         MermaidFallbackResult result = Fallback("stateDiagram-v2\n    [*] --> q0");
@@ -146,6 +156,21 @@ public sealed class MermaidRendererTests
 
     private static string TrimLineEnds(string text) =>
         string.Join('\n', text.Split('\n').Select(static line => line.TrimEnd(' ')));
+
+    private enum ResultKind
+    {
+        Drawing,
+        Fallback,
+    }
+
+    // The switch has no fallback arm: the closed result set makes this the compile-time check that
+    // those two alternatives are the whole set.
+    private static ResultKind Kind(MermaidRenderResult result) =>
+        result switch
+        {
+            MermaidDiagramResult => ResultKind.Drawing,
+            MermaidFallbackResult => ResultKind.Fallback,
+        };
 
     private static MermaidDiagramResult Diagram(
         string source,

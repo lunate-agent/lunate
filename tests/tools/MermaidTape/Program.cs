@@ -68,7 +68,13 @@ MermaidRenderResult result = MermaidRenderer.Render(
     chosen.Width,
     ascii ? MermaidGlyphSet.Ascii : MermaidGlyphSet.Unicode
 );
-if (result is MermaidFallbackResult fallback)
+return result switch
+{
+    MermaidFallbackResult fallback => PrintFallback(fallback),
+    MermaidDiagramResult diagram => PrintDiagram(diagram),
+};
+
+static int PrintFallback(MermaidFallbackResult fallback)
 {
     foreach (string line in fallback.Source)
     {
@@ -79,12 +85,15 @@ if (result is MermaidFallbackResult fallback)
     return 0;
 }
 
-foreach (MermaidLine line in ((MermaidDiagramResult)result).Lines)
+static int PrintDiagram(MermaidDiagramResult diagram)
 {
-    WriteStyled(line);
-}
+    foreach (MermaidLine line in diagram.Lines)
+    {
+        WriteStyled(line);
+    }
 
-return 0;
+    return 0;
+}
 
 static void WriteStyled(MermaidLine line)
 {
