@@ -14,6 +14,37 @@ public sealed partial class BashBackgroundJobTests
     private static readonly ToolContext Context = new("unused", new NullAgentEvents());
 
     [Fact]
+    public void A_background_job_read_has_one_outcome()
+    {
+        BashJobRead[] reads =
+        [
+            new("running", null, BashJobOutcome.Running),
+            new("exited", 0, BashJobOutcome.Exited),
+            new("timed out", null, BashJobOutcome.TimedOut),
+            new("killed", 137, BashJobOutcome.Killed),
+        ];
+
+        foreach (BashJobRead read in reads)
+        {
+            // One exhaustive match is the assertion: the outcome cannot be two states at once.
+            string kind = read.Outcome switch
+            {
+                BashJobOutcome.Running => "running",
+                BashJobOutcome.Exited => "exited",
+                BashJobOutcome.TimedOut => "timed out",
+                BashJobOutcome.Killed => "killed",
+                _ => throw new ArgumentOutOfRangeException(nameof(read), read.Outcome, null),
+            };
+            Assert.Equal(read.Output, kind);
+        }
+
+        Assert.True(reads[2].IsError);
+        Assert.True(reads[3].IsError);
+        Assert.False(reads[0].IsError);
+        Assert.False(reads[1].IsError);
+    }
+
+    [Fact]
     public async Task A_job_starts_and_reports_its_output_and_exit_code()
     {
         using var temp = new TempDirectory();
@@ -204,7 +235,7 @@ public sealed partial class BashBackgroundJobTests
 
         Assert.Equal(1, process.CancelCalls);
         Assert.Equal(1, Volatile.Read(ref afterKillCalls));
-        Assert.False(read.Running);
+        Assert.Equal(BashJobOutcome.Exited, read.Outcome);
         Assert.Equal(0, read.ExitCode);
     }
 

@@ -79,7 +79,7 @@ public static partial class SettingsStore
             }
 
             string? overlayClass = null;
-            string? overlayMode = null;
+            MeterMode? overlayMode = null;
             bool? enabled = null;
             string? text = null;
             foreach (JsonProperty field in layer.Value.EnumerateObject())
@@ -100,7 +100,10 @@ public static partial class SettingsStore
                             $"{key}.mode",
                             MeterSettings.Modes,
                             problems
-                        );
+                        )
+                            is { } mode
+                            ? MeterSettings.ParseMode(mode)
+                            : null;
                         break;
                     case "enabled":
                         enabled = ReadFlag(field.Value, $"{key}.enabled", problems);

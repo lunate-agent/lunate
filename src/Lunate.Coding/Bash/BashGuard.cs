@@ -62,7 +62,7 @@ internal sealed record GuardCommand(
     string Mechanism,
     bool Wrapped,
     string? Notice,
-    string ProbeState = "not run"
+    GuardProbeState ProbeState = GuardProbeState.NotRun
 );
 
 /// <summary>
@@ -113,7 +113,7 @@ internal sealed partial class BashGuard
         {
             if (_command is not { } command)
             {
-                return new BashGuardStatus("none", "not run", Enabled: true);
+                return new BashGuardStatus("none", GuardProbeState.NotRun, Enabled: true);
             }
 
             return _status ??= new BashGuardStatus(
@@ -144,11 +144,22 @@ internal sealed partial class BashGuard
         // Recorded before the resolution, so a credential file that appears while it runs is not
         // mistaken for the one the plan was resolved against on the next command.
         bool authAtResolve = _probe.FileExists(_target.AuthPath);
-        _command =
-            _probe.IsWindows ? UnsupportedWindows(shell)
-            : !_probe.FileExists(shell.ExecutablePath) ? Unwrapped(shell, "none", notice: null)
-            : _probe.IsMacOs ? ResolveMacOs(shell)
-            : ResolveLinux(shell, workspace);
+        _command = _probe.Platform switch
+        {
+            GuardPlatform.Windows => UnsupportedWindows(shell),
+            _ when !_probe.FileExists(shell.ExecutablePath) => Unwrapped(
+                shell,
+                "none",
+                notice: null
+            ),
+            GuardPlatform.MacOs => ResolveMacOs(shell),
+            GuardPlatform.Linux or GuardPlatform.Other => ResolveLinux(shell, workspace),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(_probe.Platform),
+                _probe.Platform,
+                null
+            ),
+        };
         _commandAuth = authAtResolve;
         _status = Status;
         return _command;
@@ -172,10 +183,17 @@ internal sealed partial class BashGuard
         string resolved = _probe.FindOnPath(executable) ?? executable;
         var client = new ResolvedShell(ShellKind.Sh, resolved, resolved, []);
         bool authAtResolve = _probe.FileExists(_target.AuthPath);
-        _hostCommand =
-            _probe.IsWindows ? UnsupportedWindows(client)
-            : _probe.IsMacOs ? ResolveMacOs(client)
-            : ResolveLinux(client, workspace);
+        _hostCommand = _probe.Platform switch
+        {
+            GuardPlatform.Windows => UnsupportedWindows(client),
+            GuardPlatform.MacOs => ResolveMacOs(client),
+            GuardPlatform.Linux or GuardPlatform.Other => ResolveLinux(client, workspace),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(_probe.Platform),
+                _probe.Platform,
+                null
+            ),
+        };
         _hostAuth = authAtResolve;
         return _hostCommand;
     }
@@ -207,7 +225,7 @@ internal sealed partial class BashGuard
         ResolvedShell shell,
         string mechanism,
         string? notice,
-        string probeState = "not run"
+        GuardProbeState probeState = GuardProbeState.NotRun
     ) =>
         new(
             shell.ExecutablePath,

@@ -3,15 +3,29 @@ using System.Text;
 namespace Mermaid.Terminal;
 
 /// <summary>One character cell of a drawing, tagged so label text can be painted separately.</summary>
-internal readonly record struct Cell(string Content, bool Textual, bool Continuation)
+internal readonly record struct Cell(string Content, CellKind Kind)
 {
-    internal static readonly Cell Blank = new(" ", false, false);
+    internal static readonly Cell Blank = new(" ", CellKind.Frame);
 
-    internal static Cell Frame(string content) => new(content, false, false);
+    internal static Cell Frame(string content) => new(content, CellKind.Frame);
 
-    internal static Cell Label(string content) => new(content, true, false);
+    internal static Cell Label(string content) => new(content, CellKind.Label);
 
-    internal static readonly Cell ContinuationCell = new(string.Empty, false, true);
+    internal static readonly Cell ContinuationCell = new(string.Empty, CellKind.Continuation);
+
+    /// <summary>Whether the cell is label text; derived from the one kind.</summary>
+    internal bool Textual => Kind == CellKind.Label;
+
+    /// <summary>Whether the cell continues the previous cell's wide rune; derived from the one kind.</summary>
+    internal bool Continuation => Kind == CellKind.Continuation;
+}
+
+/// <summary>The one thing a drawing cell is: a frame glyph, label text, or a wide rune's tail.</summary>
+internal enum CellKind
+{
+    Frame,
+    Label,
+    Continuation,
 }
 
 /// <summary>
@@ -96,8 +110,7 @@ internal sealed class Drawing
                     Cell previous = drawing[lastCellX, start.Y];
                     drawing[lastCellX, start.Y] = new Cell(
                         previous.Content + cell.Content,
-                        true,
-                        false
+                        CellKind.Label
                     );
                 }
 
@@ -143,8 +156,7 @@ internal sealed class Drawing
                     {
                         cells[index] = new Cell(
                             cells[index].Content + rune.ToString(),
-                            true,
-                            false
+                            CellKind.Label
                         );
                         continue;
                     }
@@ -157,7 +169,7 @@ internal sealed class Drawing
             string content = pending.ToString() + rune.ToString();
             pending.Clear();
             bool textual = rune.Value != ' ' && !IsStructural(rune);
-            cells.Add(new Cell(content, textual, false));
+            cells.Add(new Cell(content, textual ? CellKind.Label : CellKind.Frame));
             for (var offset = 1; offset < width; offset++)
             {
                 cells.Add(Cell.ContinuationCell);

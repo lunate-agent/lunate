@@ -389,7 +389,7 @@ public sealed class DoctorToolOfferTests
                     Path.Combine(Root, "bin"),
                     Root
                 ),
-                BashGuardProbe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
+                BashGuardProbe = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap"),
                 Shell = new ResolvedShell(ShellKind.Bash, "/bin/bash", "bash", ["-c"]),
                 WorkingDirectory = Root,
             };

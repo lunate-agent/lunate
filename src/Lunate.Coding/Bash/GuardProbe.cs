@@ -6,15 +6,22 @@ namespace Lunate.Coding;
 /// <summary>One mechanism probe: an actual run, its exit code and combined output.</summary>
 internal delegate (int ExitCode, string Output) GuardRun(string fileName, string[] arguments);
 
+/// <summary>The host platform a guard resolution is for; exactly one value per probe.</summary>
+internal enum GuardPlatform
+{
+    Windows,
+    MacOs,
+    Linux,
+    Other,
+}
+
 /// <summary>
 /// The platform facts behind <see cref="BashGuard"/>, injectable so every branch is unit-testable
 /// on any OS (the same shape as <see cref="ShellProbe"/>); the constructor is internal, tests
 /// substitute the record.
 /// </summary>
 internal sealed record GuardProbe(
-    bool IsWindows,
-    bool IsMacOs,
-    bool IsLinux,
+    GuardPlatform Platform,
     Func<string, string?> FindOnPath,
     Func<string, bool> FileExists,
     Func<string, bool> DirectoryExists,
@@ -27,9 +34,10 @@ internal sealed record GuardProbe(
 {
     internal static GuardProbe Current { get; } =
         new(
-            OperatingSystem.IsWindows(),
-            OperatingSystem.IsMacOS(),
-            OperatingSystem.IsLinux(),
+            OperatingSystem.IsWindows() ? GuardPlatform.Windows
+                : OperatingSystem.IsMacOS() ? GuardPlatform.MacOs
+                : OperatingSystem.IsLinux() ? GuardPlatform.Linux
+                : GuardPlatform.Other,
             SearchPath,
             File.Exists,
             Directory.Exists,

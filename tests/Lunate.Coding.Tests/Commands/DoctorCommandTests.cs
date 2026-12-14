@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Lunate.Agent;
 using Lunate.Ai;
+using Lunate.Tui;
 
 namespace Lunate.Coding.Tests;
 
@@ -67,6 +68,90 @@ public sealed class DoctorCommandTests
             "present",
             document.RootElement.GetProperty("credential").GetProperty("state").GetString()
         );
+    }
+
+    [Fact]
+    public void Credential_state_serializes_only_present_or_absent()
+    {
+        using var fixture = new Fixture();
+        DoctorReport report = DoctorReport.Collect(fixture.Seams);
+
+        foreach (
+            DoctorCredential credential in new DoctorCredential[]
+            {
+                new CredentialAbsent(),
+                new CredentialPresent("stored"),
+            }
+        )
+        {
+            string state = credential switch
+            {
+                CredentialAbsent => "absent",
+                CredentialPresent => "present",
+                _ => throw new ArgumentOutOfRangeException(nameof(credential), credential, null),
+            };
+            string expectedText = credential is CredentialPresent present
+                ? $"present ({present.Source})"
+                : "absent";
+            DoctorReport withCredential = report with { Credential = credential };
+
+            using var text = new StringWriter();
+            DoctorView.WriteText(withCredential, text);
+            using var json = new StringWriter();
+            DoctorView.WriteJson(withCredential, json);
+
+            Assert.Contains(
+                $"credential: {expectedText}",
+                text.ToString(),
+                StringComparison.Ordinal
+            );
+            using JsonDocument document = JsonDocument.Parse(json.ToString());
+            Assert.Equal(
+                state,
+                document.RootElement.GetProperty("credential").GetProperty("state").GetString()
+            );
+        }
+    }
+
+    [Fact]
+    public void Doctor_reports_only_supported_guard_probe_states()
+    {
+        using var fixture = new Fixture();
+        DoctorReport report = DoctorReport.Collect(fixture.Seams);
+
+        foreach (GuardProbeState state in Enum.GetValues<GuardProbeState>())
+        {
+            string expected = state switch
+            {
+                GuardProbeState.NotRun => "not run",
+                GuardProbeState.Success => "success",
+                GuardProbeState.Failure => "failure",
+                _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+            };
+            DoctorReport withGuard = report with
+            {
+                BashGuard = new DoctorGuard(
+                    new BashGuardStatus("bwrap", state, Enabled: true),
+                    Notice: null
+                ),
+            };
+
+            using var text = new StringWriter();
+            DoctorView.WriteText(withGuard, text);
+            using var json = new StringWriter();
+            DoctorView.WriteJson(withGuard, json);
+
+            Assert.Contains(
+                $"bash guard: bwrap; probe: {expected}",
+                text.ToString(),
+                StringComparison.Ordinal
+            );
+            using JsonDocument document = JsonDocument.Parse(json.ToString());
+            Assert.Equal(
+                expected,
+                document.RootElement.GetProperty("bashGuard").GetProperty("probe").GetString()
+            );
+        }
     }
 
     [Fact]
@@ -199,7 +284,7 @@ public sealed class DoctorCommandTests
     public void The_guard_probe_runs_once_and_its_result_is_the_reported_state()
     {
         using var fixture = new Fixture();
-        GuardProbe fake = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap");
+        GuardProbe fake = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap");
         int probeCalls = 0;
         GuardProbe probe = fake with
         {
@@ -226,7 +311,12 @@ public sealed class DoctorCommandTests
     {
         using var fixture = new Fixture();
 
-        Result result = Run(fixture.Seams with { BashGuardProbe = Fake.Unix(macOs: false) });
+        Result result = Run(
+            fixture.Seams with
+            {
+                BashGuardProbe = Fake.Unix(platform: GuardPlatform.Linux),
+            }
+        );
 
         Assert.Equal(DoctorCommand.ExitOk, result.ExitCode);
         Assert.Contains(
@@ -250,7 +340,7 @@ public sealed class DoctorCommandTests
         using var fixture = new Fixture(
             settings: """{"schemaVersion":2,"model":"gpt-4.1","bashGuard":false}"""
         );
-        GuardProbe fake = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap");
+        GuardProbe fake = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap");
         int probeCalls = 0;
         GuardProbe probe = fake with
         {
@@ -466,7 +556,7 @@ public sealed class DoctorCommandTests
                 Path.Combine(state, "bin"),
                 state
             ),
-            BashGuardProbe = Fake.Unix(macOs: false, bwrap: "/usr/bin/bwrap"),
+            BashGuardProbe = Fake.Unix(platform: GuardPlatform.Linux, bwrap: "/usr/bin/bwrap"),
             Shell = new ResolvedShell(ShellKind.Bash, "/bin/bash", "bash", ["-c"]),
             WorkingDirectory = state,
         };

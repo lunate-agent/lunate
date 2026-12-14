@@ -58,10 +58,20 @@ internal sealed record DoctorSeams
 
 internal sealed record DoctorPath(string Path, bool Exists);
 
-internal sealed record DoctorCredential(string State, string? Source)
+/// <summary>
+/// The credential fact: exactly absent, or present with where it came from. The union is closed,
+/// so no other state can be constructed or serialized (spec: doctor reports present or absent).
+/// </summary>
+internal union DoctorCredential(CredentialAbsent, CredentialPresent)
 {
-    internal static DoctorCredential Absent { get; } = new("absent", null);
+    internal static DoctorCredential Absent { get; } = new CredentialAbsent();
 }
+
+/// <summary>The credential is not present in the run's environment or store.</summary>
+internal sealed record CredentialAbsent;
+
+/// <summary>The credential is present; <c>Source</c> names where it came from.</summary>
+internal sealed record CredentialPresent(string Source);
 
 internal sealed record DoctorContainerEngines(bool Docker, bool Podman, string? Selected);
 

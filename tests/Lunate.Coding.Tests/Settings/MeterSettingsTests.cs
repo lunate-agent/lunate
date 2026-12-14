@@ -17,7 +17,7 @@ public sealed class MeterSettingsTests
     [
         new MeterOverlay("class/small-on", Class: "small", Enabled: true),
         new MeterOverlay("class/small-text", Class: "small", Text: "small text"),
-        new MeterOverlay("mode/print", Mode: MeterSettings.PrintMode, Text: "print text"),
+        new MeterOverlay("mode/print", Mode: MeterMode.Print, Text: "print text"),
     ];
 
     [Fact]
@@ -36,8 +36,8 @@ public sealed class MeterSettingsTests
     [Fact]
     public void The_shipped_table_carries_both_modes_and_resolves_each()
     {
-        Assert.Contains(MeterSettings.Shipped, row => row.Mode == MeterSettings.InteractiveMode);
-        Assert.Contains(MeterSettings.Shipped, row => row.Mode == MeterSettings.PrintMode);
+        Assert.Contains(MeterSettings.Shipped, row => row.Mode == MeterMode.Interactive);
+        Assert.Contains(MeterSettings.Shipped, row => row.Mode == MeterMode.Print);
 
         MeterResolution print = MeterSettings.Resolve(new AgentSettings(), MeterSettings.PrintMode);
         Assert.False(print.ModelEnabled);
@@ -94,6 +94,41 @@ public sealed class MeterSettingsTests
                 )
                 .Text
         );
+    }
+
+    [Fact]
+    public void Mode_overlay_matches_only_interactive_or_print()
+    {
+        foreach (MeterMode mode in Enum.GetValues<MeterMode>())
+        {
+            string literal = mode switch
+            {
+                MeterMode.Interactive => MeterSettings.InteractiveMode,
+                MeterMode.Print => MeterSettings.PrintMode,
+                _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+            };
+            string other =
+                mode == MeterMode.Interactive
+                    ? MeterSettings.PrintMode
+                    : MeterSettings.InteractiveMode;
+            IReadOnlyList<MeterOverlay> overlays =
+            [
+                new MeterOverlay("mode/row", Mode: mode, Text: "matched {steps}"),
+            ];
+
+            Assert.Equal(mode, MeterSettings.ParseMode(literal));
+            Assert.Equal(literal, MeterSettings.ModeLiteral(mode));
+            Assert.Equal(
+                "matched {steps}",
+                MeterSettings.Resolve(new AgentSettings(), literal, overlays: overlays).Text
+            );
+            Assert.Equal(
+                TurnMeter.DefaultText,
+                MeterSettings.Resolve(new AgentSettings(), other, overlays: overlays).Text
+            );
+        }
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => MeterSettings.ParseMode("chat"));
     }
 
     [Fact]
@@ -214,7 +249,10 @@ public sealed class MeterSettingsTests
         var settings = new AgentSettings
         {
             MeterEnabled = true,
-            MeterOverlays = [new MeterOverlay("mode/interactive", Mode: "interactive", Text: "x")],
+            MeterOverlays =
+            [
+                new MeterOverlay("mode/interactive", Mode: MeterMode.Interactive, Text: "x"),
+            ],
         };
 
         MeterResolution meter = MeterSettings.Resolve(

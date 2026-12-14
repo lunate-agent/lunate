@@ -21,10 +21,17 @@ namespace Lunate.Coding;
 internal sealed record MeterOverlay(
     string Name,
     string? Class = null,
-    string? Mode = null,
+    MeterMode? Mode = null,
     bool? Enabled = null,
     string? Text = null
 );
+
+/// <summary>The two modes a run launches in; an overlay names exactly one or none.</summary>
+internal enum MeterMode
+{
+    Interactive,
+    Print,
+}
 
 /// <summary>One layer that contributed to the resolved meter, in composition order.</summary>
 /// <param name="Name">The layer's record name, as the settings file or the shipped table names it.</param>
@@ -99,8 +106,8 @@ internal static class MeterSettings
     /// <summary>The overlays the binary ships, in application order: class rows, then mode rows.</summary>
     internal static IReadOnlyList<MeterOverlay> Shipped { get; } =
     [
-        new MeterOverlay("mode/interactive", Mode: InteractiveMode),
-        new MeterOverlay("mode/print", Mode: PrintMode),
+        new MeterOverlay("mode/interactive", Mode: MeterMode.Interactive),
+        new MeterOverlay("mode/print", Mode: MeterMode.Print),
     ];
 
     /// <summary>
@@ -159,6 +166,7 @@ internal static class MeterSettings
     )
     {
         ArgumentNullException.ThrowIfNull(settings);
+        MeterMode runMode = ParseMode(mode);
 
         // The shipped default: the model-context layer off (an unconfigured request keeps its
         // bytes), the TUI layer on (the person still sees the numbers).
@@ -168,13 +176,13 @@ internal static class MeterSettings
         List<MeterLayer> layers = [];
         foreach (MeterOverlay overlay in overlays ?? Shipped)
         {
-            Apply(overlay, mode, promptClass, chosen: false, ref modelEnabled, ref text, layers);
+            Apply(overlay, runMode, promptClass, chosen: false, ref modelEnabled, ref text, layers);
         }
 
         // The shipped TUI layer is on, and an interactive run really does show it, so it is a layer
         // that contributed and the record names it — defaulted, not silent (ADR-0048 decision 5).
         // Print mode has no footer to show, so its default contributes nothing and records nothing.
-        if (mode == InteractiveMode && settings.MeterFooter is null)
+        if (runMode == MeterMode.Interactive && settings.MeterFooter is null)
         {
             layers.Add(new MeterLayer("meter.footer", Chosen: false));
         }
@@ -207,7 +215,7 @@ internal static class MeterSettings
 
         foreach (MeterOverlay overlay in settings.MeterOverlays)
         {
-            Apply(overlay, mode, promptClass, chosen: true, ref modelEnabled, ref text, layers);
+            Apply(overlay, runMode, promptClass, chosen: true, ref modelEnabled, ref text, layers);
         }
 
         return new MeterResolution(modelEnabled, footerEnabled, text, layers);
@@ -243,6 +251,24 @@ internal static class MeterSettings
         }
     }
 
+    /// <summary>Maps the run's mode literal to its closed value.</summary>
+    internal static MeterMode ParseMode(string mode) =>
+        mode switch
+        {
+            InteractiveMode => MeterMode.Interactive,
+            PrintMode => MeterMode.Print,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+        };
+
+    /// <summary>The manifest and settings spelling of one mode value.</summary>
+    internal static string ModeLiteral(MeterMode mode) =>
+        mode switch
+        {
+            MeterMode.Interactive => InteractiveMode,
+            MeterMode.Print => PrintMode,
+            _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+        };
+
     /// <summary>
     /// Applies one row when each axis it names matches the run; a named field replaces the earlier
     /// value of that field and an unnamed one leaves it alone. A matching row that names a field is
@@ -250,7 +276,7 @@ internal static class MeterSettings
     /// </summary>
     private static void Apply(
         MeterOverlay overlay,
-        string mode,
+        MeterMode mode,
         string? promptClass,
         bool chosen,
         ref bool modelEnabled,
