@@ -44,25 +44,6 @@ jobs:
             Directory.Build.props
             **/*.csproj
 
-      # The ubuntu-latest image lists a packages.microsoft.com feed for the toolchain it ships. That
-      # feed publishes no index for the image's release (`resolute`, 26.04) and answers 403, so
-      # `apt-get update` fails before it reads the Ubuntu archive this step installs from. Nothing
-      # here installs from that feed -- setup-dotnet supplies the SDK -- so drop it for the run
-      # (#1194).
-      - name: Drop the unreachable Microsoft package feed (Linux)
-        shell: bash
-        run: |
-          set -euo pipefail
-          for file in /etc/apt/sources.list.d/*; do
-            [ -f "${file}" ] || continue
-            if grep -q 'packages\.microsoft\.com' "${file}"; then
-              sudo rm -f "${file}"
-            fi
-          done
-          if [ -f /etc/apt/sources.list ]; then
-            sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
-          fi
-
       # VHS needs ttyd to drive the terminal and ffmpeg to encode the frames; both come from the
       # runner's package archive. VHS itself is pinned and checked like the other downloaded tools.
       - name: Install VHS

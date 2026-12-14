@@ -458,9 +458,6 @@ docs_profile() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_flake_retry.py"
   bash "${SCRIPT_DIR}/nightly-issue.sh" --self-test
 
-  step "the Linux package feed"
-  python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_apt_feed.py"
-
   step "docs are not build inputs"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_no_docs_references.py"
   bash "${SCRIPT_DIR}/no-docs-references.sh"
@@ -639,11 +636,6 @@ platform_checks() {
   step "the flake rerun before filing"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_flake_retry.py"
   bash "${SCRIPT_DIR}/nightly-issue.sh" --self-test
-
-  # The hosted image's Microsoft feed 403s before the Ubuntu archive is read (#1194); both apt
-  # workflows drop the feed first.
-  step "the Linux package feed"
-  python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_apt_feed.py"
 
   step "swebench adapter"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_swebench_adapter.py"
