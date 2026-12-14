@@ -534,6 +534,26 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo locale-gen de_AT.UTF-8
 
+      # The ubuntu-latest image lists a packages.microsoft.com feed for the toolchain it ships. That
+      # feed publishes no index for the image's release (`resolute`, 26.04) and answers 403, so
+      # `apt-get update` fails before it reads the Ubuntu archive this leg installs from. Nothing
+      # here installs from that feed -- setup-dotnet supplies the SDK -- so drop it for the run
+      # instead of letting an unrelated repository red the leg (#1194).
+      - name: Drop the unreachable Microsoft package feed (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in /etc/apt/sources.list.d/*; do
+            [ -f "${file}" ] || continue
+            if grep -q 'packages\.microsoft\.com' "${file}"; then
+              sudo rm -f "${file}"
+            fi
+          done
+          if [ -f /etc/apt/sources.list ]; then
+            sudo sed -i '/packages\.microsoft\.com/d' /etc/apt/sources.list
+          fi
+
       # The bash guard's platform matrix: the Linux leg runs the bubblewrap refusal (or, when the
       # runtime refuses user namespaces — Ubuntu AppArmor — the detection notice) for real.
       # ADR 0024.
