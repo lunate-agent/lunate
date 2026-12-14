@@ -39,9 +39,11 @@ from swebench_run_support import (  # noqa: E402
     arm_credential_for,
     arm_credentials,
     arm_id,
+    arm_print_overlay,
     embeddings_model_id,
     load_presets,
     preset_entry_fields,
+    print_overlay_home_files,
     provider_preset,
     semantic_search_home_files,
     semantic_search_preflight_command,
@@ -76,6 +78,11 @@ ARM_HINTS: dict[str, str | None] = {
 ARM_CLASSES: dict[str, str] = {"tool-off-small-class": "small"}
 PROMPT_CLASSES = ("frontier", "standard", "small")
 ARM_NAMES = tuple(ARM_HINTS)
+# The print-overlay pair the `-p` gate measures: the base arm and the arm whose prepared home turns
+# the product's `printOverlay` row on. It is a second definition kind, not a sixth semantic arm.
+OVERLAY_ARM_NAMES = ("base", "overlay")
+PRINT_OVERLAY_ARM = "overlay"
+ALL_ARM_NAMES = (*ARM_NAMES, *OVERLAY_ARM_NAMES)
 REQUIRED_ARM_NAMES = ("tool-off", "tool-on", "tool-on-hint")
 HINT_ARM_NAMES = tuple(name for name, locator in ARM_HINTS.items() if locator)
 PREFLIGHT_TIMEOUT_SECONDS = 120
@@ -129,28 +136,99 @@ def validate_definition(definition: dict) -> None:
         raise ValueError("run.json must record a positive maxCostUsd")
     models = definition.get("models") or []
     ids = [arm_id(model) for model in models]
-    unknown = [name for name in ids if name not in ARM_NAMES]
+    unknown = [name for name in ids if name not in ALL_ARM_NAMES]
     if unknown:
         raise ValueError(
             "run.json may name only the arms "
-            + ", ".join(ARM_NAMES)
+            + ", ".join(ALL_ARM_NAMES)
             + "; got "
             + ", ".join(unknown)
         )
+    if len(set(ids)) != len(ids):
+        raise ValueError("run.json names an arm twice")
+    if any(name in OVERLAY_ARM_NAMES for name in ids):
+        validate_overlay_pair(models, ids)
+        return
+    validate_semantic_arms(models, ids)
+
+
+def validate_one_chat_model(models: list[dict]) -> None:
+    """Every arm of one definition runs one model with one credential.
+
+    The gate's two-model set is therefore two definitions, one per model, which is how the prepared
+    #1154 configs are written: an arm id may not repeat, so two models in one definition could not
+    name their pairs.
+    """
+    chat_models = {arm_chat_model(model) for model in models}
+    credentials = {model.get("credential") for model in models}
+    if len(chat_models) != 1 or len(credentials) != 1:
+        raise ValueError(
+            "every arm must run the same chat model with the same credential; a paired set on two "
+            "models is two definitions"
+        )
+
+
+def validate_overlay_pair(models: list[dict], ids: list[str]) -> None:
+    """The `base`/`overlay` pair: the `-p` row and nothing else differs between the two arms."""
+    missing = [name for name in OVERLAY_ARM_NAMES if name not in ids]
+    if missing:
+        raise ValueError(
+            "run.json must name the arms base and overlay together; missing "
+            + ", ".join(missing)
+        )
+    extra = [name for name in ids if name not in OVERLAY_ARM_NAMES]
+    if extra:
+        raise ValueError(
+            "the print-overlay pair names only the arms base and overlay; got "
+            + ", ".join(extra)
+        )
+    validate_one_chat_model(models)
+    for model in models:
+        name = arm_id(model)
+        if model.get("semanticSearch") != "off":
+            raise ValueError(
+                f"arm '{name}' must name semanticSearch 'off'; the pair measures the print "
+                "overlay alone"
+            )
+        for field in ("embeddings", "hint", "promptClass"):
+            if model.get(field) is not None:
+                raise ValueError(
+                    f"arm '{name}' is a print-overlay arm and cannot name {field}; only "
+                    "printOverlay differs between base and overlay"
+                )
+        validate_print_overlay_row(name, model.get("printOverlay"))
+
+
+def validate_print_overlay_row(name: str, value: object) -> None:
+    """Only the overlay arm turns the row on, and it must name it as a boolean."""
+    if value is not None and not isinstance(value, bool):
+        raise ValueError(f"arm '{name}' names printOverlay '{value}'; use true or false")
+    if name == PRINT_OVERLAY_ARM:
+        if value is not True:
+            raise ValueError("the overlay arm must carry printOverlay: true")
+        return
+    if value:
+        raise ValueError(
+            f"arm '{name}' carries printOverlay: true; only the overlay arm turns the row on"
+        )
+
+
+def validate_semantic_arms(models: list[dict], ids: list[str]) -> None:
+    """The five semantic arms: the tool, the hint and the class as data."""
     missing = [name for name in REQUIRED_ARM_NAMES if name not in ids]
     if missing:
         raise ValueError(
             "run.json must name the arms tool-off, tool-on and tool-on-hint and may add "
             "tool-off-grep-hint and tool-off-small-class; missing " + ", ".join(missing)
         )
-    if len(set(ids)) != len(ids):
-        raise ValueError("run.json names an arm twice")
+    validate_one_chat_model(models)
     by_arm = {arm_id(model): model for model in models}
-    chat_models = {arm_chat_model(model) for model in models}
-    credentials = {model.get("credential") for model in models}
-    if len(chat_models) != 1 or len(credentials) != 1:
-        raise ValueError("every arm must run the same chat model with the same credential")
     for name, model in by_arm.items():
+        if model.get("printOverlay") is not None:
+            raise ValueError(
+                f"arm '{name}' names printOverlay; it is the overlay arm's row, so use the base "
+                "and overlay pair"
+            )
         state = model.get("semanticSearch")
         if state not in ("on", "off"):
             raise ValueError(f"arm '{name}' must name semanticSearch 'on' or 'off'")
@@ -307,7 +385,11 @@ def arm_home_files(model: dict) -> dict[str, dict] | None:
     """The prepared home an arm runs with, or None when it runs with no home at all."""
     if model.get("semanticSearch") == "on":
         return semantic_search_home_files(model)
-    return class_home_files(model) if prompt_class(model) else None
+    if prompt_class(model):
+        return class_home_files(model)
+    if arm_print_overlay(model):
+        return print_overlay_home_files(model)
+    return None
 
 
 def load_questions(definition: dict, path: Path | None = None) -> list[dict]:
@@ -440,6 +522,7 @@ def run_question(
         "hint": model.get("hint"),
         "hintLocator": hint_locator(model.get("hint") or ""),
         "promptClass": prompt_class(model),
+        "printOverlay": arm_print_overlay(model),
         "fileFound": file_found,
         "sectionFound": section_found,
         "resolved": file_found and section_found,
@@ -718,6 +801,7 @@ def summarize_arm(model: dict, rows: list[dict]) -> dict:
         "hint": model.get("hint"),
         "hintLocator": hint_locator(model.get("hint") or ""),
         "promptClass": prompt_class(model),
+        "printOverlay": arm_print_overlay(model),
         "questions": len(rows),
         "resolved": resolved,
         "spendUsd": spend,
@@ -741,8 +825,8 @@ def render_markdown(summary: dict) -> str:
         + (f"${summary['totalSpendUsd']:.4f}." if summary["totalSpendUsd"] is not None else "unknown.")
         + (" The cap stopped the run." if summary["capReached"] else ""),
         "",
-        "| Arm | Model | Tool | Hint | Class | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Arm | Model | Tool | Hint | Class | Overlay | Resolved | Spend | Steps | In / out tokens | Search calls | $/resolved |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unknown" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -750,21 +834,23 @@ def render_markdown(summary: dict) -> str:
         lines.append(
             f"| `{arm['armId']}` | `{arm['model']}` | {arm['semanticSearch']} | "
             f"{arm['hintLocator'] or 'none'} | {arm['promptClass'] or 'default'} | "
+            f"{'on' if arm['printOverlay'] else 'off'} | "
             f"{arm['resolved']}/{arm['questions']} | {spend} | {arm['steps']} | "
             f"{arm['inputTokens']} / {arm['outputTokens']} | {arm['semanticSearchCalls']} | {per} |"
         )
     lines += ["", "## Per question", ""]
     lines.append(
-        "| Question | Arm | Hint | Class | File | Section | Steps | In / out | Spend | Search |"
+        "| Question | Arm | Hint | Class | Overlay | File | Section | Steps | In / out | Spend | Search |"
     )
-    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    lines.append("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for arm in summary["arms"]:
         for row in arm["instances"]:
             found = f"{row['file']} / {row['section']}" if row["resolved"] else "not found"
             spend = "unknown" if row["spendUsd"] is None else f"${row['spendUsd']:.4f}"
             lines.append(
                 f"| `{row['id']}` | `{row['arm']}` | {row['hintLocator'] or 'none'} | "
-                f"{row['promptClass'] or 'default'} | {found} | "
+                f"{row['promptClass'] or 'default'} | {'on' if row['printOverlay'] else 'off'} | "
+                f"{found} | "
                 f"{row['steps']} | {row['inputTokens']} / {row['outputTokens']} | {spend} | "
                 f"{row['semanticSearchCalls']} |"
             )

@@ -257,6 +257,27 @@ def five_arms() -> list[dict]:
     ]
 
 
+def overlay_pair() -> list[dict]:
+    """The `-p` gate's pair: the base arm with no home and the overlay arm with the row."""
+    return [
+        {
+            "arm": "base",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "off",
+        },
+        {
+            "arm": "overlay",
+            "tier": "budget",
+            "id": MODEL,
+            "credential": "CHAT_KEY",
+            "semanticSearch": "off",
+            "printOverlay": True,
+        },
+    ]
+
+
 def definition(arms: list[dict] | None = None, cap: float = 2.0) -> dict:
     return {
         "schemaVersion": 1,
@@ -500,6 +521,90 @@ class DocSearchDefinitionTests(unittest.TestCase):
         )
         self.assert_refused(definition(broken), "may name only the arms")
 
+    def test_the_print_overlay_pair_validates_and_its_overlay_home_is_the_row(self):
+        loaded = self.load(definition(overlay_pair()))
+        by_arm = {model["arm"]: model for model in loaded["models"]}
+
+        self.assertEqual(sorted(by_arm), ["base", "overlay"])
+        self.assertNotIn("printOverlay", by_arm["base"])
+        self.assertTrue(by_arm["overlay"]["printOverlay"])
+        self.assertIsNone(doc_search.arm_home_files(by_arm["base"]))
+        self.assertEqual(
+            {"settings.json": {"schemaVersion": 2, "printOverlay": True}},
+            doc_search.arm_home_files(by_arm["overlay"]),
+        )
+
+    def test_the_pair_still_refuses_an_unknown_arm_id(self):
+        broken = overlay_pair()
+        broken.append(
+            {
+                "arm": "overlay-high",
+                "tier": "budget",
+                "id": MODEL,
+                "credential": "CHAT_KEY",
+                "semanticSearch": "off",
+            }
+        )
+        self.assert_refused(definition(broken), "may name only the arms")
+
+    def test_a_pair_without_its_base_is_refused(self):
+        self.assert_refused(
+            definition(overlay_pair()[1:]), "must name the arms base and overlay"
+        )
+
+    def test_a_pair_mixed_with_the_semantic_arms_is_refused(self):
+        mixed = [*five_arms(), *overlay_pair()]
+        self.assert_refused(
+            definition(mixed), "names only the arms base and overlay"
+        )
+
+    def test_the_overlay_row_on_a_semantic_arm_is_refused(self):
+        broken = five_arms()
+        broken[0]["printOverlay"] = True
+        self.assert_refused(definition(broken), "use the base and overlay pair")
+
+    def test_the_base_arm_cannot_turn_the_row_on(self):
+        broken = overlay_pair()
+        broken[0]["printOverlay"] = True
+        self.assert_refused(definition(broken), "only the overlay arm turns the row on")
+
+    def test_a_non_boolean_print_overlay_is_refused(self):
+        broken = overlay_pair()
+        broken[1]["printOverlay"] = "yes"
+        self.assert_refused(definition(broken), "use true or false")
+
+    def test_an_overlay_arm_carries_no_hint_class_or_embeddings(self):
+        for field, value in (
+            ("hint", GREP_HINT),
+            ("promptClass", SMALL_CLASS),
+            ("embeddings", {"id": EMBEDDINGS, "credential": "EMBED_KEY"}),
+        ):
+            broken = overlay_pair()
+            broken[1][field] = value
+            self.assert_refused(definition(broken), "print-overlay arm and cannot name")
+
+    def test_the_two_model_gate_is_two_one_model_definitions(self):
+        frontier = "opencode-go/frontier"
+        frontier_pair = overlay_pair()
+        for arm in frontier_pair:
+            arm["id"] = frontier
+        budget_pair = overlay_pair()
+
+        self.assertEqual(
+            [model["id"] for model in self.load(definition(frontier_pair))["models"]],
+            [frontier, frontier],
+        )
+        self.assertEqual(
+            [model["id"] for model in self.load(definition(budget_pair))["models"]],
+            [MODEL, MODEL],
+        )
+
+        mixed = overlay_pair()
+        mixed[1]["id"] = frontier
+        self.assert_refused(
+            definition(mixed), "a paired set on two models is two definitions"
+        )
+
 
 class DocSearchHarnessTests(unittest.TestCase):
     """The arm runs, with a fake Lunate writing print-mode's JSON lines."""
@@ -703,6 +808,40 @@ class DocSearchHarnessTests(unittest.TestCase):
         rendered = (run_dir / "summary.md").read_text(encoding="utf-8")
         self.assertIn("| Class |", rendered)
         self.assertIn("| none | small |", rendered)
+
+    def test_the_print_overlay_pair_runs_the_row_with_no_preflight(self):
+        self.config_path.write_text(json.dumps(definition(overlay_pair())), encoding="utf-8")
+
+        code, run_dir = self.execute()
+
+        self.assertEqual(code, 0)
+        calls = self.calls()
+        # Two arms over two questions, and no probe: neither arm offers semantic_search.
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(all("--no-session" not in call["argv"] for call in calls))
+        base_calls = [call for call in calls if not call["home"]]
+        overlay_calls = [call for call in calls if call["home"].endswith("overlay")]
+        self.assertEqual(len(base_calls), 2)
+        self.assertEqual(len(overlay_calls), 2)
+        for call in calls:
+            self.assertEqual(call["argv"][call["argv"].index("--model") + 1], MODEL)
+        home = json.loads(
+            (Path(overlay_calls[0]["home"]) / "settings.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual({"schemaVersion": 2, "printOverlay": True}, home)
+
+        summary = self.summary(run_dir)
+        by_arm = {arm["armId"]: arm for arm in summary["arms"]}
+        self.assertFalse(by_arm["base"]["printOverlay"])
+        self.assertTrue(by_arm["overlay"]["printOverlay"])
+        self.assertEqual(by_arm["overlay"]["semanticSearchCalls"], 0)
+        self.assertEqual(by_arm["overlay"]["resolved"], 2)
+        for arm in summary["arms"]:
+            for row in arm["instances"]:
+                self.assertEqual(row["printOverlay"], arm["printOverlay"])
+        rendered = (run_dir / "summary.md").read_text(encoding="utf-8")
+        self.assertIn("| Overlay |", rendered)
+        self.assertIn("| `overlay` | `" + MODEL + "` | off | none | default | on |", rendered)
 
     def test_every_question_passes_the_arms_declared_chat_model(self):
         other = "opencode-go/other-budget-model"
