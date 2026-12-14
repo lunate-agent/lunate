@@ -11,9 +11,9 @@ contract's exit code for a run that failed before a clean finish. The diagnostic
 the run ended without a finish event, because one arrived.
 
 The "the run ended without a finish event" diagnostic SHALL be reserved for a stream that carried no
-stop reason at all: a run whose terminal event was a `RunFinished` or `RunError` without a mapped
-reason SHALL be diagnosed with the reason it carried, so a reason added to the vocabulary later can
-never be reported as a missing terminal event.
+stop reason at all. A `RunFinished` whose reason print mode does not map SHALL be diagnosed with the
+reason it carried, so a reason added to the vocabulary later can never be reported as a missing
+terminal event.
 
 #### Scenario: A token-budget stop names the limit and keeps the failure exit code
 
