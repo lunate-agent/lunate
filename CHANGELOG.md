@@ -8,6 +8,141 @@ Notable changes to Lunate, one section per release. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-16
+
+### Added
+
+- An eval run records the build it ran: each instance's evidence carries the Lunate binary's own
+  `--version` output in `lunate-version.txt` and its `run.json` entry records that build as
+  `lunateVersion`, so a run's numbers can be traced to the tool that produced them (#1169).
+
+- The eval report prints each arm's recorded build in a `Build` column and flags an arm whose build
+  names another commit than the head the run expected, so a measurement taken with a different binary
+  cannot read as one taken with the head (#1169).
+
+### Changed
+
+- `Lunate.Agent` exposes its session entries and the tool-calling outcome as closed types, so code
+  that matches them gets an exhaustive, compiler-checked `switch`; a new entry kind or tool-calling
+  outcome fails the build until it is handled instead of reaching a consumer at run time (#1191).
+
+- A tool-result spill reports exactly one outcome, so a failed write no longer travels with a spill
+  pointer, and a clipboard grab that produced no image is refused instead of being validated as
+  image data (#1191).
+
+- Background job state, the bash guard's platform and probe state, `/copy` message roles, setup-wizard usage routes, Mermaid drawing cells, doctor credentials, meter overlay modes and package content kinds are now closed types, so contradictory states cannot be constructed; the text, JSON and manifest output they produce is unchanged. (#1193)
+
+- The Mermaid renderer's result is now one of exactly two documented outcomes — the drawing or the
+  reason the source was not drawn — and its sequence statements are a closed set, so a host (the TUI
+  included) cannot silently drop a new result or statement; it fails to compile instead (#1194).
+
+- The doc-search eval can now measure the `-p` print overlay against the base prompt it composes on:
+  a run definition may name the `base` and `overlay` pair, the overlay arm's prepared home sets
+  `printOverlay: true`, and the summary records the row per question and per arm (#1196).
+
+- A doc-search definition still names one chat model, so the two-model overlay comparison is two
+  definitions, one per model, and an unknown arm id is still refused (#1196).
+
+### Fixed
+
+- The install documentation now names `https://github.com/lunate-agent/lunate/releases` as the default
+  release base — the same base a plain `sh install.sh` or `irm <url> | iex` install fetches from — so the
+  documented default and the one the scripts use agree (#1168).
+
+- Resuming or rewinding a session that recorded a model-usage entry (such as a decision call) no
+  longer drops the conversation before it: the usage entry stays on the active `parentId` chain, so
+  the full history reaches the model again (#1170).
+
+- A newly added standard project `mcp.json`, or the same config file in another worktree with different
+  content, is asked about instead of being recorded as approved, so its servers never start without a
+  decision. Trusting one project config file no longer answers another (#1171).
+
+- An install store whose `packages` directory cannot be read no longer makes a user-scope extension look
+  hand-placed: the extension is refused with the broken store named instead of loading without the install
+  trust question (#1171).
+
+- A single-file extension whose restore changes only a resolved asset, a dependency edge or a feed source
+  asks again before the new graph is written and bound, instead of treating it as the resolution you
+  approved (#1171).
+
+- The first trust question for a project extension no longer says its files changed just because a different
+  extension of the repository was trusted. An approval also no longer loads a directory whose files changed
+  while the question was on screen without asking about the new bytes (#1171).
+
+- A `bash` command that backgrounds a child and exits no longer hangs the tool call: the command's end
+  now ends the process group it left behind and the call returns the shell's exit code, instead of
+  waiting for output that only the leftover child could close (#1172).
+
+- A background job whose shell exits while a child it started keeps running is now ended properly:
+  `bash_kill`, the job's own timeout and the end of the session all kill that child and wait for it,
+  so no descendant of a finished job outlives it (#1172).
+
+- Releasing Lunate no longer stalls the fixes queued behind the release, so the next version ships
+  when its fixes are ready instead of waiting on the release in front of it (#1175).
+
+- Automatic compaction now measures the request as it will actually be sent, so a stale read or
+  masked tool result is projected before the size trigger decides — a turn whose large read is
+  about to shrink no longer pays for an unnecessary summarization (#1177).
+
+- A run whose compaction summarization reaches the cost limit stops before the chat request it
+  preceded, instead of spending past the cap on one more model call (#1177).
+
+- When a model response that reaches the run's cost or wall-clock limit carries tool calls, those
+  calls are recorded as unstarted results in the session, so resuming the conversation no longer
+  sends a request with unanswered function calls (#1177).
+
+- A configured provider instance no longer sends its credential to a vendor endpoint it never
+  declared: when a model speaks an API family the instance declares no URL for, the profile is
+  refused and the refusal names the `baseUrls` key to add. The preset's per-family URLs apply only
+  to an install with no entry for that kind, the built-in default provider, so System One still
+  routes there (#1178).
+
+- A `bash` command whose shell is killed by a signal now reports the shell's conventional exit code,
+  `128 + signal` (143 for SIGTERM), and is an error result, instead of a successful exit 0. The same
+  exit code reaches `bash_output` for a background job whose shell dies from a signal (#1179).
+
+- An MCP server that answers the handshake and then never answers its first tool listing now fails
+  at the startup stall bound with the `stopped responding` error and stops its process, instead of
+  leaving the listing, the tool call behind it and disposal pending for ever (#1180).
+
+- A remote extension whose child stops reading its stdin no longer hangs the session's end: the call
+  timeout now covers writing the request frame, and a cancelled call's `$/cancelRequest` cannot block
+  the shutdown grace, so the process tree is killed within the grace (#1180).
+
+- Cancelling the first `bash` command in a container environment now cancels the container
+  creation, including an in-progress image pull, removes a container the engine may already have
+  created, and raises the cancellation instead of running the command after a two-minute wait
+  (#1180).
+
+- A search backend's `env:` credential is now treated as a known credential: when a search response
+  echoes it, the value is redacted from tool history, session files and both the JSONL and HTML
+  exports instead of being written out raw (#1181).
+
+- A failed model check or discovery redacts the URL-encoded form of the credential as well as the raw
+  value, so a provider error that quotes the request URI no longer prints the key (#1181).
+
+- An HTML export redacts a credential that appears in an assistant entry's recorded model id, as the
+  JSONL export already did (#1181).
+
+- On Windows, a stripped credential can no longer return to a child process through an inherited
+  variable whose name differs from the declared name only in case (#1181).
+
+- A guarded `bash` command can no longer read `auth.json` when the credential file is written
+  after the session's first guarded command, as a login does: the Linux bubblewrap plan asks for
+  the read-deny mask whether or not the file exists yet, and a guard that resolved before the file
+  appeared resolves again as soon as it does (#1182).
+
+- A Docker or Podman `run` command that bind-mounts the state root now always asks for approval,
+  even when global options come before the subcommand (`docker --context remote run -v …`,
+  `podman --url … run …`) or with the `container` group (`docker container run`), instead of
+  inheriting a remembered allow-always grant (#1183).
+
+- `-p` now reports a run that stopped at its token budget as a finished run: stderr names the token
+  limit and the exit code stays 1, instead of claiming the run "ended without a finish event" after
+  `RunFinished` had already arrived (#1184).
+
+- The setup wizard's model check now refuses a model whose API family is unset or unknown, naming the value and the supported families, instead of sending the check through OpenAI chat and reporting that provider's answer (#1192).
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
