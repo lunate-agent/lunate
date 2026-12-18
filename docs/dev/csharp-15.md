@@ -170,11 +170,12 @@ for the durable decision and [`guide.md`](guide.md) for the current runtime tabl
 
 **Everything targets `net11.0`.** Union types and closed hierarchies — two of the four features we
 want — cannot compile for `net10.0`; they need the `net11.0` BCL. `Directory.Build.props` sets
-`net11.0` and no project overrides it with `TargetFrameworks`: the tool, the app, the self-contained
-release binaries (they carry their runtime, so the user still installs nothing), `Lunate.Tui`,
-`Mermaid.Terminal`, every internal and test project, the extension template and every published
-package — `Lunate.Contracts`, `Lunate.Decisions.Model`, `Lunate.Extensibility.Abstractions`,
-`Lunate.Agent`, `Lunate.Extensibility.Testing` and the `Lunate.Ai` assemblies the harness carries.
+`net11.0` and `LangVersion` 15.0 once, and no project overrides either with `TargetFrameworks` or
+its own `LangVersion`: the tool, the app, the self-contained release binaries (they carry their
+runtime, so the user still installs nothing), `Lunate.Tui`, `Mermaid.Terminal`, every internal and
+test project, the extension template and every published package — `Lunate.Contracts`,
+`Lunate.Decisions.Model`, `Lunate.Extensibility.Abstractions`, `Lunate.Agent`,
+`Lunate.Extensibility.Testing` and the `Lunate.Ai` assemblies the harness carries.
 
 **The `dotnet tool` package requires .NET 11.** It is framework-dependent, so its one asset is
 `tools/net11.0`. `PackAsTool` can carry both `tools/net10.0` and `tools/net11.0` (verified with a
