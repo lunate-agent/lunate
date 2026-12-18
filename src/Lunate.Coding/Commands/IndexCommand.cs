@@ -4,13 +4,13 @@ using Lunate.Ai;
 namespace Lunate.Coding;
 
 /// <summary>
-/// <c>lunate index status</c> and <c>lunate index clear</c>: the semantic index cache the
+/// <c>lunate index status</c> and <c>lunate index clear</c>: the SQLite semantic index cache the
 /// <c>semantic_search</c> tool keeps under the state root, reported and deleted for the workspace
 /// the command runs in. Neither command resolves a profile or sends an embeddings request, so both
-/// work without a credential and neither builds an index: they only read or delete the files a warm
-/// session already wrote.
+/// work without a credential and neither builds an index: they only read or delete the databases a
+/// warm session already wrote.
 /// <para>
-/// The cache file is named by the workspace root's hash and the model's hash, so the workspace
+/// The cache database is named by the workspace root's hash and the model's hash, so the workspace
 /// prefix finds the cache of every model it was ever built with, including one the user switched
 /// away from. Another workspace's cache never matches that prefix and is never deleted.
 /// </para>

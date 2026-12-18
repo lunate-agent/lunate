@@ -75,7 +75,7 @@ public sealed class SemanticIndexTests
         using var fixture = new Fixture();
         File.WriteAllText(fixture.Workspace.File("a.txt"), "alpha content\n");
         Directory.CreateDirectory(Path.GetDirectoryName(fixture.CacheFile)!);
-        File.WriteAllText(fixture.CacheFile, "{not json");
+        File.WriteAllText(fixture.CacheFile, "{not sqlite");
         var client = new RecordingEmbeddingsClient(Vocabulary);
         SemanticIndex index = fixture.Index(client);
 
@@ -757,20 +757,38 @@ public sealed class SemanticIndexTests
 
     private sealed class Fixture : IDisposable
     {
+        private readonly List<SemanticIndex> _indices = [];
+
         internal TempDirectory Workspace { get; } = new();
 
         internal TempDirectory Cache { get; } = new();
 
-        internal string CacheFile => Path.Combine(Cache.Root, "index.json");
+        internal string CacheFile => Path.Combine(Cache.Root, "index.sqlite");
 
         internal SemanticIndex Index(
             IEmbeddingsClient client,
             int inputTokenLimit = SemanticIndex.DefaultInputTokenLimit,
             int maxChunks = SemanticSearchSettings.DefaultMaxChunks
-        ) => new(Workspace.Root, CacheFile, client.ModelId, inputTokenLimit, maxChunks);
+        )
+        {
+            var index = new SemanticIndex(
+                Workspace.Root,
+                CacheFile,
+                client.ModelId,
+                inputTokenLimit,
+                maxChunks
+            );
+            _indices.Add(index);
+            return index;
+        }
 
         public void Dispose()
         {
+            foreach (SemanticIndex index in _indices)
+            {
+                index.Dispose();
+            }
+
             Cache.Dispose();
             Workspace.Dispose();
         }
