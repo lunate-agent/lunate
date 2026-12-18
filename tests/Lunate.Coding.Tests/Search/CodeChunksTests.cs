@@ -51,6 +51,32 @@ public sealed class CodeChunksTests
     }
 
     [Fact]
+    public void Single_line_declarations_are_chunks_by_symbol()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("sample.cs"),
+            """
+            class A { string One() { return "alpha"; } }
+            class B { string Two() { return "beta"; } }
+            """
+        );
+
+        List<SemanticIndex.ChunkSource> sources = Sources(temp, "sample.cs");
+
+        Assert.Contains(sources, source =>
+            source.Text.Contains("class A", StringComparison.Ordinal)
+        );
+        Assert.Contains(sources, source =>
+            source.Text.Contains("class B", StringComparison.Ordinal)
+        );
+        Assert.DoesNotContain(sources, source =>
+            source.Text.Contains("class A", StringComparison.Ordinal)
+            && source.Text.Contains("class B", StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
     public void Python_definitions_are_chunks_by_symbol()
     {
         using var temp = new TempDirectory();

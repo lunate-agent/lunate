@@ -171,10 +171,7 @@ internal static class BraceScanner
                 {
                     depth--;
                     (int openLine, int openDepth) = stack.Pop();
-                    if (openLine < lineNumber)
-                    {
-                        blocks.Add(MakeBlock(openLine, lineNumber, openDepth, lines));
-                    }
+                    blocks.Add(MakeBlock(openLine, lineNumber, openDepth, lines));
                 }
             }
 

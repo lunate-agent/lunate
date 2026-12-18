@@ -96,6 +96,11 @@ internal static class BraceStructure
         int cursor = start;
         foreach (BraceBlock child in children)
         {
+            if (child.CloseLine < cursor)
+            {
+                continue;
+            }
+
             int childStart = Math.Clamp(child.UnitStart, cursor, child.OpenLine);
             if (childStart > cursor)
             {
