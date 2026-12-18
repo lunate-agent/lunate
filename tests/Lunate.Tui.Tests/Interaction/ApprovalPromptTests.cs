@@ -50,6 +50,13 @@ public sealed class ApprovalPromptTests
     public void Up_from_yes_wraps_to_always() => Assert.Equal(2, Prompt.Move(-1).Move(-1).Selected);
 
     [Fact]
+    public void Out_of_range_selected_values_wrap_on_init()
+    {
+        Assert.Equal(2, (Prompt with { Selected = -1 }).Selected);
+        Assert.Equal(0, (Prompt with { Selected = 3 }).Selected);
+    }
+
+    [Fact]
     public void Space_activates_the_moved_selection() =>
         Assert.Equal(ApprovalChoice.Approve, Prompt.Move(-1).Decide(Key(KeyKind.Space)));
 
