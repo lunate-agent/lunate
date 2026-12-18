@@ -4,11 +4,11 @@ using ChunkSource = Lunate.Coding.SemanticIndex.ChunkSource;
 namespace Lunate.Coding;
 
 /// <summary>
-/// Chunk construction for the semantic index: line chunks and Markdown sections, each bounded by
-/// the embedding model's input token limit. An over-limit chunk is split at line boundaries; a
-/// single over-limit line is split at a character boundary. The token estimate is deliberately
-/// conservative (UTF-8 bytes at three bytes per token), and a request the provider still rejects is
-/// split again by the index at send time.
+/// Chunk construction for the semantic index: structure-aware code chunks, line chunks for plain
+/// text and Markdown sections, each bounded by the embedding model's input token limit. An
+/// over-limit region is split at line boundaries; a single over-limit line is split at a character
+/// boundary. The token estimate is deliberately conservative (UTF-8 bytes at three bytes per
+/// token), and a request the provider still rejects is split again by the index at send time.
 /// </summary>
 internal static class SemanticChunks
 {
@@ -23,8 +23,13 @@ internal static class SemanticChunks
     internal static List<ChunkSource> Of(string path, string text, int room, int inputTokenLimit)
     {
         string[] lines = TextFile.SplitLines(text);
-        return IsMarkdown(path)
-            ? MarkdownChunksOf(path, lines, room, inputTokenLimit)
+        if (IsMarkdown(path))
+        {
+            return MarkdownChunksOf(path, lines, room, inputTokenLimit);
+        }
+
+        return CodeStructure.IsStructured(path)
+            ? CodeChunks.Of(path, lines, room, inputTokenLimit)
             : LineChunksOf(path, lines, room, inputTokenLimit);
     }
 
@@ -150,7 +155,7 @@ internal static class SemanticChunks
         return chunks;
     }
 
-    private static List<ChunkSource> SectionPieces(
+    internal static List<ChunkSource> SectionPieces(
         string path,
         string[] lines,
         int startLine,
