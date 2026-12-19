@@ -16,7 +16,10 @@ The paths file is `git diff --name-status -M` output: a status, then one path (t
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import sys
+import tempfile
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 CHANGELOG = "CHANGELOG.md"
@@ -46,6 +49,33 @@ def decide(paths: list[str], pull_request: int, branch: str, title: str) -> str 
         f"(branch {RELEASE_BRANCH}<version> or a title starting {RELEASE_TITLE}) runs "
         "scripts/changelog-assemble --release <version>."
     )
+
+
+def assembler_heading_errors() -> list[str]:
+    """Prove the sibling assembler accepts the Development heading and names every heading."""
+    path = Path(__file__).resolve().with_name("changelog-assemble")
+    loader = SourceFileLoader("changelog_assemble_guard_selftest", str(path))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    expected = ("### Added", "### Changed", "### Fixed", "### Development")
+    if module.HEADINGS != expected:
+        return [f"the assembler headings are {module.HEADINGS}, expected {expected}"]
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        (root / "changes").mkdir()
+        fragment = root / "changes" / "1234.md"
+        fragment.write_text("### Development\n\n- The tooling (#1234).\n", encoding="utf-8")
+        heading, entries, errors = module.parse_fragment(fragment, 1234, root)
+        if heading != "### Development" or entries != ["- The tooling (#1234)."] or errors:
+            return [f"a Development fragment parsed as {heading!r}, {entries!r}, {errors!r}"]
+        unknown = root / "changes" / "1235.md"
+        unknown.write_text("### Improved\n\n- The tooling (#1235).\n", encoding="utf-8")
+        _, _, unknown_errors = module.parse_fragment(unknown, 1235, root)
+        message = " ".join(unknown_errors)
+        missing = [name for name in expected if name not in message]
+        if not unknown_errors or missing:
+            return [f"an unknown heading's message {message!r} omits {missing!r}"]
+    return []
 
 
 def self_test() -> int:
@@ -83,10 +113,18 @@ def self_test() -> int:
                 file=sys.stderr,
             )
             failures += 1
+    heading_errors = assembler_heading_errors()
+    if heading_errors:
+        print(
+            f"self-test: FAIL: the Development heading: {heading_errors}",
+            file=sys.stderr,
+        )
+        failures += 1
+    checks = len(cases) + 1
     if failures:
-        print(f"self-test: FAIL: {failures} of {len(cases)} checks failed", file=sys.stderr)
+        print(f"self-test: FAIL: {failures} of {checks} checks failed", file=sys.stderr)
         return 1
-    print(f"changelog-guard: self-test passed ({len(cases)} checks)")
+    print(f"changelog-guard: self-test passed ({checks} checks)")
     return 0
 
 
