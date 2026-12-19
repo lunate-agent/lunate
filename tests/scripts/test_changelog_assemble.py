@@ -341,6 +341,72 @@ class ChangelogAssembleTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("unknown heading '### Improved'", result.stderr)
         self.assertIn("changes/1234.md", result.stderr)
+        for heading in ("### Added", "### Changed", "### Fixed", "### Development"):
+            self.assertIn(heading, result.stderr)
+
+    def test_a_development_fragment_reports_its_heading(self) -> None:
+        root = self.tree({"1234.md": fragment("### Development", "- The tooling (#1234).")})
+        assembler = load_assembler()
+
+        heading, entries, errors = assembler.parse_fragment(
+            root / "changes" / "1234.md", 1234, root
+        )
+
+        self.assertEqual("### Development", heading)
+        self.assertEqual(["- The tooling (#1234)."], entries)
+        self.assertEqual([], errors)
+
+    def test_a_development_fragment_assembles_once_after_fixed(self) -> None:
+        root = self.tree(
+            {
+                "1230.md": fragment("### Development", "- The harness flag (#1230)."),
+                "1231.md": fragment("### Added", "- A feature (#1231)."),
+                "1232.md": fragment("### Changed", "- A change (#1232)."),
+                "1233.md": fragment("### Fixed", "- A fix (#1233)."),
+            }
+        )
+
+        written = run(root, "--write")
+
+        self.assertEqual(0, written.returncode, written.stderr)
+        text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        self.assertEqual(1, text.count("### Development"))
+        self.assertLess(text.index("### Added"), text.index("### Changed"))
+        self.assertLess(text.index("### Changed"), text.index("### Fixed"))
+        self.assertLess(text.index("### Fixed"), text.index("### Development"))
+        development = body_of(text, "### Development")
+        self.assertIn("<!-- changelog-fragments:start -->", development)
+        self.assertIn("- The harness flag (#1230).", development)
+        self.assertIn("<!-- changelog-fragments:end -->", development)
+
+    def test_all_four_headings_pass_the_check_end_to_end(self) -> None:
+        root = self.tree(
+            {
+                "1230.md": fragment("### Development", "- Internal tooling (#1230)."),
+                "1231.md": fragment("### Added", "- A feature (#1231)."),
+                "1232.md": fragment("### Changed", "- A change (#1232)."),
+                "1233.md": fragment("### Fixed", "- A fix (#1233)."),
+            }
+        )
+
+        written = run(root, "--write")
+        checked = run(root, "--check")
+
+        self.assertEqual(0, written.returncode, written.stderr)
+        self.assertEqual(0, checked.returncode, checked.stderr)
+        text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        positions = [
+            text.index(heading)
+            for heading in ("### Added", "### Changed", "### Fixed", "### Development")
+        ]
+        self.assertEqual(sorted(positions), positions)
+        for bullet in (
+            "- A feature (#1231).",
+            "- A change (#1232).",
+            "- A fix (#1233).",
+            "- Internal tooling (#1230).",
+        ):
+            self.assertIn(bullet, text)
 
     def test_write_refuses_a_malformed_tree(self) -> None:
         root = self.tree({"1234.md": fragment("### Improved", "- The fix (#1234).")})
@@ -506,6 +572,15 @@ class ChangelogAssembleTests(unittest.TestCase):
             self.assertIn("outside any '###' heading", result.stderr)
             self.assertIn("'- A stray entry (#1).'", result.stderr)
         self.assertEqual(before, snapshot(root))
+
+    def test_a_stray_line_names_every_accepted_heading(self) -> None:
+        root = self.tree({}, changelog=STRAY_ENTRY)
+
+        result = run(root, "--check")
+
+        self.assertEqual(1, result.returncode)
+        for heading in ("### Added", "### Changed", "### Fixed", "### Development"):
+            self.assertIn(heading, result.stderr)
 
     def test_a_clean_changelog_passes(self) -> None:
         root = self.tree({}, changelog=CLEAN)
