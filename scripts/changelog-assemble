@@ -31,7 +31,7 @@ import re
 import sys
 from pathlib import Path
 
-HEADINGS = ("### Added", "### Changed", "### Fixed")
+HEADINGS = ("### Added", "### Changed", "### Fixed", "### Development")
 START = "<!-- changelog-fragments:start -->"
 END = "<!-- changelog-fragments:end -->"
 UNRELEASED = "## [Unreleased]"
