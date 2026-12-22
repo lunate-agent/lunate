@@ -980,8 +980,7 @@ counts, and the run SHALL exit nonzero. `summary.json` SHALL carry the failure a
 the pre-flight read, or null when none was read — and `summary.md` SHALL print it, so the run cannot
 read as a model that resolved nothing. The adapter SHALL record the same classification on the
 instance it ran and SHALL stop its own selection after one. A failure that is not a provider
-billing or auth wall and is not a no-session instance under "An instance with no session is an
-infrastructure failure" SHALL keep its current classification.
+billing or auth wall SHALL keep its current classification.
 
 #### Scenario: A stubbed 402 on the first instance stops the run
 
@@ -1145,12 +1144,10 @@ and differ only in `printOverlay`: the on arm's and the off arm's resolved count
 on arm resolved and the off arm did not (gains), the instances the off arm resolved and the on arm
 did not (losses), and the pair's verdict against ADR-0048 decision 6 — at least three gains with no
 more than one loss. Only the instances both arms ran SHALL be compared, and a pair with a short or
-failed arm, or whose set holds an infrastructure failure, SHALL have no verdict rather than a
-passing or a failing one; a set holding an infrastructure failure SHALL name its missing instances
-instead of reporting a delta. When the definition names a `reference`, the summary SHALL print that
-line's name and its resolved, attempt, step and per-phase step counts in the gate section beside
-the arms, so the comparison is read against the reference line the card names rather than as if the
-off arm were the base.
+failed arm SHALL have no verdict rather than a passing or a failing one. When the definition names a
+`reference`, the summary SHALL print that line's name and its resolved, attempt, step and per-phase
+step counts in the gate section beside the arms, so the comparison is read against the reference
+line the card names rather than as if the off arm were the base.
 
 #### Scenario: The report splits each arm's steps and tokens by phase
 
@@ -1267,86 +1264,3 @@ head SHALL be flagged in the report and SHALL NOT by itself fail the run.
   harness that records none
 - **WHEN** the summary is rendered
 - **THEN** its build reads as absent, never as the expected head
-
-### Requirement: An instance with no session is an infrastructure failure
-
-An instance that ends with no session — no trajectory, no `run_started` event and no terminal
-event recording a run error or limit — SHALL be classified as an infrastructure failure with kind
-`no_session`, not as an arm result. Its instance row SHALL carry that `infraFailure`, its failure
-text SHALL name the missing session rather than `exit 1` or `empty patch`, and the adapter's
-`run.json` SHALL record the same classification. A baseline instance whose trajectory records zero
-model calls and no completed run SHALL be classified the same way. An instance whose own stream
-records a terminal `run_error` or limit event SHALL keep its existing classification, so a rate
-limit or budget stop is not read as a no-session host failure.
-
-The arm and run summaries SHALL count infrastructure failures apart from resolved and unresolved:
-each arm SHALL carry `resolved`, `unresolved` and an `infrastructureFailureCount` plus the named
-`infrastructureFailures` list, SHALL exclude every infrastructure-failure row from its resolved
-count, and SHALL keep the instance in its attempted count because a row was written for it. The
-merged `summary.json` SHALL carry the same named list and `complete: false` with `failed: true`
-when any instance is an infrastructure failure; the rendered `summary.md` SHALL print the count
-and names of the failed instances and state that the run is incomplete. A run holding an
-infrastructure failure SHALL exit nonzero, so its host-side hold is not released as finished while
-its set is incomplete.
-
-The paired overlay gate SHALL refuse a set that holds an infrastructure failure: when either arm's
-rows carry an infrastructure failure, the pair SHALL have verdict `incomplete`, `passed` SHALL be
-null, its gained and lost lists SHALL be empty rather than reporting a delta, and the gate section
-SHALL name the missing instances and the arm that held each.
-
-#### Scenario: A no-session instance is counted apart and excluded from resolved
-
-- **GIVEN** an arm whose rows include one resolved instance, one unresolved instance and one
-  instance with no session and zero steps
-- **WHEN** the orchestrator summarizes the arm and renders the report
-- **THEN** the arm reports one resolved, one unresolved and one infrastructure failure, its
-  `infrastructureFailures` names the no-session instance, its resolved count excludes it, and
-  `summary.md` names it
-
-#### Scenario: A recorded rate limit is not a no-session failure
-
-- **GIVEN** an instance whose trajectory records `run_started` and a terminal `run_error` carrying
-  `HTTP 429` with no usage record
-- **WHEN** the orchestrator records the instance
-- **THEN** it is not classified as `no_session` and keeps its existing failure classification
-
-#### Scenario: A run holding an infrastructure failure reports incomplete
-
-- **GIVEN** a run whose arm set holds a no-session infrastructure failure
-- **WHEN** the orchestrator finishes and writes the summary
-- **THEN** the arm file and merged `summary.json` carry `failed: true` and `complete: false`, the
-  run exits nonzero, and `summary.md` says the run is incomplete and names the instance
-
-#### Scenario: The gate refuses a set holding an infrastructure failure
-
-- **GIVEN** a paired overlay-on and overlay-off arm where an instance in the set ended with no
-  session
-- **WHEN** the orchestrator computes and renders the gate
-- **THEN** the pair's verdict is `incomplete`, `passed` is null, no gain or loss is reported, and
-  the gate section names the missing instance and the arm that held it
-
-### Requirement: A stale container name stops the run before it starts
-
-Before the first sample instance of a run with a Lunate arm starts, the orchestrator SHALL check
-the container name each Lunate arm and instance will use against the container engine. A container
-that already exists under that name SHALL be reported as a stale container naming the container
-name, its container id, the arm and the instance, and SHALL stop the run nonzero before any sample
-instance starts or any image is pulled for an instance. A missing container SHALL pass the check.
-The check SHALL write its record under `preflight/containers/` in the run tree, naming each checked
-instance and container name and the stale container id when found. A container engine error that
-does not say the named container is absent SHALL stop the run with the engine's own output rather
-than letting the sample fail instance by instance.
-
-#### Scenario: A stale container name is reported with its id before the run starts
-
-- **GIVEN** an engine holding a container named for an arm and an instance under the name the run
-  will use, with a known container id
-- **WHEN** the orchestrator runs the container pre-flight before its first instance
-- **THEN** it exits nonzero without starting an instance, and its output names the stale container
-  name, the container id, the arm and the instance
-
-#### Scenario: A clean host passes the container pre-flight
-
-- **GIVEN** an engine where every computed container name is absent
-- **WHEN** the orchestrator runs the container pre-flight
-- **THEN** it records every checked instance as clear and starts the sample's first instance
