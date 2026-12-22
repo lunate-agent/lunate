@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Xml.Linq;
 using Lunate.TestSupport;
 
@@ -19,6 +20,8 @@ namespace Lunate.Coding.Tests;
 public sealed class TargetFrameworkTests
 {
     private const string TargetFramework = "net11.0";
+
+    private const string LangVersion = "15.0";
 
     private static readonly string[] DataDirectories =
     [
@@ -82,6 +85,105 @@ public sealed class TargetFrameworkTests
         Assert.Equal(TargetFramework, declared);
         Assert.Empty(props.Descendants("TargetFrameworks"));
     }
+
+    [Fact]
+    public void Every_project_compiles_with_the_language_version_declared_once()
+    {
+        string repository = RepositoryRoot.Find();
+        string[] violations = [.. LanguageVersionViolations(repository)];
+
+        Assert.True(
+            violations.Length == 0,
+            FormattableString.Invariant(
+                $"the repository declares one language version:{Environment.NewLine}{string.Join(Environment.NewLine, violations)}"
+            )
+        );
+    }
+
+    [Fact]
+    public void A_project_overriding_the_language_version_fails_the_scan()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            Path.Combine(temp.Root, "Directory.Build.props"),
+            FormattableString.Invariant(
+                $"<Project><PropertyGroup><LangVersion>{LangVersion}</LangVersion></PropertyGroup></Project>"
+            )
+        );
+        string project = Path.Combine(temp.Root, "App.csproj");
+        File.WriteAllText(
+            project,
+            "<Project Sdk=\"Microsoft.NET.Sdk\">"
+                + "<PropertyGroup><LangVersion>preview</LangVersion></PropertyGroup>"
+                + "</Project>"
+        );
+
+        string[] violations = [.. LanguageVersionViolations(temp.Root)];
+
+        string violation = Assert.Single(violations);
+        Assert.Contains("App.csproj", violation, StringComparison.Ordinal);
+        Assert.Contains("preview", violation, StringComparison.Ordinal);
+    }
+
+    private static IEnumerable<string> LanguageVersionViolations(string repository)
+    {
+        string rootProps = Path.Combine(repository, "Directory.Build.props");
+        if (!File.Exists(rootProps))
+        {
+            yield return $"{rootProps}: missing";
+            yield break;
+        }
+
+        string[] declared =
+        [
+            .. XDocument
+                .Load(rootProps)
+                .Descendants("LangVersion")
+                .Select(element => element.Value.Trim()),
+        ];
+        if (
+            declared.Length != 1
+            || !string.Equals(declared[0], LangVersion, StringComparison.Ordinal)
+        )
+        {
+            yield return string.Format(
+                CultureInfo.InvariantCulture,
+                "{0}: declares LangVersion [{1}], expected '{2}'",
+                rootProps,
+                string.Join(", ", declared),
+                LangVersion
+            );
+        }
+
+        foreach (string file in ConfigurationFilesIn(repository))
+        {
+            if (string.Equals(file, rootProps, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (XElement element in XDocument.Load(file).Descendants("LangVersion"))
+            {
+                yield return string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0}: declares LangVersion '{1}'",
+                    file,
+                    element.Value.Trim()
+                );
+            }
+        }
+    }
+
+    private static IEnumerable<string> ConfigurationFilesIn(string repository) =>
+        Directory
+            .EnumerateFiles(repository, "*.*", SearchOption.AllDirectories)
+            .Where(file =>
+                file.EndsWith(".csproj", StringComparison.Ordinal)
+                || file.EndsWith(".props", StringComparison.Ordinal)
+                || file.EndsWith(".targets", StringComparison.Ordinal)
+            )
+            .Where(file => !IsData(repository, file))
+            .OrderBy(file => file, StringComparer.Ordinal);
 
     private static IEnumerable<string> ViolationsOf(string project)
     {
