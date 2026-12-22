@@ -373,6 +373,8 @@ public sealed class SemanticSearchToolTests
 
     private sealed class Fixture : IDisposable
     {
+        private readonly List<SemanticIndex> _indices = [];
+
         internal TempDirectory Workspace { get; } = new();
 
         internal TempDirectory Cache { get; } = new();
@@ -380,8 +382,16 @@ public sealed class SemanticSearchToolTests
         internal SemanticSearchTool Tool(
             IEmbeddingsClient client,
             int inputTokenLimit = SemanticIndex.DefaultInputTokenLimit
-        ) =>
-            new(
+        )
+        {
+            var index = new SemanticIndex(
+                Workspace.Root,
+                Path.Combine(Cache.Root, "index.sqlite"),
+                client.ModelId,
+                inputTokenLimit
+            );
+            _indices.Add(index);
+            return new(
                 new Workspace(Workspace.Root),
                 new EmbeddingsBinding(
                     client,
@@ -391,16 +401,17 @@ public sealed class SemanticSearchToolTests
                     client.ModelId,
                     inputTokenLimit
                 ),
-                new SemanticIndex(
-                    Workspace.Root,
-                    Path.Combine(Cache.Root, "index.json"),
-                    client.ModelId,
-                    inputTokenLimit
-                )
+                index
             );
+        }
 
         public void Dispose()
         {
+            foreach (SemanticIndex index in _indices)
+            {
+                index.Dispose();
+            }
+
             Cache.Dispose();
             Workspace.Dispose();
         }

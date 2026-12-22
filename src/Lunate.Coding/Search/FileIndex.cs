@@ -235,6 +235,74 @@ internal sealed class FileIndex
         return scopes;
     }
 
+    /// <summary>
+    /// Whether one workspace-relative path is visible to the search walk: not <c>.git</c>, not
+    /// excluded by any ancestor <c>.gitignore</c>, with directory-only exclusions applied. Used by
+    /// the semantic index watcher to skip ignored events without a full workspace walk.
+    /// </summary>
+    internal static bool IsVisibleFile(string root, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+        {
+            return false;
+        }
+
+        string path = relativePath.Replace('\\', '/').TrimStart('/');
+        while (path.StartsWith("./", StringComparison.Ordinal))
+        {
+            path = path[2..];
+        }
+
+        if (path.Length == 0 || IsGit(path))
+        {
+            return false;
+        }
+
+        Dictionary<string, GitIgnore> scopes = new(StringComparer.Ordinal);
+        string parent = ParentDirectory(path);
+        foreach (string scope in AncestorChain(parent))
+        {
+            string ignoreRelative = scope.Length == 0 ? ".gitignore" : scope + "/.gitignore";
+            string ignorePath = Path.Combine(
+                root,
+                ignoreRelative.Replace('/', Path.DirectorySeparatorChar)
+            );
+            try
+            {
+                if (File.Exists(ignorePath))
+                {
+                    scopes[scope] = GitIgnore.Parse(File.ReadAllText(ignorePath));
+                }
+            }
+            catch (Exception exception)
+                when (exception
+                        is IOException
+                            or UnauthorizedAccessException
+                            or NotSupportedException
+                )
+            {
+                // An unreadable .gitignore is treated as absent here; the walk will read it as it can.
+            }
+        }
+
+        HashSet<string> excludedDirectories = new(StringComparer.Ordinal);
+        foreach (string directory in AncestorChain(parent))
+        {
+            if (directory.Length == 0)
+            {
+                continue;
+            }
+
+            if (IsExcluded(directory, isDirectory: true, scopes, excludedDirectories))
+            {
+                excludedDirectories.Add(directory);
+                return false;
+            }
+        }
+
+        return !IsExcluded(path, isDirectory: false, scopes, excludedDirectories);
+    }
+
     private static bool IsExcluded(
         string path,
         bool isDirectory,

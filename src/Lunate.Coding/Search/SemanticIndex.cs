@@ -40,18 +40,20 @@ internal sealed record SemanticSearchResult(
 );
 
 /// <summary>
-/// The workspace index behind <c>semantic_search</c>: line chunks and their embeddings, kept as a
-/// rebuildable cache under the Lunate state root's <c>cache</c> directory — never in the workspace,
-/// never in a session. A chunk is reused while its path and text digest are unchanged, so an edit
-/// re-embeds one file and deleting the cache costs only the re-embedding. The walk is the search
-/// tools' walk: the <c>.gitignore</c> chain, no <c>.git</c>, no directory symlink, binary files and
-/// files above 256 KiB skipped.
+/// The workspace index behind <c>semantic_search</c>: structure-aware code chunks, Markdown sections
+/// or bounded text chunks and their embeddings, kept in a rebuildable SQLite cache under the Lunate
+/// state root's <c>cache</c> directory — never in the workspace, never in a session. A chunk is
+/// reused while its path and text digest are unchanged, so an edit re-embeds one file and deleting
+/// the cache costs only the re-embedding. The walk is the search tools' walk: the <c>.gitignore</c>
+/// chain, no <c>.git</c>, no directory symlink, binary files and files above 256 KiB skipped.
 /// <para>
-/// A session starts the warm-up in the background (<see cref="WarmAsync"/>); it publishes each
-/// embedded batch as it completes, so a search during the warm-up ranks what is ready and reports
-/// how far the index has got instead of waiting. Once the warm-up is over — or when it failed, or
-/// was never started — a search walks the workspace and re-embeds only changed chunks, so an edit
-/// made during the session is still indexed by the next search.
+/// A session starts the warm-up in the background (<see cref="WarmAsync"/>) and a recursive file
+/// watcher then reconciles edits, creates, deletes and renames in the background, embedding only
+/// changed or new chunks. The warm-up publishes each embedded batch as it completes, so a search
+/// during the warm-up ranks what is ready and reports how far the index has got instead of waiting.
+/// Once the warm-up is over — or when it failed, or was never started — a search walks the workspace
+/// and re-embeds changed chunks synchronously, so an edit is indexed even if a watcher event was
+/// missed.
 /// </para>
 /// </summary>
 internal sealed class SemanticIndex(
@@ -60,7 +62,7 @@ internal sealed class SemanticIndex(
     string modelId,
     int inputTokenLimit = EmbeddingLimits.DefaultInputTokenLimit,
     int maxChunks = SemanticSearchSettings.DefaultMaxChunks
-)
+) : IDisposable
 {
     internal const int ChunkLines = SemanticChunks.ChunkLines;
     internal const int MaxChunks = SemanticSearchSettings.DefaultMaxChunks;
@@ -79,9 +81,13 @@ internal sealed class SemanticIndex(
     private readonly int _maxChunks = maxChunks >= 1 ? maxChunks : MaxChunks;
 
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _sync = new(1, 1);
     private readonly List<IndexChunk> _ready = [];
     private readonly List<SemanticSkip> _warmSkips = [];
     private Task? _warm;
+    private SemanticIndexWatcher? _watcher;
+    private int _disposed;
+    private int _watcherReconciles;
     private WarmState _state;
     private int _discovered;
     private SemanticIndexCap? _warmCap;
@@ -96,6 +102,18 @@ internal sealed class SemanticIndex(
 
     /// <summary>The code chunk cap this index was built with.</summary>
     internal int CodeChunkCap => _maxChunks;
+
+    /// <summary>How many watcher reconciles completed; tests wait on this signal.</summary>
+    internal int WatcherReconciles
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _watcherReconciles;
+            }
+        }
+    }
 
     /// <summary>The cache file for a workspace and resolved embeddings model.</summary>
     internal static string CacheFile(string workspaceRoot, string modelId) =>
@@ -215,63 +233,26 @@ internal sealed class SemanticIndex(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            (List<ChunkSource> sources, SemanticIndexCap? cap) = CollectSources(cancellationToken);
-            Dictionary<(string Path, string Digest), float[]> cached = SemanticIndexCache.Load(
-                _cacheFile,
-                _modelId,
-                _inputTokenLimit
-            );
-
-            var chunks = new List<IndexChunk>(sources.Count);
-            var pending = new List<IndexChunk>();
-            var ready = new List<IndexChunk>();
-            foreach (ChunkSource source in sources)
+            await _sync.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
             {
-                if (cached.TryGetValue((source.Path, source.Digest), out float[]? vector))
-                {
-                    var hit = new IndexChunk(source, vector);
-                    chunks.Add(hit);
-                    ready.Add(hit);
-                    continue;
-                }
-
-                var chunk = new IndexChunk(source, []);
-                chunks.Add(chunk);
-                pending.Add(chunk);
-            }
-
-            lock (_gate)
-            {
-                _discovered = sources.Count;
-                _warmCap = cap;
-                _ready.AddRange(ready);
-            }
-
-            for (var offset = 0; offset < pending.Count; offset += BatchSize)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                List<IndexChunk> batch = pending.GetRange(
-                    offset,
-                    Math.Min(BatchSize, pending.Count - offset)
-                );
-                var skipped = new List<SemanticSkip>();
-                await EmbedBatchAsync(client, batch, skipped, onUsage, cancellationToken)
+                StartWatcher(client, cancellationToken);
+                await ReconcileCoreAsync(
+                        client,
+                        onUsage,
+                        cancellationToken,
+                        publishProgress: true,
+                        forceSave: false
+                    )
                     .ConfigureAwait(false);
                 lock (_gate)
                 {
-                    _ready.AddRange(batch.Where(chunk => chunk.Vector.Length > 0));
-                    _warmSkips.AddRange(skipped);
+                    _state = WarmState.Completed;
                 }
             }
-
-            if (pending.Count > 0 || !File.Exists(_cacheFile))
+            finally
             {
-                SaveCache(chunks);
-            }
-
-            lock (_gate)
-            {
-                _state = WarmState.Completed;
+                _sync.Release();
             }
         }
         catch (Exception)
@@ -283,6 +264,106 @@ internal sealed class SemanticIndex(
             {
                 _state = WarmState.Failed;
             }
+        }
+    }
+
+    private async Task<(
+        List<IndexChunk> Chunks,
+        SemanticIndexCap? Cap,
+        List<SemanticSkip> Skipped
+    )> ReconcileCoreAsync(
+        IEmbeddingsClient client,
+        Action<UsageDetails>? onUsage,
+        CancellationToken cancellationToken,
+        bool publishProgress,
+        bool forceSave
+    )
+    {
+        (List<ChunkSource> sources, SemanticIndexCap? cap) = CollectSources(cancellationToken);
+        Dictionary<(string Path, string Digest), float[]> cached = SemanticIndexCache.Load(
+            _cacheFile,
+            _modelId,
+            _inputTokenLimit
+        );
+
+        var chunks = new List<IndexChunk>(sources.Count);
+        var pending = new List<IndexChunk>();
+        var ready = new List<IndexChunk>();
+        foreach (ChunkSource source in sources)
+        {
+            if (cached.TryGetValue((source.Path, source.Digest), out float[]? vector))
+            {
+                var hit = new IndexChunk(source, vector);
+                chunks.Add(hit);
+                ready.Add(hit);
+                continue;
+            }
+
+            var chunk = new IndexChunk(source, []);
+            chunks.Add(chunk);
+            pending.Add(chunk);
+        }
+
+        if (publishProgress)
+        {
+            lock (_gate)
+            {
+                _discovered = sources.Count;
+                _warmCap = cap;
+                _ready.Clear();
+                _warmSkips.Clear();
+                _ready.AddRange(ready);
+            }
+        }
+
+        var skippedChunks = new List<SemanticSkip>();
+        for (var offset = 0; offset < pending.Count; offset += BatchSize)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            List<IndexChunk> batch = pending.GetRange(
+                offset,
+                Math.Min(BatchSize, pending.Count - offset)
+            );
+            var skippedBatch = new List<SemanticSkip>();
+            await EmbedBatchAsync(client, batch, skippedBatch, onUsage, cancellationToken)
+                .ConfigureAwait(false);
+            skippedChunks.AddRange(skippedBatch);
+            if (publishProgress)
+            {
+                lock (_gate)
+                {
+                    _ready.AddRange(batch.Where(chunk => chunk.Vector.Length > 0));
+                    _warmSkips.AddRange(skippedBatch);
+                }
+            }
+        }
+
+        bool needSave = forceSave || pending.Count > 0 || !File.Exists(_cacheFile);
+        if (needSave)
+        {
+            SaveCache(chunks);
+        }
+
+        ApplySnapshot(chunks, cap, skippedChunks, sources.Count);
+        return (chunks, cap, skippedChunks);
+    }
+
+    private void ApplySnapshot(
+        List<IndexChunk> chunks,
+        SemanticIndexCap? cap,
+        List<SemanticSkip> skipped,
+        int discovered
+    )
+    {
+        lock (_gate)
+        {
+            _ready.Clear();
+            _ready.AddRange(chunks.Where(chunk => chunk.Vector.Length > 0));
+            _warmSkips.Clear();
+            _warmSkips.AddRange(skipped);
+            _warmCap = cap;
+            _discovered = discovered;
+            _state = WarmState.Completed;
         }
     }
 
@@ -374,45 +455,179 @@ internal sealed class SemanticIndex(
         CancellationToken cancellationToken
     )
     {
-        (List<ChunkSource> sources, SemanticIndexCap? cap) = CollectSources(cancellationToken);
-        Dictionary<(string Path, string Digest), float[]> cached = SemanticIndexCache.Load(
-            _cacheFile,
-            _modelId,
-            _inputTokenLimit
-        );
-
-        var chunks = new List<IndexChunk>(sources.Count);
-        var pending = new List<IndexChunk>();
-        foreach (ChunkSource source in sources)
+        await _sync.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            if (cached.TryGetValue((source.Path, source.Digest), out float[]? vector))
+            (List<IndexChunk> chunks, SemanticIndexCap? cap, List<SemanticSkip> skipped) =
+                await ReconcileCoreAsync(
+                        client,
+                        onUsage,
+                        cancellationToken,
+                        publishProgress: false,
+                        forceSave: false
+                    )
+                    .ConfigureAwait(false);
+            StartWatcher(client, cancellationToken);
+            return (chunks, cap, skipped);
+        }
+        finally
+        {
+            _sync.Release();
+        }
+    }
+
+    private void StartWatcher(IEmbeddingsClient client, CancellationToken cancellationToken)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_watcher is not null)
             {
-                chunks.Add(new IndexChunk(source, vector));
+                return;
+            }
+        }
+
+        SemanticIndexWatcher watcher;
+        try
+        {
+            watcher = new SemanticIndexWatcher(
+                _root,
+                changed => OnWatched(changed, client, cancellationToken),
+                cancellationToken
+            );
+        }
+        catch (Exception exception)
+            when (exception
+                    is IOException
+                        or UnauthorizedAccessException
+                        or PlatformNotSupportedException
+                        or ArgumentException
+                        or NotSupportedException
+            )
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _watcher is not null)
+            {
+                watcher.Dispose();
+                return;
+            }
+
+            _watcher = watcher;
+        }
+    }
+
+    private void OnWatched(
+        IReadOnlySet<string>? changedPaths,
+        IEmbeddingsClient client,
+        CancellationToken cancellationToken
+    )
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        _ = Task.Run(() => ReconcileFromWatcherAsync(changedPaths, client, cancellationToken));
+    }
+
+    private async Task ReconcileFromWatcherAsync(
+        IReadOnlySet<string>? changedPaths,
+        IEmbeddingsClient client,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            if (!IsWatcherRelevant(changedPaths))
+            {
+                lock (_gate)
+                {
+                    _watcherReconciles++;
+                }
+
+                return;
+            }
+
+            await _sync.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    return;
+                }
+
+                await ReconcileCoreAsync(
+                        client,
+                        onUsage: null,
+                        cancellationToken,
+                        publishProgress: false,
+                        forceSave: true
+                    )
+                    .ConfigureAwait(false);
+                lock (_gate)
+                {
+                    _watcherReconciles++;
+                }
+            }
+            finally
+            {
+                _sync.Release();
+            }
+        }
+        catch (Exception)
+        {
+            // A failed watch reconcile leaves the previous index and cache usable; the next search
+            // rebuilds synchronously and reports the provider reason.
+        }
+    }
+
+    private bool IsWatcherRelevant(IReadOnlySet<string>? changedPaths)
+    {
+        if (changedPaths is null)
+        {
+            return true;
+        }
+
+        foreach (string fullPath in changedPaths)
+        {
+            string relative = Path.GetRelativePath(_root, fullPath).Replace('\\', '/');
+            if (
+                relative is "." or ".."
+                || relative.StartsWith("../", StringComparison.Ordinal)
+                || Path.IsPathRooted(relative)
+            )
+            {
                 continue;
             }
 
-            var chunk = new IndexChunk(source, []);
-            chunks.Add(chunk);
-            pending.Add(chunk);
+            if (Directory.Exists(fullPath) || FileIndex.IsVisibleFile(_root, relative))
+            {
+                return true;
+            }
+
+            lock (_gate)
+            {
+                if (
+                    _ready.Any(chunk =>
+                        chunk.Path == relative
+                        || chunk.Path.StartsWith(relative + "/", StringComparison.Ordinal)
+                    )
+                )
+                {
+                    return true;
+                }
+            }
         }
 
-        var skippedChunks = new List<SemanticSkip>();
-        for (var offset = 0; offset < pending.Count; offset += BatchSize)
-        {
-            List<IndexChunk> batch = pending.GetRange(
-                offset,
-                Math.Min(BatchSize, pending.Count - offset)
-            );
-            await EmbedBatchAsync(client, batch, skippedChunks, onUsage, cancellationToken)
-                .ConfigureAwait(false);
-        }
-
-        if (pending.Count > 0 || !File.Exists(_cacheFile))
-        {
-            SaveCache(chunks);
-        }
-
-        return (chunks, cap, skippedChunks);
+        return false;
     }
 
     /// <summary>
@@ -666,8 +881,36 @@ internal sealed class SemanticIndex(
             _inputTokenLimit,
             chunks
                 .Where(chunk => chunk.Vector.Length > 0)
-                .Select(chunk => (chunk.Path, chunk.Digest, chunk.Vector))
+                .Select(chunk => new CachedChunk(
+                    chunk.Path,
+                    chunk.StartLine,
+                    chunk.EndLine,
+                    chunk.Digest,
+                    chunk.Text,
+                    chunk.Vector
+                ))
         );
+
+    /// <summary>
+    /// Stops the background watcher; searches still work synchronously after disposal. The session
+    /// cancellation token also stops the watcher, so a session never leaves one behind.
+    /// </summary>
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        SemanticIndexWatcher? watcher;
+        lock (_gate)
+        {
+            watcher = _watcher;
+            _watcher = null;
+        }
+
+        watcher?.Dispose();
+    }
 
     private static double Cosine(float[] left, float[] right)
     {
