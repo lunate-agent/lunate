@@ -101,7 +101,20 @@ mount.mkdir(parents=True, exist_ok=True)
 (mount / "baseline-untracked.txt").write_text("", encoding="utf-8")
 trajectory = os.environ.get("FAKE_TRAJECTORY")
 if trajectory is None:
-    trajectory = json.dumps({{"type": "assistant_message", "text": "the key is " + secret}}) + "\\n"
+    trajectory = (
+        json.dumps({{"type": "run_started", "runId": "run_1"}})
+        + "\\n"
+        + json.dumps(
+            {{
+                "type": "usage_updated",
+                "modelId": "example/model",
+                "usage": {{"inputTokenCount": 10, "outputTokenCount": 2}},
+            }}
+        )
+        + "\\n"
+        + json.dumps({{"type": "assistant_message", "text": "the key is " + secret}})
+        + "\\n"
+    )
 (mount / "trajectory.jsonl").write_text(trajectory, encoding="utf-8")
 (mount / "lunate.log").write_text("diagnostic " + secret + "\\n", encoding="utf-8")
 (mount / "lunate-version.txt").write_text(

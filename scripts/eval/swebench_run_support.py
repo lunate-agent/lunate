@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from swebench_budget import describe_balance
+from swebench_infra import TERMINAL_EVENTS, no_session_failure
 from swebench_phases import (
     PHASES,
     count_edit_call,
@@ -743,6 +744,8 @@ def trajectory_totals(
         "recordCostUsd": 0.0,
         "byModel": {},
         "limit": None,
+        "terminalEvent": None,
+        "runStarted": False,
         "editSteps": 0,
         "failedEditSteps": 0,
     }
@@ -757,6 +760,10 @@ def trajectory_totals(
             continue
         event = json.loads(line)
         kind = event.get("type")
+        if kind == "run_started":
+            totals["runStarted"] = True
+        if kind in TERMINAL_EVENTS and totals["terminalEvent"] is None:
+            totals["terminalEvent"] = kind
         if kind == "usage_updated":
             totals["usageRecords"] += 1
             model_id = event.get("modelId")
@@ -1086,10 +1093,75 @@ def build_record(rows: list[dict], expected_head: object = None) -> dict:
     }
 
 
+def row_infrastructure_failure(row: dict) -> dict | None:
+    """The infrastructure failure a row carries, or a row classified as no-session.
+
+    A row written by the current adapter carries ``infraFailure``. An older or hand-written row
+    with an explicit ``steps == 0`` and no failure is the same host loss, so the summary derives it
+    through the one no-session classifier; a row without a step count is not assumed to be zero.
+    The row's model-call lanes, started-run marker, terminal event, limit record and whether it is
+    a completed baseline run are the evidence that classifier reads.
+    """
+    infra = row.get("infraFailure")
+    if isinstance(infra, dict) and infra:
+        return infra
+    steps = row.get("steps")
+    if isinstance(steps, int) and not isinstance(steps, bool):
+        for name in ("decisionSteps", "embeddingCalls"):
+            extra = row.get(name)
+            if isinstance(extra, int) and not isinstance(extra, bool):
+                steps += extra
+    return no_session_failure(
+        steps=steps,
+        run_started=row.get("runStarted"),
+        terminal_event=row.get("terminalEvent"),
+        limit=row.get("limit"),
+        completed=bool(row.get("completed")) and row.get("exitStatus") == "Submitted",
+        source="summary",
+    )
+
+
+def infrastructure_failures(rows: list[dict]) -> list[dict]:
+    """The arm's infrastructure failures, named by instance with their kind and message."""
+    failures: list[dict] = []
+    for row in rows:
+        infra = row_infrastructure_failure(row)
+        if infra is None:
+            continue
+        failure = {
+            "instanceId": row.get("instanceId"),
+            "kind": infra.get("kind"),
+            "message": infra.get("message"),
+        }
+        if infra.get("status") is not None:
+            failure["status"] = infra.get("status")
+        failures.append(failure)
+    return failures
+
+
+def arm_infrastructure_failures(arm: dict) -> list[dict]:
+    """The infrastructure failures an arm report carries, derived from its rows if absent."""
+    recorded = arm.get("infrastructureFailures")
+    if isinstance(recorded, list):
+        return recorded
+    return infrastructure_failures(arm.get("instances") or [])
+
+
 def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     spend_values = [row["spendUsd"] for row in rows if row.get("spendUsd") is not None]
     priced_rows = [row for row in rows if row.get("spendUsd") is not None]
-    resolved = sum(1 for row in rows if row.get("resolved"))
+    infra = infrastructure_failures(rows)
+    infra_ids = {failure["instanceId"] for failure in infra}
+    resolved = sum(
+        1
+        for row in rows
+        if row.get("resolved") and row.get("instanceId") not in infra_ids
+    )
+    unresolved = sum(
+        1
+        for row in rows
+        if not row.get("resolved") and row.get("instanceId") not in infra_ids
+    )
     spend = round(sum(spend_values), 6) if len(priced_rows) == len(rows) else None
     # The priced rows alone: an unknown arm total still says what the cap can be compared with.
     priced_spend = round(sum(spend_values), 6) if spend_values else None
@@ -1118,6 +1190,11 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         "model": model,
         "instances": rows,
         "resolved": resolved,
+        "unresolved": unresolved,
+        # Infrastructure failures are counted apart from resolved and unresolved: a host loss is
+        # not an arm result (#1205).
+        "infrastructureFailureCount": len(infra),
+        "infrastructureFailures": infra,
         # The arm's own attempt count: one row per instance it ran, whatever a per-instance
         # official report says about its own single instance.
         "attempted": len(rows),
@@ -1206,18 +1283,43 @@ def print_overlay_gate(arms: list[dict]) -> dict | None:
             continue
         on_rows = {row["instanceId"]: row for row in on_arm.get("instances") or []}
         off_rows = {row["instanceId"]: row for row in off_arm.get("instances") or []}
+        on_name = on_arm.get("armId") or on_arm["arm"]
+        off_name = off_arm.get("armId") or off_arm["arm"]
+        missing = [
+            {
+                "arm": arm_name,
+                "instanceId": row.get("instanceId"),
+                "kind": (row_infrastructure_failure(row) or {}).get("kind"),
+            }
+            for arm_name, rows in ((on_name, on_rows), (off_name, off_rows))
+            for row in rows.values()
+            if row_infrastructure_failure(row) is not None
+        ]
         shared = sorted(set(on_rows) & set(off_rows))
-        gained = [
-            instance
-            for instance in shared
-            if on_rows[instance].get("resolved") and not off_rows[instance].get("resolved")
-        ]
-        lost = [
-            instance
-            for instance in shared
-            if off_rows[instance].get("resolved") and not on_rows[instance].get("resolved")
-        ]
-        complete = not on_arm.get("failed") and not off_arm.get("failed") and bool(shared)
+        if missing:
+            # A set that lost instances to the host has no verdict to give: name the missing
+            # instances instead of reporting a delta (#1205).
+            gained: list[str] = []
+            lost: list[str] = []
+        else:
+            gained = [
+                instance
+                for instance in shared
+                if on_rows[instance].get("resolved")
+                and not off_rows[instance].get("resolved")
+            ]
+            lost = [
+                instance
+                for instance in shared
+                if off_rows[instance].get("resolved")
+                and not on_rows[instance].get("resolved")
+            ]
+        complete = (
+            not on_arm.get("failed")
+            and not off_arm.get("failed")
+            and bool(shared)
+            and not missing
+        )
         passed = None
         if complete:
             passed = len(gained) >= GATE_REQUIRED_GAIN and len(lost) <= GATE_ALLOWED_LOSS
@@ -1225,12 +1327,16 @@ def print_overlay_gate(arms: list[dict]) -> dict | None:
             {
                 "model": on_arm.get("model"),
                 "tier": on_arm.get("tier"),
-                "onArm": on_arm.get("armId") or on_arm["arm"],
-                "offArm": off_arm.get("armId") or off_arm["arm"],
+                "onArm": on_name,
+                "offArm": off_name,
                 "onResolved": on_arm["resolved"],
                 "offResolved": off_arm["resolved"],
                 "gained": gained,
                 "lost": lost,
+                "infrastructureFailures": missing,
+                "missingInstances": sorted(
+                    {item["instanceId"] for item in missing if item["instanceId"]}
+                ),
                 "verdict": (
                     ("passes" if passed else "fails") if passed is not None else "incomplete"
                 ),
@@ -1275,9 +1381,10 @@ def render_markdown(summary: dict) -> str:
         *head_line,
         "",
         "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Build | Resolved "
-        "| Spend | Steps | In / out tokens | Explore / edit / verify / after-fix "
-        "| Failed edits | Search calls | Wall time | $/resolved | Failures | Status |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Unresolved | Infra failures | Spend | Steps | In / out tokens "
+        "| Explore / edit / verify / after-fix | Failed edits | Search calls | Wall time "
+        "| $/resolved | Failures | Status |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
         spend = "unpriced" if arm["spendUsd"] is None else f"${arm['spendUsd']:.4f}"
@@ -1312,7 +1419,8 @@ def render_markdown(summary: dict) -> str:
         lines.append(
             f"| {name} | `{arm['model']}` | {decision} | {framing} | {tools} | {overlay} "
             f"| {arm['tier']} | {build_cell(arm.get('build'))} | "
-            f"{arm['resolved']}/{arm['total']} | {spend} | {arm.get('steps', 'unknown')} | "
+            f"{arm['resolved']}/{arm['total']} | {arm.get('unresolved', 0)} "
+            f"| {arm.get('infrastructureFailureCount', 0)} | {spend} | {arm.get('steps', 'unknown')} | "
             f"{format_token_pair(arm.get('inputTokens'), arm.get('outputTokens'))} | "
             f"{phase_steps_cell(arm.get('phases'))} | "
             f"{edit_rate_cell(arm.get('failedEditSteps'), arm.get('editSteps'))} | "
@@ -1320,12 +1428,35 @@ def render_markdown(summary: dict) -> str:
             f"{format_seconds(arm.get('seconds'))} | "
             f"{format_usd(arm.get('costPerResolvedUsd'))} | {len(arm['failures'])} | {status} |"
         )
+    infra = summary.get("infraFailure")
+    infra_rows = summary.get("infrastructureFailures") or [
+        {**item, "arm": item.get("arm") or arm.get("armId") or arm["arm"]}
+        for arm in summary.get("arms") or []
+        for item in arm.get("infrastructureFailures") or []
+    ]
     if summary.get("failed"):
-        short = ", ".join(summary.get("shortArms") or []) or "an arm"
+        if summary.get("shortArms"):
+            short = ", ".join(summary.get("shortArms") or []) or "an arm"
+            lines += [
+                "",
+                f"The run failed: {short} attempted fewer instances than the sample of "
+                f"{summary['total']}. This is not a complete comparison.",
+            ]
+        if infra_rows:
+            lines += [
+                "",
+                f"The run is incomplete: {len(infra_rows)} instance(s) ended as infrastructure "
+                "failures.",
+            ]
+    if infra_rows:
+        names = ", ".join(
+            f"`{item.get('instanceId')}` ({item.get('arm') or 'run'})"
+            for item in infra_rows
+        )
         lines += [
             "",
-            f"The run failed: {short} attempted fewer instances than the sample of "
-            f"{summary['total']}. This is not a complete comparison.",
+            f"Infrastructure failures ({len(infra_rows)}): {names}. No result can be read from "
+            "those instances.",
         ]
     # A build that is not the head the run expected is the report's flag, not the run's failure:
     # the numbers are real, they were just produced by another binary (#1166).
@@ -1341,7 +1472,6 @@ def render_markdown(summary: dict) -> str:
             f"The build recorded for {names} is not the expected head `{expected_head}`: those "
             "numbers came from another binary.",
         ]
-    infra = summary.get("infraFailure")
     if infra:
         lines += ["", f"The run stopped on an infrastructure failure: {_infra_text(infra)}."]
     for record in summary.get("balance") or []:
@@ -1494,6 +1624,16 @@ def gate_section(summary: dict) -> list[str]:
             f"| {pair['verdict']} |"
         )
     for pair in gate["pairs"]:
+        missing = pair.get("infrastructureFailures") or []
+        if missing:
+            names = ", ".join(
+                f"`{item['instanceId']}` ({item['arm']})" for item in missing
+            )
+            lines.append("")
+            lines.append(
+                f"No verdict for {pair['onArm']} against {pair['offArm']}: the set holds "
+                f"infrastructure failures on {names}."
+            )
         details = []
         if pair["gained"]:
             details.append(
@@ -1511,8 +1651,8 @@ def gate_section(summary: dict) -> list[str]:
     if gate.get("passed") is None:
         lines += [
             "",
-            "At least one pair is incomplete, so the gate has no verdict: a short or failed arm "
-            "cannot establish the gains the rule asks for.",
+            "At least one pair is incomplete, so the gate has no verdict: a short or failed arm or "
+            "a set holding an infrastructure failure cannot establish the gains the rule asks for.",
         ]
     else:
         verdict = "passes" if gate["passed"] else "fails"

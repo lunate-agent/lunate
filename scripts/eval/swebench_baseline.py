@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 
+from swebench_infra import infra_failure_text, no_session_failure
 from swebench_process import instance_image, run_command, safe, utc_now
 from swebench_pricing import baseline_registry_for
 from swebench_run_support import arm_id, elapsed_seconds, evidence_path
@@ -202,6 +203,18 @@ def run_baseline_instance(
         failure = "official evaluation missing"
     elif not resolved:
         failure = "unresolved"
+    steps = int(stats.get("api_calls") or 0)
+    # mini-swe-agent's trajectory is one JSON result, not an event stream: a zero-call row is
+    # no-session only when the run did not complete, so a completed zero-call row stays an arm
+    # result (#1205).
+    completed_run = (
+        result.returncode == 0
+        and trajectory.is_file()
+        and exit_status == "Submitted"
+    )
+    infra_failure = no_session_failure(steps=steps, completed=completed_run)
+    if infra_failure is not None:
+        failure = infra_failure_text(infra_failure)
     return {
         "instanceId": instance_id,
         "exitCode": result.returncode,
@@ -209,7 +222,7 @@ def run_baseline_instance(
         "hasPatch": bool(submission),
         "resolved": resolved,
         "spendUsd": spend,
-        "steps": int(stats.get("api_calls") or 0),
+        "steps": steps,
         "decisionSteps": 0,
         "framing": None,
         "tools": None,
@@ -222,5 +235,6 @@ def run_baseline_instance(
         "limit": None,
         "exitStatus": exit_status,
         "failure": failure,
+        "infraFailure": infra_failure,
         "workDir": evidence_path(baseline_root, work_root),
     }

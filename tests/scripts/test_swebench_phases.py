@@ -352,6 +352,41 @@ class SwebenchPrintOverlayGateTests(unittest.TestCase):
         self.assertEqual("incomplete", gate["pairs"][0]["verdict"])
         self.assertIsNone(gate["passed"])
 
+    def test_an_infrastructure_failure_in_the_set_refuses_a_verdict(self) -> None:
+        on_rows = [row(f"i{i}", i < 5, 6, phase_counts(2, 2, 1, 1)) for i in range(6)]
+        off_rows = [row(f"i{i}", i < 2, 8, phase_counts(4, 2, 1, 1)) for i in range(6)]
+        for rows in (on_rows, off_rows):
+            rows[2]["steps"] = 0
+            rows[2]["phases"] = None
+            rows[2]["resolved"] = False
+            rows[2]["failure"] = "no session: instance ended with no session (0 steps)"
+            rows[2]["infraFailure"] = {
+                "kind": "no_session",
+                "status": None,
+                "message": "instance ended with no session (0 steps)",
+                "source": "trajectory",
+            }
+        on = paired_arm("frontier-overlay-on", True, on_rows)
+        off = paired_arm("frontier-overlay-off", False, off_rows)
+
+        gate = print_overlay_gate([on, off])
+        markdown = render_markdown(summary([on, off]))
+
+        pair = gate["pairs"][0]
+        self.assertEqual("incomplete", pair["verdict"])
+        self.assertIsNone(gate["passed"])
+        self.assertEqual(["i2"], pair["missingInstances"])
+        self.assertEqual([], pair["gained"])
+        self.assertEqual([], pair["lost"])
+        self.assertEqual(
+            {"frontier-overlay-on", "frontier-overlay-off"},
+            {item["arm"] for item in pair["infrastructureFailures"]},
+        )
+        self.assertIn("No verdict for frontier-overlay-on against frontier-overlay-off", markdown)
+        self.assertIn("`i2`", markdown)
+        self.assertIn("infrastructure failures", markdown)
+        self.assertNotIn("Gained 3", markdown)
+
     def test_a_baseline_arm_is_never_half_of_a_pair(self) -> None:
         baseline = paired_arm("baseline", True, [row("i0", True, 4)])
         baseline["tool"] = "mini-swe-agent"

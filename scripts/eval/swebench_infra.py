@@ -1,12 +1,12 @@
-"""The provider billing/auth wall an instance's own evidence records.
+"""The infrastructure failures an instance's own evidence records.
 
-The harness owns a run's spend, so a provider that refuses to serve is an infrastructure
-failure, not an instance that failed to produce a patch. Nothing here changes what the product
-does: Lunate already ends a run on a 401/402 without retrying, and the card's defect is that the
-harness read that end as an ordinary failed instance. The classification therefore reads the
-evidence the adapter already keeps — the trajectory's ``run_error`` events and the run's
-``lunate: Run failed:`` stderr line — and never a tool's output, so a test suite that prints a 402
-cannot stop a run.
+The harness owns a run's spend and its host, so a provider that refuses to serve, or an instance
+that ends with no session at all, is an infrastructure failure rather than an instance that failed
+to produce a patch. Nothing here changes what the product does: Lunate already ends a run on a
+401/402 without retrying, and a container that never starts a session leaves no trajectory events.
+The classification reads the evidence the adapter already keeps — the trajectory's ``run_error``
+events, the run's ``lunate: Run failed:`` stderr line and whether a session started — and never a
+tool's output, so a test suite that prints a 402 cannot stop a run.
 """
 
 from __future__ import annotations
@@ -16,6 +16,11 @@ import re
 from pathlib import Path
 
 RUN_FAILED = "Run failed:"
+NO_SESSION = "no_session"
+RUN_STARTED = "run_started"
+# A recorded terminal event means the run itself classified the end: a rate limit, model error or
+# budget stop keeps its existing classification, never the no-session one (#1205).
+TERMINAL_EVENTS = ("run_error", "run_finished", "time_limit_reached", "cost_limit_reached")
 
 # The card names 401 and 402: a 401 is the credential, a 402 is the balance. A 429 stays the
 # product's transient retry and is deliberately not here.
@@ -69,6 +74,65 @@ def classify_infra_failure(message: object) -> dict | None:
     return {"kind": kind, "status": status, "message": text}
 
 
+def no_session_failure(
+    *,
+    steps: object,
+    run_started: object = False,
+    terminal_event: object = None,
+    limit: object = None,
+    completed: object = False,
+    source: str = "trajectory",
+) -> dict | None:
+    """The one classification for an instance that ended with no session, or None.
+
+    Every path that can conclude "no session" — the adapter's run classifier, the orchestrator's
+    row reading and summary fallback, and the baseline arm — calls this function; no path keeps
+    its own rule. An instance is no-session only when its run never started: zero model calls, no
+    ``run_started`` event, no terminal event or limit record, and not a completed baseline run. A
+    recorded terminal event or a completed baseline run is never no-session.
+    """
+    if completed or run_started:
+        return None
+    if terminal_event in TERMINAL_EVENTS:
+        return None
+    if isinstance(limit, dict) and limit:
+        return None
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps != 0:
+        return None
+    return {
+        "kind": NO_SESSION,
+        "status": None,
+        "message": "instance ended with no session (0 steps)",
+        "source": source,
+    }
+
+
+def trajectory_no_session_evidence(trajectory: Path) -> dict:
+    """The session evidence one trajectory event stream records for no-session classification."""
+    events = _trajectory_events(trajectory)
+    terminal_event = next(
+        (event.get("type") for event in events if event.get("type") in TERMINAL_EVENTS),
+        None,
+    )
+    return {
+        "steps": sum(1 for event in events if event.get("type") == "usage_updated"),
+        "run_started": any(event.get("type") == RUN_STARTED for event in events),
+        "terminal_event": terminal_event,
+    }
+
+
+def trajectory_steps(trajectory: Path) -> int:
+    """How many ``usage_updated`` records a trajectory carries: one model call each."""
+    return trajectory_no_session_evidence(trajectory)["steps"]
+
+
+def infra_failure_text(failure: dict) -> str:
+    """The row's failure text: a provider wall or the missing session, never `exit 1`."""
+    if failure.get("kind") == NO_SESSION:
+        return f"no session: {failure.get('message') or 'instance ended with no session'}"
+    return f"provider {failure['kind']} error: {failure['message']}"
+
+
 def instance_infra_failure(trajectory: Path, log: Path) -> dict | None:
     """The first provider billing/auth wall the instance's trajectory or log records."""
     for message in _run_error_messages(trajectory):
@@ -82,13 +146,13 @@ def instance_infra_failure(trajectory: Path, log: Path) -> dict | None:
     return None
 
 
-def _run_error_messages(trajectory: Path) -> list[str]:
-    """The ``message`` of each ``run_error`` event, in stream order; a bad line is skipped."""
+def _trajectory_events(trajectory: Path) -> list[dict]:
+    """The parsed trajectory events, in stream order; a bad line is skipped."""
     try:
         text = trajectory.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return []
-    messages = []
+    events = []
     for line in text.splitlines():
         if not line.strip():
             continue
@@ -96,9 +160,18 @@ def _run_error_messages(trajectory: Path) -> list[str]:
             event = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(event, dict) and event.get("type") == "run_error":
-            messages.append(str(event.get("message") or ""))
-    return messages
+        if isinstance(event, dict):
+            events.append(event)
+    return events
+
+
+def _run_error_messages(trajectory: Path) -> list[str]:
+    """The ``message`` of each ``run_error`` event, in stream order; a bad line is skipped."""
+    return [
+        str(event.get("message") or "")
+        for event in _trajectory_events(trajectory)
+        if event.get("type") == "run_error"
+    ]
 
 
 def _run_failed_lines(log: Path) -> list[str]:

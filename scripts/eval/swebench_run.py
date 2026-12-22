@@ -33,6 +33,7 @@ from swebench_run_support import (
     arm_credentials,
     arm_framing,
     arm_id,
+    arm_infrastructure_failures,
     arm_instance_spend,
     arm_print_overlay,
     arm_tool,
@@ -44,6 +45,7 @@ from swebench_run_support import (
     elapsed_seconds,
     embeddings_model_id,
     evidence_path,
+    infrastructure_failures,
     load_definition,
     load_subset,
     official_counts,
@@ -59,7 +61,12 @@ from swebench_run_support import (
 )
 from swebench_baseline import run_baseline_instance
 from swebench_budget import BalanceError, balance_refusal, describe_balance, read_balance
-from swebench_infra import instance_infra_failure
+from swebench_containers import ContainerPreflightError, preflight_containers
+from swebench_infra import (
+    infra_failure_text as failure_text,
+    instance_infra_failure,
+    no_session_failure,
+)
 from swebench_pricing import (
     PricingError,
     declared_role_prices,
@@ -199,8 +206,13 @@ def balance_remaining(definition: dict, provider: str) -> float | None:
 
 
 def infra_failure_text(failure: dict) -> str:
-    """The instance row's failure: the provider's own wall, never `exit 1` or `empty patch`."""
-    return f"provider {failure['kind']} error: {failure['message']}"
+    """The instance row's failure: the provider wall or no session, never `exit 1`."""
+    return failure_text(failure)
+
+
+def is_provider_wall(failure: object) -> bool:
+    """Whether an infrastructure failure is the provider billing/auth wall that stops the arm."""
+    return isinstance(failure, dict) and failure.get("kind") in ("billing", "auth")
 
 
 def collector_preflight_passed(work_root: Path, subset: list[str]) -> bool:
@@ -485,10 +497,19 @@ def read_lunate_row(
     exit_code = int(instance.get("exitCode", returncode))
     has_patch = bool(instance.get("hasPatch"))
     # The adapter records the classification; a run written before it did is classified from the
-    # same evidence here, so an old run tree reads honestly too (#1131).
+    # same evidence here, so an old run tree reads honestly too (#1131). An instance with no
+    # session is an infrastructure failure even when the adapter recorded only exit 2 (#1205).
+    trajectory = run_dir / instance_id / "trajectory.jsonl"
     infra = instance.get("infraFailure") or instance_infra_failure(
-        run_dir / instance_id / "trajectory.jsonl", run_dir / instance_id / "lunate.log"
+        trajectory, run_dir / instance_id / "lunate.log"
     )
+    if infra is None:
+        infra = no_session_failure(
+            steps=totals["usageRecords"],
+            run_started=totals.get("runStarted", False),
+            terminal_event=totals.get("terminalEvent"),
+            limit=totals.get("limit"),
+        )
     failure = instance.get("failure")
     if infra is not None:
         # A provider wall is not an instance that produced no patch, so it replaces the exit code
@@ -526,6 +547,8 @@ def read_lunate_row(
         "editSteps": totals["editSteps"],
         "failedEditSteps": totals["failedEditSteps"],
         "limit": totals.get("limit"),
+        "terminalEvent": totals.get("terminalEvent"),
+        "runStarted": totals.get("runStarted", False),
         "failure": failure,
         "infraFailure": infra,
         "collectorExitCode": instance.get("collectorExitCode"),
@@ -581,8 +604,10 @@ def run_arm(
             "capBasis": "all rows priced",
             "capReached": False,
             "failed": False,
+            "complete": True,
             "shortArms": [],
             "infraFailure": None,
+            "infrastructureFailures": [],
             "balance": definition.get("_balance") or [],
             "expectedHead": definition.get("_expected_head"),
             "hostArchitecture": platform.machine(),
@@ -641,7 +666,7 @@ def run_arm(
         # sample leaves no 0-step rows behind (#1131).
         for model, row in zip(models, rows):
             failure = row.get("infraFailure")
-            if failure:
+            if is_provider_wall(failure):
                 provider = provider_preset(arm_chat_model(model))
                 infra_failure = {
                     "kind": failure.get("kind"),
@@ -697,12 +722,21 @@ def run_arm(
         arm_summary["sampleSize"] = len(subset)
         shortfall = short_sample(arm_summary, len(subset))
         own_infra = infra_failure is not None and infra_failure.get("arm") == arm_id(model)
-        arm_summary["failed"] = shortfall is not None or own_infra
+        infra_rows = arm_summary.get("infrastructureFailures") or []
+        for item in infra_rows:
+            item["arm"] = arm_summary.get("armId") or arm_summary["arm"]
+        arm_summary["failed"] = shortfall is not None or own_infra or bool(infra_rows)
         arm_summary["shortfall"] = shortfall
         if own_infra:
             arm_summary["infraFailure"] = infra_failure
         arms.append(arm_summary)
-    short_arms = [arm.get("armId") or arm["tier"] for arm in arms if arm.get("failed")]
+    short_arms = [arm.get("armId") or arm["tier"] for arm in arms if arm.get("failed") and arm.get("shortfall") is not None]
+    run_infra: list[dict] = []
+    for arm_summary in arms:
+        for item in arm_summary.get("infrastructureFailures") or []:
+            if item not in run_infra:
+                run_infra.append(item)
+    failed = bool(short_arms) or infra_failure is not None or bool(run_infra)
     unpriced: list[str] = []
     for arm_summary in arms:
         for instance_id in arm_summary.get("unpricedInstances") or []:
@@ -726,9 +760,11 @@ def run_arm(
         "unpricedInstances": unpriced,
         "capBasis": "priced rows only" if unpriced else "all rows priced",
         "capReached": cap_reached,
-        "failed": bool(short_arms) or infra_failure is not None,
+        "failed": failed,
+        "complete": not failed,
         "shortArms": short_arms,
         "infraFailure": infra_failure,
+        "infrastructureFailures": run_infra,
         "balance": definition.get("_balance") or [],
         # The head the run expected, so a later merge reads it from the run file rather than from
         # whatever checkout happens to re-merge the arm files.
@@ -770,16 +806,44 @@ def merge(summary_dir: Path, run_id: str) -> dict:
     # them: a re-merge after the run's docs commits still speaks about the build the run measured.
     expected_head = lunate.get("expectedHead") or (baseline or {}).get("expectedHead")
     short_arms = []
+    run_infra: list[dict] = []
     for arm in arms:
         arm["attempted"] = int(arm.get("attempted") or arm.get("total") or 0)
         arm["sampleSize"] = sample
         shortfall = short_sample(arm, sample)
-        arm["failed"] = shortfall is not None or arm.get("infraFailure") is not None
+        rows = arm.get("instances") or []
+        if rows:
+            arm["infrastructureFailures"] = infrastructure_failures(rows)
+            arm["infrastructureFailureCount"] = len(arm["infrastructureFailures"])
+            infra_ids = {item["instanceId"] for item in arm["infrastructureFailures"]}
+            arm["resolved"] = sum(
+                1
+                for row in rows
+                if row.get("resolved") and row.get("instanceId") not in infra_ids
+            )
+            arm["unresolved"] = sum(
+                1
+                for row in rows
+                if not row.get("resolved") and row.get("instanceId") not in infra_ids
+            )
+        arm["infrastructureFailures"] = arm_infrastructure_failures(arm)
+        arm["infrastructureFailureCount"] = len(arm["infrastructureFailures"])
+        for item in arm["infrastructureFailures"]:
+            if item.get("arm") is None:
+                item["arm"] = arm.get("armId") or arm["arm"]
+            if item not in run_infra:
+                run_infra.append(item)
+        arm["failed"] = (
+            shortfall is not None
+            or arm.get("infraFailure") is not None
+            or bool(arm["infrastructureFailures"])
+        )
         arm["shortfall"] = shortfall
         arm["build"] = build_record(arm.get("instances") or [], expected_head)
         if shortfall:
             short_arms.append(arm.get("armId") or arm["tier"])
     infra = lunate.get("infraFailure") or (baseline.get("infraFailure") if baseline else None)
+    failed = bool(short_arms) or infra is not None or bool(run_infra)
     totals = [lunate["totalSpendUsd"]]
     if baseline:
         totals.append(baseline["totalSpendUsd"])
@@ -830,9 +894,11 @@ def merge(summary_dir: Path, run_id: str) -> dict:
             "priced rows only" if unpriced or priced_spend is None else "all rows priced"
         ),
         "capReached": cap_reached,
-        "failed": bool(short_arms) or infra is not None,
+        "failed": failed,
+        "complete": not failed,
         "shortArms": short_arms,
         "infraFailure": infra,
+        "infrastructureFailures": run_infra,
         "balance": merged_balance(lunate, baseline),
         "expectedHead": expected_head,
         "reference": lunate.get("reference"),
@@ -884,6 +950,7 @@ def main(argv: list[str] | None = None) -> int:
     summary_dir.mkdir(parents=True, exist_ok=True)
     failed = False
     infra_failure = None
+    infrastructure_failures_found: list[dict] = []
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
     spends = args.arm in ("lunate", "baseline", "all") and bool(subset)
     if spends:
@@ -911,6 +978,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"swebench-run: {error}", file=sys.stderr)
             return 1
     if spending_models:
+        # A container name left by an earlier run is detected before the sample starts: the check
+        # is local and cheap and stops the run by name and container id instead of failing one
+        # instance mid-sample (#1205).
+        try:
+            preflight_containers(definition, subset, spending_models, work_root)
+        except ContainerPreflightError as error:
+            print(f"swebench-run: {error}", file=sys.stderr)
+            return 1
         # The balance guard asks only the providers this pass spends with, and runs before the
         # collector preflight pulls an image: a provider that cannot cover the cap is the cheapest
         # thing to find out (#1131).
@@ -939,6 +1014,7 @@ def main(argv: list[str] | None = None) -> int:
         previous_spent = arm["totalSpendUsd"]
         failed = failed or bool(arm.get("failed"))
         infra_failure = arm.get("infraFailure") or infra_failure
+        infrastructure_failures_found = arm.get("infrastructureFailures") or infrastructure_failures_found
     else:
         lunate_path = summary_dir / f"{args.run_id}.lunate.json"
         if lunate_path.is_file():
@@ -968,10 +1044,16 @@ def main(argv: list[str] | None = None) -> int:
             )
             failed = failed or bool(arm.get("failed"))
             infra_failure = arm.get("infraFailure") or infra_failure
+            infrastructure_failures_found = (
+                arm.get("infrastructureFailures") or infrastructure_failures_found
+            )
     if args.arm in ("merge", "all"):
         summary = merge(summary_dir, args.run_id)
         failed = failed or bool(summary.get("failed"))
         infra_failure = summary.get("infraFailure") or infra_failure
+        infrastructure_failures_found = (
+            summary.get("infrastructureFailures") or infrastructure_failures_found
+        )
     if failed:
         # A completed-but-failed run exits 1, not the usage error 2. An infrastructure failure
         # names its own wall rather than only the short arm it left behind (#1131).
@@ -981,6 +1063,17 @@ def main(argv: list[str] | None = None) -> int:
                 f"(HTTP {infra_failure.get('status')}) in arm '{infra_failure.get('arm')}' on "
                 f"'{infra_failure.get('instanceId')}': {infra_failure.get('message')}; no further "
                 "instance started and the summary records the run as failed",
+                file=sys.stderr,
+            )
+        elif infrastructure_failures_found:
+            names = ", ".join(
+                f"'{item.get('instanceId')}' ({item.get('arm') or 'run'})"
+                for item in infrastructure_failures_found
+            )
+            print(
+                f"swebench-run: the run is incomplete: {len(infrastructure_failures_found)} "
+                f"instance(s) ended as infrastructure failures: {names}; the summary records it "
+                "as incomplete",
                 file=sys.stderr,
             )
         else:

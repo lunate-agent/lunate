@@ -95,6 +95,23 @@ def table_rows(markdown: str) -> tuple[list[str], list[dict[str, str]]]:
     return columns, rows
 
 
+def clean_docker(root: Path) -> Path:
+    """A fake container engine whose names are all absent, for orchestrator subprocess tests."""
+    script = root / "fake-docker"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "if sys.argv[1:3] == ['container', 'inspect']:\n"
+        "    print('Error response from daemon: No such container: ' + sys.argv[-1],\n"
+        "          file=sys.stderr)\n"
+        "    sys.exit(1)\n"
+        "sys.exit(0)\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
 class StubProvider:
     """A local HTTP endpoint that answers one canned body, so no test reaches a provider."""
 
@@ -1227,6 +1244,63 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
 
         self.assertAlmostEqual(0.0423, row["spendUsd"])
 
+    def run_zero_call_baseline(
+        self, *, exit_status: object, returncode: int, write_trajectory: bool = True
+    ) -> dict:
+        import subprocess
+        from unittest import mock
+
+        model = {"tier": "budget", "id": "opencode-go/deepseek-v4.1-flash"}
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory) / "work"
+            trajectory = work / "baseline" / "budget-alpha__one-1.traj.json"
+            if write_trajectory:
+                trajectory.parent.mkdir(parents=True)
+                info = {
+                    "model_stats": {"instance_cost": 0.1, "api_calls": 0},
+                    "submission": "diff --git a/x b/x\n",
+                }
+                if exit_status is not None:
+                    info["exit_status"] = exit_status
+                trajectory.write_text(json.dumps({"info": info}), encoding="utf-8")
+            completed = subprocess.CompletedProcess(
+                args=[], returncode=returncode, stdout="", stderr=""
+            )
+            with mock.patch.object(
+                swebench_baseline, "run_command", return_value=completed
+            ), mock.patch.object(
+                swebench_baseline,
+                "baseline_counts",
+                return_value={"resolved": 1, "resolvedIds": ["alpha__one-1"]},
+            ):
+                return run_baseline_instance(
+                    self.baseline_definition(), "alpha__one-1", model, work, 10.0
+                )
+
+    def test_a_completed_zero_call_baseline_instance_remains_an_arm_result(self) -> None:
+        row = self.run_zero_call_baseline(exit_status="Submitted", returncode=0)
+        arm = summarize_arm("mini-swe-agent", "budget", "opencode-go/deepseek-v4.1-flash", [row])
+
+        self.assertIsNone(row["infraFailure"])
+        self.assertIsNone(row["failure"])
+        self.assertTrue(row["resolved"])
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(1, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+
+    def test_an_incomplete_zero_call_baseline_instance_is_no_session_infrastructure(self) -> None:
+        row = self.run_zero_call_baseline(exit_status="Error", returncode=0)
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+
+    def test_a_failed_zero_call_baseline_run_without_a_trajectory_is_no_session(self) -> None:
+        row = self.run_zero_call_baseline(exit_status=None, returncode=1, write_trajectory=False)
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+
 
 class SwebenchRunBaselineCountTests(unittest.TestCase):
     """One official report per instance is not an arm: the arm's counts are their sum."""
@@ -1778,6 +1852,55 @@ class SwebenchRunSummaryTests(unittest.TestCase):
         self.assertEqual("all tools", by_name["off-fresh"]["Tools"])
         self.assertEqual("on", by_name["off-fresh"]["Print overlay"])
 
+    def test_no_session_row_is_counted_apart_and_excluded_from_resolved(self) -> None:
+        rows = [
+            {
+                "instanceId": "alpha__one-1",
+                "resolved": True,
+                "spendUsd": 0.1,
+                "steps": 4,
+                "seconds": 10.0,
+                "failure": None,
+            },
+            {
+                "instanceId": "beta__two-2",
+                "resolved": False,
+                "spendUsd": 0.1,
+                "steps": 3,
+                "seconds": 10.0,
+                "failure": "unresolved",
+            },
+            {
+                "instanceId": "gamma__three-3",
+                "resolved": True,
+                "spendUsd": 0.0,
+                "steps": 0,
+                "seconds": 1.0,
+                "failure": "no session: instance ended with no session (0 steps)",
+            },
+        ]
+
+        arm = summarize_arm("lunate", "budget", "opencode-go/model", rows)
+        rendered = render_markdown(
+            {
+                "runId": "run-1",
+                "dataset": "SWE-bench/SWE-bench_Verified",
+                "split": "test",
+                "total": 3,
+                "maxCostUsd": 1.0,
+                "totalSpendUsd": 0.2,
+                "capReached": False,
+                "arms": [arm],
+            }
+        )
+
+        self.assertEqual(1, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(["gamma__three-3"], [item["instanceId"] for item in arm["infrastructureFailures"]])
+        self.assertIn("gamma__three-3", rendered)
+        self.assertIn("Infra failures", rendered)
+
     def test_official_counts_come_from_the_harness_summary(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -1906,21 +2029,22 @@ run_dir = output / value("--run-id")
             ],
             ["--arm", "merge"],
         ]
-        for command in commands:
-            code = swebench_run.main(
-                [
-                    "--config",
-                    str(root / "run.json"),
-                    "--work-dir",
-                    str(root / "work"),
-                    "--summary-dir",
-                    str(root / "summary"),
-                    "--run-id",
-                    "run-build",
-                    *command,
-                ]
-            )
-            self.assertEqual(0, code)
+        with mock.patch.object(swebench_run, "preflight_containers"):
+            for command in commands:
+                code = swebench_run.main(
+                    [
+                        "--config",
+                        str(root / "run.json"),
+                        "--work-dir",
+                        str(root / "work"),
+                        "--summary-dir",
+                        str(root / "summary"),
+                        "--run-id",
+                        "run-build",
+                        *command,
+                    ]
+                )
+                self.assertEqual(0, code)
 
     def test_the_report_prints_the_build_each_arm_ran(self) -> None:
         rows = self.rows("0.9.0+abc1234", "0.9.0+abc1234")
@@ -2143,6 +2267,7 @@ run_dir = output / run_id
             binary.chmod(0o755)
             work = root / "work"
             summary = root / "summary"
+            docker = clean_docker(root)
 
             result = subprocess.run(
                 [
@@ -2162,6 +2287,8 @@ run_dir = output / run_id
                     str(adapter),
                     "--lunate-bin",
                     str(binary),
+                    "--docker",
+                    str(docker),
                 ],
                 capture_output=True,
                 text=True,
@@ -2201,6 +2328,8 @@ run_dir = output / run_id
                     str(adapter),
                     "--lunate-bin",
                     str(binary),
+                    "--docker",
+                    str(docker),
                 ],
                 capture_output=True,
                 text=True,
@@ -2317,6 +2446,7 @@ if "--lunate-home" in args:
             binary.chmod(0o755)
             work = root / "work"
             summary = root / "summary"
+            docker = clean_docker(root)
 
             result = subprocess.run(
                 [
@@ -2336,6 +2466,8 @@ if "--lunate-home" in args:
                     str(adapter),
                     "--lunate-bin",
                     str(binary),
+                    "--docker",
+                    str(docker),
                 ],
                 capture_output=True,
                 text=True,
@@ -2502,6 +2634,8 @@ class SwebenchRunCollectorPreflightTests(unittest.TestCase):
                 str(adapter),
                 "--lunate-bin",
                 str(binary),
+                "--docker",
+                str(clean_docker(root)),
                 *extra,
             ],
             capture_output=True,
@@ -3095,6 +3229,145 @@ class SwebenchRunCapTests(unittest.TestCase):
         self.assertEqual(["baseline"], [item["armId"] for item in arm["arms"]])
 
 
+class SwebenchRunContainerPreflightTests(unittest.TestCase):
+    """A stale container is detected by name, with its id, before the first instance starts."""
+
+    def write_run(self, root: Path, instances: list[str]) -> Path:
+        (root / "instances.txt").write_text(
+            "".join(f"{instance}\n" for instance in instances), encoding="utf-8"
+        )
+        config = root / "run.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "dataset": "SWE-bench/SWE-bench_Verified",
+                    "split": "test",
+                    "instancesFile": "instances.txt",
+                    "limits": {"maxCostUsd": 10, "maxTimeSeconds": 60},
+                    "instanceTimeoutSeconds": 60,
+                    "models": [
+                        {
+                            "tier": "budget",
+                            "id": "opencode-go/deepseek-v4.1-flash",
+                            "credential": "KEY",
+                        }
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        return config
+
+    def fake_docker(self, root: Path, stale: dict[str, str]) -> Path:
+        script = root / "stale-docker"
+        script.write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "stale = " + repr(stale) + "\n"
+            "if sys.argv[1:3] == ['container', 'inspect']:\n"
+            "    name = sys.argv[-1]\n"
+            "    if name in stale:\n"
+            "        print(stale[name])\n"
+            "        sys.exit(0)\n"
+            "    print('Error response from daemon: No such container: ' + name, file=sys.stderr)\n"
+            "    sys.exit(1)\n"
+            "sys.exit(0)\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        return script
+
+    def run_with(self, root: Path, config: Path, docker: Path, calls: list[str]):
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            return {
+                "instanceId": instance_id,
+                "resolved": False,
+                "spendUsd": 0.1,
+                "steps": 2,
+                "seconds": 1.0,
+                "failure": "unresolved",
+            }
+
+        output = io.StringIO()
+        with mock.patch.object(
+            swebench_run, "run_lunate_instance", side_effect=runner
+        ), mock.patch.object(
+            swebench_run, "preflight_collector"
+        ) as collector, contextlib.redirect_stderr(output):
+            code = swebench_run.main(
+                [
+                    "--config",
+                    str(config),
+                    "--work-dir",
+                    str(root / "work"),
+                    "--summary-dir",
+                    str(root),
+                    "--run-id",
+                    "run-1",
+                    "--arm",
+                    "lunate",
+                    "--lunate-bin",
+                    str(root / "lunate"),
+                    "--docker",
+                    str(docker),
+                    "--keep-images",
+                ]
+            )
+        return code, output.getvalue(), collector
+
+    def test_a_stale_container_name_is_reported_with_its_id_before_the_run_starts(self) -> None:
+        from swebench_execution import container_name
+        from swebench_run_support import arm_id
+        from swebench_process import safe
+
+        instances = ["alpha__one-1", "beta__two-2"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+            (root / "lunate").write_bytes(b"x")
+            model = {"tier": "budget", "id": "opencode-go/deepseek-v4.1-flash", "credential": "KEY"}
+            stale_name = container_name("alpha__one-1", f"{arm_id(model)}-{safe('alpha__one-1')}")
+            docker = self.fake_docker(root, {stale_name: "0082e79f1f98592d09e"})
+            calls: list[str] = []
+
+            code, errors, collector = self.run_with(root, config, docker, calls)
+            record = json.loads(
+                (
+                    root
+                    / "work"
+                    / "run-1"
+                    / "preflight"
+                    / "containers"
+                    / "containers.json"
+                ).read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        collector.assert_not_called()
+        self.assertIn("stale container", errors)
+        self.assertIn(stale_name, errors)
+        self.assertIn("0082e79f1f98592d09e", errors)
+        self.assertIn("alpha__one-1", errors)
+        self.assertTrue(record["stale"][0]["stale"])
+        self.assertEqual("0082e79f1f98592d09e", record["stale"][0]["containerId"])
+
+    def test_a_clean_host_passes_and_starts_the_first_instance(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+            (root / "lunate").write_bytes(b"x")
+            docker = self.fake_docker(root, {})
+            calls: list[str] = []
+
+            code, errors, _ = self.run_with(root, config, docker, calls)
+
+        self.assertEqual(0, code, errors)
+        self.assertEqual(instances, calls)
+
+
 class SwebenchRunShortSampleTests(unittest.TestCase):
     """An arm short of the sample must not leave a green run behind."""
 
@@ -3158,9 +3431,11 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
         with mock.patch.object(
             swebench_run, "run_lunate_instance", side_effect=lunate
         ), mock.patch.object(swebench_run, "run_baseline_instance", side_effect=baseline):
-            # The collector preflight is the adapter's and Docker's; these tests replace the
-            # instance runners, so the pre-spend check is replaced with them.
-            with mock.patch.object(swebench_run, "preflight_collector"):
+            # The collector and container preflights are the adapter's and Docker's; these tests
+            # replace the instance runners, so the pre-spend checks are replaced with them.
+            with mock.patch.object(swebench_run, "preflight_collector"), mock.patch.object(
+                swebench_run, "preflight_containers"
+            ):
                 return swebench_run.main(arguments)
 
     def row(self, instance_id: str, spend: object) -> dict:
@@ -3199,6 +3474,59 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
         self.assertTrue(summary["failed"])
         self.assertEqual(["baseline"], summary["shortArms"])
         self.assertIn("failed (1 of 3 instances)", markdown)
+
+    def test_a_run_holding_an_infrastructure_failure_does_not_release_its_hold_as_finished(self) -> None:
+        instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
+        calls: list[str] = []
+
+        def runner(definition, instance_id, model, work_root, remaining):
+            calls.append(instance_id)
+            if instance_id == "beta__two-2":
+                return {
+                    "instanceId": instance_id,
+                    "resolved": False,
+                    "spendUsd": 0.0,
+                    "steps": 0,
+                    "seconds": 1.0,
+                    "failure": "no session: instance ended with no session (0 steps)",
+                    "infraFailure": {
+                        "kind": "no_session",
+                        "status": None,
+                        "message": "instance ended with no session (0 steps)",
+                        "source": "trajectory",
+                    },
+                }
+            return self.row(instance_id, 0.1)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+
+            result = self.run_with(root, config, runner, runner)
+
+            arm = json.loads((root / "run-1.lunate.json").read_text(encoding="utf-8"))
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertEqual(1, result)
+        # The no-session instance is recorded on its own row and the arm continues through the set.
+        self.assertEqual(instances, sorted(set(calls)))
+        self.assertEqual(2 * len(instances), len(calls))
+        self.assertTrue(arm["failed"])
+        self.assertFalse(arm["complete"])
+        self.assertEqual(1, arm["arms"][0]["infrastructureFailureCount"])
+        self.assertTrue(summary["failed"])
+        self.assertFalse(summary["complete"])
+        self.assertEqual(
+            {"beta__two-2"},
+            {item["instanceId"] for item in summary["infrastructureFailures"]},
+        )
+        self.assertEqual(
+            {"lunate", "baseline"},
+            {item["arm"] for item in summary["infrastructureFailures"]},
+        )
+        self.assertIn("The run is incomplete", markdown)
+        self.assertIn("beta__two-2", markdown)
 
     def test_a_complete_run_exits_zero_and_records_no_failed_arm(self) -> None:
         instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
@@ -3606,6 +3934,7 @@ class SwebenchRunProviderFailureTests(unittest.TestCase):
                     mock.patch.object(swebench_run, "run_baseline_instance", side_effect=runner)
                 )
             stack.enter_context(mock.patch.object(swebench_run, "preflight_collector"))
+            stack.enter_context(mock.patch.object(swebench_run, "preflight_containers"))
             variable = str(options.get("credential_variable", "OPENROUTER_API_KEY"))
             if options.get("credential", "test-key") is None:
                 stack.enter_context(self.without_credential(variable))
@@ -4048,7 +4377,128 @@ output = Path(value("--output-dir")) / value("--run-id")
         )
 
         self.assertIsNone(row["infraFailure"])
+        self.assertEqual("run_error", row["terminalEvent"])
         self.assertEqual("exit 1", row["failure"])
+
+    def test_a_recorded_rate_limit_is_not_a_no_session_failure_in_the_summary(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1",
+            (REPOSITORY / "tests" / "fixtures" / "swebench" / "infra" / "rate-limit-429.jsonl")
+            .read_text(encoding="utf-8"),
+        )
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 1
+        )
+
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
+
+    def test_a_zero_step_row_with_a_recorded_limit_is_not_a_no_session_failure(self) -> None:
+        arm = summarize_arm(
+            "lunate",
+            "budget",
+            self.MODEL,
+            [
+                {
+                    "instanceId": "alpha__one-1",
+                    "resolved": False,
+                    "spendUsd": 1.0,
+                    "steps": 0,
+                    "seconds": 1.0,
+                    "limit": {"kind": "cost", "maxCostUsd": 1.0, "spendUsd": 1.0},
+                    "failure": "cost limit (1.0 of 1.0)",
+                }
+            ],
+        )
+
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
+
+    def test_a_zero_step_instance_with_no_session_is_infrastructure(self) -> None:
+        run_dir = self.write_instance("alpha__one-1", "")
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 2
+        )
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+        self.assertFalse(row["resolved"])
+
+    def test_a_no_session_instance_reaches_the_summary_as_infrastructure(self) -> None:
+        run_dir = self.write_instance("alpha__one-1", "")
+        (run_dir / "official-results.json").write_text(
+            json.dumps(
+                {
+                    "resolved_instances": 1,
+                    "unresolved_instances": 0,
+                    "dataset_instances": 1,
+                    "resolved_ids": ["alpha__one-1"],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 2
+        )
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertTrue(row["resolved"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(
+            ["alpha__one-1"],
+            [item["instanceId"] for item in arm["infrastructureFailures"]],
+        )
+        self.assertEqual(1, arm["attempted"])
+
+    def test_a_started_session_without_a_model_call_is_not_no_session(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1", json.dumps({"type": "run_started", "runId": "run_1"}) + "\n"
+        )
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 2
+        )
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertIsNone(row["infraFailure"])
+        self.assertTrue(row["runStarted"])
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(1, arm["unresolved"])
+
+    def test_a_zero_step_row_with_a_started_run_is_not_no_session_in_the_summary(self) -> None:
+        arm = summarize_arm(
+            "lunate",
+            "budget",
+            self.MODEL,
+            [
+                {
+                    "instanceId": "alpha__one-1",
+                    "resolved": False,
+                    "spendUsd": 0.1,
+                    "steps": 0,
+                    "seconds": 1.0,
+                    "runStarted": True,
+                    "failure": "exit 2",
+                }
+            ],
+        )
+
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
 
     def test_an_infrastructure_row_stops_the_arm_after_the_instance_in_flight(self) -> None:
         calls: list[str] = []
@@ -4256,6 +4706,7 @@ class SwebenchRunPricePreflightTests(unittest.TestCase):
                 mock.patch.object(swebench_run, "run_baseline_instance", side_effect=runner)
             )
             stack.enter_context(mock.patch.object(swebench_run, "preflight_collector"))
+            stack.enter_context(mock.patch.object(swebench_run, "preflight_containers"))
             stack.enter_context(contextlib.redirect_stderr(output))
             code = swebench_run.main(arguments)
         return code, output.getvalue(), calls

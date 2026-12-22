@@ -339,9 +339,14 @@ def execute(args: argparse.Namespace) -> int:
             f"trajectory={result['hasTrajectory']}",
             file=sys.stderr,
         )
-        if result.get("infraFailure"):
+        if result.get("infraFailure") and result["infraFailure"].get("kind") in (
+            "billing",
+            "auth",
+        ):
             # A provider billing/auth wall ends the selection here: the instance in flight is
-            # recorded, and no further instance starts (#1131).
+            # recorded, and no further instance starts (#1131). A no-session instance is recorded
+            # on its own row and the selection continues, so the summary can count and name every
+            # host loss (#1205).
             infra_failure = {**result["infraFailure"], "instanceId": instance_id}
             print(
                 f"swebench: provider {infra_failure['kind']} error on {instance_id}: "

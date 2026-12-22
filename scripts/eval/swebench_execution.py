@@ -12,7 +12,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from swebench_infra import instance_infra_failure
+from swebench_infra import (
+    infra_failure_text,
+    instance_infra_failure,
+    no_session_failure,
+    trajectory_no_session_evidence,
+)
 from swebench_support import fail, instance_image, run_command, utc_now
 
 FRAMING_PLACEHOLDER = "{{problem_statement}}"
@@ -210,6 +215,10 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     infra_failure = instance_infra_failure(
         run_dir / "trajectory.jsonl", run_dir / "lunate.log"
     )
+    if infra_failure is None:
+        # No trajectory or no run_started/usage at all is a session that never began, not an arm
+        # result: classify it as infrastructure so the summary counts it apart (#1205).
+        infra_failure = no_session_failure(**trajectory_no_session_evidence(trajectory))
     # The build's own version string carries the commit it was published from, so a run's numbers
     # can be traced to the tool that produced them (#1166). `--version` prints the version first and
     # the resolved home after it, so the build is the first line; a binary that prints nothing
@@ -228,6 +237,9 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         collector_failure = f"patch collector failed (exit {collector_exit})"
         if detail:
             collector_failure += f": {detail}"
+    failure = collector_failure
+    if infra_failure is not None:
+        failure = infra_failure_text(infra_failure)
     return {
         "instanceId": instance_id,
         "image": image,
@@ -242,7 +254,7 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         "lunateVersion": lunate_version,
         "collectorExitCode": collector_exit,
         "collectorTraceback": collector_traceback,
-        "failure": collector_failure,
+        "failure": failure,
         "infraFailure": infra_failure,
         "container": name,
         "containerClientExit": client_code,
