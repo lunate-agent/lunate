@@ -4362,7 +4362,48 @@ output = Path(value("--output-dir")) / value("--run-id")
         )
 
         self.assertIsNone(row["infraFailure"])
+        self.assertEqual("run_error", row["terminalEvent"])
         self.assertEqual("exit 1", row["failure"])
+
+    def test_a_recorded_rate_limit_is_not_a_no_session_failure_in_the_summary(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1",
+            (REPOSITORY / "tests" / "fixtures" / "swebench" / "infra" / "rate-limit-429.jsonl")
+            .read_text(encoding="utf-8"),
+        )
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 1
+        )
+
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
+
+    def test_a_zero_step_row_with_a_recorded_limit_is_not_a_no_session_failure(self) -> None:
+        arm = summarize_arm(
+            "lunate",
+            "budget",
+            self.MODEL,
+            [
+                {
+                    "instanceId": "alpha__one-1",
+                    "resolved": False,
+                    "spendUsd": 1.0,
+                    "steps": 0,
+                    "seconds": 1.0,
+                    "limit": {"kind": "cost", "maxCostUsd": 1.0, "spendUsd": 1.0},
+                    "failure": "cost limit (1.0 of 1.0)",
+                }
+            ],
+        )
+
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
 
     def test_a_zero_step_instance_with_no_session_is_infrastructure(self) -> None:
         run_dir = self.write_instance("alpha__one-1", "")

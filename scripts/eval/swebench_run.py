@@ -542,6 +542,7 @@ def read_lunate_row(
         "editSteps": totals["editSteps"],
         "failedEditSteps": totals["failedEditSteps"],
         "limit": totals.get("limit"),
+        "terminalEvent": totals.get("terminalEvent"),
         "failure": failure,
         "infraFailure": infra,
         "collectorExitCode": instance.get("collectorExitCode"),
