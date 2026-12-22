@@ -44,29 +44,27 @@ public sealed record ApprovalPromptModel(
     /// <summary>No: a stray Space denies, the same outcome as a stray Enter.</summary>
     public const int DefaultSelected = 1;
 
-    private readonly int _selected = DefaultSelected;
-
     /// <summary>
     /// The index of the selected choice over <c>[y]es</c>, <c>[n]o</c>, <c>[a]lways this session</c>.
     /// Out-of-range values wrap, so the selection is always one of the three.
     /// </summary>
     public int Selected
     {
-        get => _selected;
-        init => _selected = Wrap(value);
-    }
+        get => field;
+        init => field = Wrap(value);
+    } = DefaultSelected;
 
     /// <summary>Whether the panel also shows the key legend; <c>?</c> sets it, and it decides nothing.</summary>
     public bool ShowLegend { get; init; }
 
     /// <summary>The choice a move or Space would act on, in display order.</summary>
-    public ApprovalChoice Selection => ChoiceAt(_selected);
+    public ApprovalChoice Selection => ChoiceAt(Selected);
 
     /// <summary>Moves the selection by <paramref name="delta"/> choices, wrapping at both ends.</summary>
-    public ApprovalPromptModel Move(int delta) => this with { Selected = _selected + delta };
+    public ApprovalPromptModel Move(int delta) => this with { Selected = Selected + delta };
 
     /// <summary>The decision the selected choice stands for (Space activates it).</summary>
-    public ApprovalChoice Activate() => ChoiceAt(_selected);
+    public ApprovalChoice Activate() => ChoiceAt(Selected);
 
     /// <summary>True for a bare Up or Down: the only keys that move the selection.</summary>
     public bool Moves(KeyEvent key)
