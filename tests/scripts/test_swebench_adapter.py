@@ -697,6 +697,29 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertEqual("billing", run["infraFailure"]["kind"])
         self.assertEqual("alpha__one-1", run["infraFailure"]["instanceId"])
 
+    def test_no_session_instance_is_an_infrastructure_failure_not_an_arm_result(self) -> None:
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-no-session",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_EXIT="2", FAKE_TRAJECTORY="", FAKE_COLLECTOR_LOG=""
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        run = json.loads((self.run_root("run-no-session") / "run.json").read_text())
+        row = run["instances"][0]
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+        self.assertFalse(row["hasTrajectory"])
+
     def test_a_402_starts_no_further_instance(self) -> None:
         trajectory = json.dumps(
             {

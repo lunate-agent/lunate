@@ -107,7 +107,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code, relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, a provider `infraFailure` when the instance hit a billing/auth wall, official evaluation command and exit code, redaction count, and the selection's own `infraFailure`. |
+| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code, relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, an `infraFailure` when the instance hit a provider billing/auth wall or ended with no session (`kind: "no_session"`), official evaluation command and exit code, redaction count, and the selection's own provider `infraFailure`. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -125,6 +125,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 | `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
 | `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the definition names — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog` or `registry`; no record is written for a model the pre-flight refused). |
+| `preflight/containers/` | The run's container-name pre-flight: `containers.json` naming each Lunate arm and instance, the container name it will use, the container id when a stale container already holds that name, and `stale` for each hit. |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -427,6 +428,13 @@ that spend. Run `1044-frontier-baseline` started with `$2.46` left of a `$60` ba
 on `HTTP 402` refusals and wrote a completed summary: 14 instances with 0 steps and `exit 1`, all of
 them the same wall. Two checks close that gap, and neither is a product change.
 
+**Before the first instance**, `swebench_run.py` also checks the container name each Lunate arm and
+instance will use against the container engine (`preflight/containers/containers.json`). A container
+already holding that name — a stale container left by an earlier run — stops the run nonzero naming
+the container name, its container id, the arm and the instance, before any sample instance starts or
+any image is pulled for one. A clean host passes and starts the sample. The record lists every
+checked instance and its computed name.
+
 **Before the first instance**, `swebench_run.py` asks each provider the run's arms spend with for its
 remaining balance or quota, with the arm's own credential by name. The endpoint is data in the run
 definition (`providerBalance`): OpenRouter's `GET https://openrouter.ai/api/v1/credits`, a dollar
@@ -443,9 +451,19 @@ own error: a run that cannot certify its balance is the run this check exists to
 `preflight/balance/balance.json`; the summary carries the same records and prints them.
 
 **During the run**, each instance's own evidence decides whether a failure is the agent's or the
-provider's: a `run_error` in `trajectory.jsonl` or the `lunate: Run failed:` line in `lunate.log`
+host's: a `run_error` in `trajectory.jsonl` or the `lunate: Run failed:` line in `lunate.log`
 that names `HTTP 401` (kind `auth`), `HTTP 402` (kind `billing`) or a provider quota/billing message
-(kind `billing`) is an infrastructure failure, not an instance that produced no patch. Tool output
+(kind `billing`) is an infrastructure failure, not an instance that produced no patch. An instance
+that ends with no session — no trajectory, no `run_started` and no terminal run error or limit
+event — is an infrastructure failure with kind `no_session`: the adapter and orchestrator record it
+on its row, the arm summary counts it apart from `resolved` and `unresolved` in
+`infrastructureFailureCount` and names it in `infrastructureFailures`, it is excluded from the
+arm's resolved count, and `summary.md` names it. A recorded rate limit or budget stop keeps its
+existing classification. A run holding an infrastructure failure reports `complete: false` and
+`failed: true`, prints that it is incomplete, and exits nonzero, so a host-side hold is not
+released as finished while the set is incomplete. The paired print-overlay gate refuses a set that
+holds an infrastructure failure: its verdict is `incomplete`, no gain or loss is reported, and the
+gate section names the missing instances and the arm that held each. Tool output
 and the rest of the log are not evidence: a test suite that prints a 402 cannot stop a run. The
 instance's row carries the provider's message instead of `exit 1` or `empty patch`, the arm stops
 after the instance in flight — no further instance starts, so the rest of the sample leaves no

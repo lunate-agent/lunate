@@ -33,6 +33,23 @@ EVAL = REPOSITORY / "eval" / "swebench"
 MODEL = "opencode-go/deepseek-v4.1-flash"
 
 
+def clean_docker(root: Path) -> Path:
+    """A fake container engine whose names are all absent, for orchestrator subprocess tests."""
+    script = root / "fake-docker"
+    script.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        "if sys.argv[1:3] == ['container', 'inspect']:\n"
+        "    print('Error response from daemon: No such container: ' + sys.argv[-1],\n"
+        "          file=sys.stderr)\n"
+        "    sys.exit(1)\n"
+        "sys.exit(0)\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return script
+
+
 def definition(arms: list[dict], cap: float = 4.0) -> dict:
     return {
         "dataset": "SWE-bench/SWE-bench_Verified",
@@ -546,6 +563,8 @@ if "--lunate-home" in args:
                     str(adapter),
                     "--lunate-bin",
                     str(binary),
+                    "--docker",
+                    str(clean_docker(root)),
                 ],
                 capture_output=True,
                 text=True,
@@ -615,6 +634,8 @@ if "--lunate-home" in args:
                     str(adapter),
                     "--lunate-bin",
                     str(binary),
+                    "--docker",
+                    str(clean_docker(root)),
                 ],
                 capture_output=True,
                 text=True,
@@ -759,6 +780,8 @@ run_dir = output / run_id
                     str(adapter),
                     "--lunate-bin",
                     str(binary),
+                    "--docker",
+                    str(clean_docker(root)),
                 ],
                 capture_output=True,
                 text=True,

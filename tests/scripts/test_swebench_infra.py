@@ -1,11 +1,18 @@
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
 
-from swebench_infra import classify_infra_failure, instance_infra_failure  # noqa: E402
+from swebench_infra import (  # noqa: E402
+    classify_infra_failure,
+    instance_infra_failure,
+    no_session_failure,
+    trajectory_steps,
+)
 
 FIXTURES = REPOSITORY / "tests" / "fixtures" / "swebench" / "infra"
 
@@ -69,6 +76,55 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
                 FIXTURES / "missing.jsonl", FIXTURES / "tool-failure-402.log"
             )
         )
+
+
+    def test_an_empty_trajectory_is_a_no_session_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            trajectory = Path(directory) / "trajectory.jsonl"
+            trajectory.write_text("", encoding="utf-8")
+
+            failure = no_session_failure(trajectory, trajectory_steps(trajectory))
+
+        self.assertEqual("no_session", failure["kind"])
+        self.assertIn("no session", failure["message"])
+
+    def test_a_missing_trajectory_is_a_no_session_failure(self) -> None:
+        failure = no_session_failure(Path("/nonexistent/trajectory.jsonl"), 0)
+
+        self.assertEqual("no_session", failure["kind"])
+
+    def test_a_run_started_without_a_model_call_or_terminal_event_is_no_session(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            trajectory = Path(directory) / "trajectory.jsonl"
+            trajectory.write_text(
+                '{"type": "run_started", "runId": "run_1"}\n', encoding="utf-8"
+            )
+
+            failure = no_session_failure(trajectory, trajectory_steps(trajectory))
+
+        self.assertEqual("no_session", failure["kind"])
+
+    def test_a_rate_limit_run_error_keeps_its_classification(self) -> None:
+        trajectory = FIXTURES / "rate-limit-429.jsonl"
+
+        self.assertIsNone(no_session_failure(trajectory, trajectory_steps(trajectory)))
+
+    def test_a_session_with_usage_is_not_no_session(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            trajectory = Path(directory) / "trajectory.jsonl"
+            trajectory.write_text(
+                json.dumps(
+                    {
+                        "type": "usage_updated",
+                        "usage": {"inputTokenCount": 1, "outputTokenCount": 1},
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+
+            self.assertEqual(1, trajectory_steps(trajectory))
+            self.assertIsNone(no_session_failure(trajectory, trajectory_steps(trajectory)))
 
 
 if __name__ == "__main__":
