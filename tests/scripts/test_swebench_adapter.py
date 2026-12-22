@@ -720,6 +720,32 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertIn("no session", row["failure"])
         self.assertFalse(row["hasTrajectory"])
 
+    def test_a_started_session_without_a_model_call_is_not_no_session(self) -> None:
+        trajectory = json.dumps({"type": "run_started", "runId": "run_1"}) + "\n"
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-started-no-call",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_EXIT="2",
+                FAKE_TRAJECTORY=trajectory,
+                FAKE_COLLECTOR_LOG="",
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        run = json.loads((self.run_root("run-started-no-call") / "run.json").read_text())
+        row = run["instances"][0]
+        self.assertIsNone(row["infraFailure"])
+        self.assertEqual(2, row["exitCode"])
+        self.assertNotIn("no session", str(row.get("failure") or ""))
+
     def test_a_402_starts_no_further_instance(self) -> None:
         trajectory = json.dumps(
             {

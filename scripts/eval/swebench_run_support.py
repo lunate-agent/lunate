@@ -745,6 +745,7 @@ def trajectory_totals(
         "byModel": {},
         "limit": None,
         "terminalEvent": None,
+        "runStarted": False,
         "editSteps": 0,
         "failedEditSteps": 0,
     }
@@ -759,6 +760,8 @@ def trajectory_totals(
             continue
         event = json.loads(line)
         kind = event.get("type")
+        if kind == "run_started":
+            totals["runStarted"] = True
         if kind in TERMINAL_EVENTS and totals["terminalEvent"] is None:
             totals["terminalEvent"] = kind
         if kind == "usage_updated":
@@ -1096,11 +1099,14 @@ def row_infrastructure_failure(row: dict) -> dict | None:
     A row written by the current adapter carries ``infraFailure``. An older or hand-written row
     with an explicit ``steps == 0`` and no failure is the same host loss, so the summary derives it
     from the row's own step count; a row without a step count is not assumed to be zero. A row whose
-    evidence records a terminal event — a run error or a limit — keeps its existing classification.
+    evidence records a started run or a terminal event — a run error or a limit — keeps its existing
+    classification.
     """
     infra = row.get("infraFailure")
     if isinstance(infra, dict) and infra:
         return infra
+    if row.get("runStarted"):
+        return None
     if row.get("terminalEvent") in TERMINAL_EVENTS:
         return None
     limit = row.get("limit")

@@ -93,7 +93,7 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
 
         self.assertEqual("no_session", failure["kind"])
 
-    def test_a_run_started_without_a_model_call_or_terminal_event_is_no_session(self) -> None:
+    def test_a_run_started_without_a_model_call_or_terminal_event_is_not_no_session(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             trajectory = Path(directory) / "trajectory.jsonl"
             trajectory.write_text(
@@ -102,7 +102,7 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
 
             failure = no_session_failure(trajectory, trajectory_steps(trajectory))
 
-        self.assertEqual("no_session", failure["kind"])
+        self.assertIsNone(failure)
 
     def test_a_rate_limit_run_error_keeps_its_classification(self) -> None:
         trajectory = FIXTURES / "rate-limit-429.jsonl"

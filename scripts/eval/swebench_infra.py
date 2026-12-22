@@ -17,6 +17,7 @@ from pathlib import Path
 
 RUN_FAILED = "Run failed:"
 NO_SESSION = "no_session"
+RUN_STARTED = "run_started"
 # A recorded terminal event means the run itself classified the end: a rate limit, model error or
 # budget stop keeps its existing classification, never the no-session one (#1205).
 TERMINAL_EVENTS = ("run_error", "run_finished", "time_limit_reached", "cost_limit_reached")
@@ -76,13 +77,18 @@ def classify_infra_failure(message: object) -> dict | None:
 def no_session_failure(trajectory: Path, steps: int) -> dict | None:
     """The classification for an instance that ended with no session, or None.
 
-    Only a zero-step instance whose own stream records no terminal event counts: a trajectory with
-    ``run_started`` but no model call and no end, or no trajectory at all. A recorded ``run_error``
-    or limit event keeps its existing classification so a rate limit is never read as a host loss.
+    Only a zero-step instance whose own stream records neither a started run nor a terminal event
+    counts: no trajectory at all, or one with no ``run_started`` and no ``run_error`` or limit
+    event. A trajectory that records ``run_started``, or a recorded ``run_error`` or limit event,
+    keeps its existing classification so a started session or a rate limit is never read as a host
+    loss.
     """
     if steps != 0:
         return None
-    if _trajectory_has_terminal_event(trajectory):
+    events = _trajectory_events(trajectory)
+    if any(event.get("type") == RUN_STARTED for event in events):
+        return None
+    if any(event.get("type") in TERMINAL_EVENTS for event in events):
         return None
     return {
         "kind": NO_SESSION,
@@ -134,10 +140,6 @@ def _trajectory_events(trajectory: Path) -> list[dict]:
         if isinstance(event, dict):
             events.append(event)
     return events
-
-
-def _trajectory_has_terminal_event(trajectory: Path) -> bool:
-    return any(event.get("type") in TERMINAL_EVENTS for event in _trajectory_events(trajectory))
 
 
 def _run_error_messages(trajectory: Path) -> list[str]:

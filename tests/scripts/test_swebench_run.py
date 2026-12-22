@@ -4416,6 +4416,45 @@ output = Path(value("--output-dir")) / value("--run-id")
         self.assertIn("no session", row["failure"])
         self.assertFalse(row["resolved"])
 
+    def test_a_started_session_without_a_model_call_is_not_no_session(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1", json.dumps({"type": "run_started", "runId": "run_1"}) + "\n"
+        )
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 2
+        )
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertIsNone(row["infraFailure"])
+        self.assertTrue(row["runStarted"])
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(1, arm["unresolved"])
+
+    def test_a_zero_step_row_with_a_started_run_is_not_no_session_in_the_summary(self) -> None:
+        arm = summarize_arm(
+            "lunate",
+            "budget",
+            self.MODEL,
+            [
+                {
+                    "instanceId": "alpha__one-1",
+                    "resolved": False,
+                    "spendUsd": 0.1,
+                    "steps": 0,
+                    "seconds": 1.0,
+                    "runStarted": True,
+                    "failure": "exit 2",
+                }
+            ],
+        )
+
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
+
     def test_an_infrastructure_row_stops_the_arm_after_the_instance_in_flight(self) -> None:
         calls: list[str] = []
 
