@@ -16,7 +16,7 @@ from swebench_infra import (
     infra_failure_text,
     instance_infra_failure,
     no_session_failure,
-    trajectory_steps,
+    trajectory_no_session_evidence,
 )
 from swebench_support import fail, instance_image, run_command, utc_now
 
@@ -218,7 +218,7 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     if infra_failure is None:
         # No trajectory or no run_started/usage at all is a session that never began, not an arm
         # result: classify it as infrastructure so the summary counts it apart (#1205).
-        infra_failure = no_session_failure(trajectory, trajectory_steps(trajectory))
+        infra_failure = no_session_failure(**trajectory_no_session_evidence(trajectory))
     # The build's own version string carries the commit it was published from, so a run's numbers
     # can be traced to the tool that produced them (#1166). `--version` prints the version first and
     # the resolved home after it, so the build is the first line; a binary that prints nothing

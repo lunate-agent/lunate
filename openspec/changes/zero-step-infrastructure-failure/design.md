@@ -37,13 +37,15 @@ not report the owning container id when a stale container prevents creation.
 
 ## Decisions
 
-- **No session means no run started, not merely zero usage.** The adapters already keep the
-  trajectory. A missing/empty trajectory or one with no `run_started` event and no terminal event
-  (`run_error`, `run_finished`, `time_limit_reached`, `cost_limit_reached`) is a no-session failure.
-  This distinguishes the #1154 host failures (no session at all) from a recorded rate-limit or
-  limit stop that must keep its existing classification, as the existing benchmark-harness
-  requirement demands. A baseline row with zero `api_calls` and no trajectory result is classified
-  the same way.
+- **One classification function decides no-session for every path.** `no_session_failure` in
+  `swebench_infra.py` is called by the adapter/run row classifier, the summary fallback and the
+  baseline arm; no path keeps its own rule. A row is no-session only if no run started: no
+  `run_started`, no model call (zero steps/usage) and no terminal event (`run_error`,
+  `run_finished`, `time_limit_reached`, `cost_limit_reached`). A recorded terminal event or a
+  completed baseline run is never no-session. This distinguishes the #1154 host failures (no
+  session at all) from a recorded rate-limit or limit stop and a completed zero-call baseline run
+  that must keep their existing classification, as the existing benchmark-harness requirement
+  demands.
 - **Kind `no_session` is per row; the top-level `infraFailure` stays the provider wall.** Existing
   billing/auth stops keep their top-level shape and arm stop. A no-session row is recorded on its
   own row and in the arm's `infrastructureFailures` list/count; the arm continues through the

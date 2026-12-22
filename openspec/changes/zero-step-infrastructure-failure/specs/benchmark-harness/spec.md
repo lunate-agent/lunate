@@ -2,14 +2,18 @@
 
 ### Requirement: An instance with no session is an infrastructure failure
 
-An instance that ends with no session — no trajectory, no `run_started` event and no terminal
-event recording a run error or limit — SHALL be classified as an infrastructure failure with kind
-`no_session`, not as an arm result. Its instance row SHALL carry that `infraFailure`, its failure
-text SHALL name the missing session rather than `exit 1` or `empty patch`, and the adapter's
-`run.json` SHALL record the same classification. A baseline instance whose trajectory records zero
-model calls and no completed run SHALL be classified the same way. An instance whose own stream
-records a terminal `run_error` or limit event SHALL keep its existing classification, so a rate
-limit or budget stop is not read as a no-session host failure.
+An instance that ends with no session — its run never started: no `run_started` event, no model
+call and no terminal event recording a run error or limit — SHALL be classified as an
+infrastructure failure with kind `no_session`, not as an arm result. One classification function
+SHALL decide no-session for every path — the summary fallback, the run's row classifier and the
+baseline arm — and no path SHALL keep its own rule. A recorded terminal event or a completed
+baseline run SHALL never be classified as no-session. Its instance row SHALL carry that
+`infraFailure`, its failure text SHALL name the missing session rather than `exit 1` or
+`empty patch`, and the adapter's `run.json` SHALL record the same classification. A baseline
+instance whose trajectory records zero model calls and no completed run SHALL be classified the
+same way. An instance whose own stream records a terminal `run_error` or limit event SHALL keep
+its existing classification, so a rate limit or budget stop is not read as a no-session host
+failure.
 
 The arm and run summaries SHALL count infrastructure failures apart from resolved and unresolved:
 each arm SHALL carry `resolved`, `unresolved` and an `infrastructureFailureCount` plus the named
@@ -28,12 +32,24 @@ SHALL name the missing instances and the arm that held each.
 
 #### Scenario: A no-session instance is counted apart and excluded from resolved
 
-- **GIVEN** an arm whose rows include one resolved instance, one unresolved instance and one
-  instance with no session and zero steps
-- **WHEN** the orchestrator summarizes the arm and renders the report
-- **THEN** the arm reports one resolved, one unresolved and one infrastructure failure, its
-  `infrastructureFailures` names the no-session instance, its resolved count excludes it, and
-  `summary.md` names it
+- **GIVEN** an arm whose rows include one resolved instance, one unresolved instance and one row
+  read from an instance with no session and zero steps
+- **WHEN** the orchestrator reads the row, summarizes the arm and renders the report
+- **THEN** the row carries the `no_session` infrastructure failure, the arm reports one resolved,
+  one unresolved and one infrastructure failure, its `infrastructureFailures` names the no-session
+  instance, its resolved count excludes it, and `summary.md` names it
+
+#### Scenario: A started session is not a no-session failure
+
+- **GIVEN** an instance whose trajectory records `run_started` and no model call or terminal event
+- **WHEN** the orchestrator records and summarizes the instance
+- **THEN** it is not classified as `no_session` and remains an unresolved arm result
+
+#### Scenario: A completed baseline run is not a no-session failure
+
+- **GIVEN** a baseline instance whose run completed with zero model calls and an empty patch
+- **WHEN** the baseline arm records and summarizes the instance
+- **THEN** it is not classified as `no_session` and remains an arm result
 
 #### Scenario: A recorded race limit is not a no-session failure
 

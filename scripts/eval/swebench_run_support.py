@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from swebench_budget import describe_balance
-from swebench_infra import NO_SESSION, TERMINAL_EVENTS
+from swebench_infra import TERMINAL_EVENTS, no_session_failure
 from swebench_phases import (
     PHASES,
     count_edit_call,
@@ -1094,33 +1094,31 @@ def build_record(rows: list[dict], expected_head: object = None) -> dict:
 
 
 def row_infrastructure_failure(row: dict) -> dict | None:
-    """The infrastructure failure a row carries, or a zero-step row classified as no-session.
+    """The infrastructure failure a row carries, or a row classified as no-session.
 
     A row written by the current adapter carries ``infraFailure``. An older or hand-written row
     with an explicit ``steps == 0`` and no failure is the same host loss, so the summary derives it
-    from the row's own step count; a row without a step count is not assumed to be zero. A row whose
-    evidence records a started run or a terminal event — a run error or a limit — keeps its existing
-    classification.
+    through the one no-session classifier; a row without a step count is not assumed to be zero.
+    The row's model-call lanes, started-run marker, terminal event, limit record and whether it is
+    a completed baseline run are the evidence that classifier reads.
     """
     infra = row.get("infraFailure")
     if isinstance(infra, dict) and infra:
         return infra
-    if row.get("runStarted"):
-        return None
-    if row.get("terminalEvent") in TERMINAL_EVENTS:
-        return None
-    limit = row.get("limit")
-    if isinstance(limit, dict) and limit:
-        return None
     steps = row.get("steps")
-    if isinstance(steps, int) and not isinstance(steps, bool) and steps == 0:
-        return {
-            "kind": NO_SESSION,
-            "status": None,
-            "message": "instance ended with no session (0 steps)",
-            "source": "summary",
-        }
-    return None
+    if isinstance(steps, int) and not isinstance(steps, bool):
+        for name in ("decisionSteps", "embeddingCalls"):
+            extra = row.get(name)
+            if isinstance(extra, int) and not isinstance(extra, bool):
+                steps += extra
+    return no_session_failure(
+        steps=steps,
+        run_started=row.get("runStarted"),
+        terminal_event=row.get("terminalEvent"),
+        limit=row.get("limit"),
+        completed=bool(row.get("completed")) and row.get("exitStatus") == "Submitted",
+        source="summary",
+    )
 
 
 def infrastructure_failures(rows: list[dict]) -> list[dict]:

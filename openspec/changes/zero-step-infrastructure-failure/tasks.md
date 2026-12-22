@@ -9,6 +9,9 @@
 - [x] 1.2 Add tests in `tests/scripts/test_swebench_run.py` proving a no-session row is counted
       separately from resolved and unresolved, excluded from an arm's resolved count, named in
       `summary.json` and `summary.md`, and makes the run report incomplete and exit nonzero.
+- [x] 1.3 Unify no-session classification in one function called by the row classifier, summary
+      fallback and baseline arm, with tests for a production row-to-summary flow, a started session
+      and a completed baseline run.
 
 ## 2. Gate refusal on an infrastructure-failure set
 

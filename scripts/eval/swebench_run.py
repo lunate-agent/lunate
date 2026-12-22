@@ -503,8 +503,13 @@ def read_lunate_row(
     infra = instance.get("infraFailure") or instance_infra_failure(
         trajectory, run_dir / instance_id / "lunate.log"
     )
-    if infra is None and totals["usageRecords"] == 0:
-        infra = no_session_failure(trajectory, 0)
+    if infra is None:
+        infra = no_session_failure(
+            steps=totals["usageRecords"],
+            run_started=totals.get("runStarted", False),
+            terminal_event=totals.get("terminalEvent"),
+            limit=totals.get("limit"),
+        )
     failure = instance.get("failure")
     if infra is not None:
         # A provider wall is not an instance that produced no patch, so it replaces the exit code

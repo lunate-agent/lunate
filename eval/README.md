@@ -454,12 +454,14 @@ own error: a run that cannot certify its balance is the run this check exists to
 host's: a `run_error` in `trajectory.jsonl` or the `lunate: Run failed:` line in `lunate.log`
 that names `HTTP 401` (kind `auth`), `HTTP 402` (kind `billing`) or a provider quota/billing message
 (kind `billing`) is an infrastructure failure, not an instance that produced no patch. An instance
-that ends with no session — no trajectory, no `run_started` and no terminal run error or limit
-event — is an infrastructure failure with kind `no_session`: the adapter and orchestrator record it
-on its row, the arm summary counts it apart from `resolved` and `unresolved` in
-`infrastructureFailureCount` and names it in `infrastructureFailures`, it is excluded from the
-arm's resolved count, and `summary.md` names it. A recorded rate limit or budget stop keeps its
-existing classification. A run holding an infrastructure failure reports `complete: false` and
+that ends with no session — its run never started: no trajectory or `run_started`, no model call
+and no terminal run error or limit event — is an infrastructure failure with kind `no_session`.
+One classification function decides no-session for every path (the adapter's row classifier, the
+summary fallback and the baseline arm), so a recorded terminal event or a completed baseline run is
+never no-session. The adapter and orchestrator record it on its row, the arm summary counts it
+apart from `resolved` and `unresolved` in `infrastructureFailureCount` and names it in
+`infrastructureFailures`, it is excluded from the arm's resolved count, and `summary.md` names it.
+A recorded rate limit or budget stop keeps its existing classification. A run holding an infrastructure failure reports `complete: false` and
 `failed: true`, prints that it is incomplete, and exits nonzero, so a host-side hold is not
 released as finished while the set is incomplete. The paired print-overlay gate refuses a set that
 holds an infrastructure failure: its verdict is `incomplete`, no gain or loss is reported, and the

@@ -11,6 +11,7 @@ from swebench_infra import (  # noqa: E402
     classify_infra_failure,
     instance_infra_failure,
     no_session_failure,
+    trajectory_no_session_evidence,
     trajectory_steps,
 )
 
@@ -83,13 +84,15 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
             trajectory = Path(directory) / "trajectory.jsonl"
             trajectory.write_text("", encoding="utf-8")
 
-            failure = no_session_failure(trajectory, trajectory_steps(trajectory))
+            failure = no_session_failure(**trajectory_no_session_evidence(trajectory))
 
         self.assertEqual("no_session", failure["kind"])
         self.assertIn("no session", failure["message"])
 
     def test_a_missing_trajectory_is_a_no_session_failure(self) -> None:
-        failure = no_session_failure(Path("/nonexistent/trajectory.jsonl"), 0)
+        failure = no_session_failure(
+            **trajectory_no_session_evidence(Path("/nonexistent/trajectory.jsonl"))
+        )
 
         self.assertEqual("no_session", failure["kind"])
 
@@ -100,14 +103,14 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
                 '{"type": "run_started", "runId": "run_1"}\n', encoding="utf-8"
             )
 
-            failure = no_session_failure(trajectory, trajectory_steps(trajectory))
+            failure = no_session_failure(**trajectory_no_session_evidence(trajectory))
 
         self.assertIsNone(failure)
 
     def test_a_rate_limit_run_error_keeps_its_classification(self) -> None:
         trajectory = FIXTURES / "rate-limit-429.jsonl"
 
-        self.assertIsNone(no_session_failure(trajectory, trajectory_steps(trajectory)))
+        self.assertIsNone(no_session_failure(**trajectory_no_session_evidence(trajectory)))
 
     def test_a_session_with_usage_is_not_no_session(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -124,7 +127,12 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
             )
 
             self.assertEqual(1, trajectory_steps(trajectory))
-            self.assertIsNone(no_session_failure(trajectory, trajectory_steps(trajectory)))
+            self.assertIsNone(
+                no_session_failure(**trajectory_no_session_evidence(trajectory))
+            )
+
+    def test_a_completed_baseline_run_is_never_no_session(self) -> None:
+        self.assertIsNone(no_session_failure(steps=0, completed=True))
 
 
 if __name__ == "__main__":

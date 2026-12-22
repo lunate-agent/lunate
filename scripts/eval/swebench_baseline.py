@@ -212,7 +212,7 @@ def run_baseline_instance(
         and trajectory.is_file()
         and exit_status == "Submitted"
     )
-    infra_failure = None if completed_run else no_session_failure(trajectory, steps)
+    infra_failure = no_session_failure(steps=steps, completed=completed_run)
     if infra_failure is not None:
         failure = infra_failure_text(infra_failure)
     return {

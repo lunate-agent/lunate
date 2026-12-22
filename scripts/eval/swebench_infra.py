@@ -74,33 +74,56 @@ def classify_infra_failure(message: object) -> dict | None:
     return {"kind": kind, "status": status, "message": text}
 
 
-def no_session_failure(trajectory: Path, steps: int) -> dict | None:
-    """The classification for an instance that ended with no session, or None.
+def no_session_failure(
+    *,
+    steps: object,
+    run_started: object = False,
+    terminal_event: object = None,
+    limit: object = None,
+    completed: object = False,
+    source: str = "trajectory",
+) -> dict | None:
+    """The one classification for an instance that ended with no session, or None.
 
-    Only a zero-step instance whose own stream records neither a started run nor a terminal event
-    counts: no trajectory at all, or one with no ``run_started`` and no ``run_error`` or limit
-    event. A trajectory that records ``run_started``, or a recorded ``run_error`` or limit event,
-    keeps its existing classification so a started session or a rate limit is never read as a host
-    loss.
+    Every path that can conclude "no session" — the adapter's run classifier, the orchestrator's
+    row reading and summary fallback, and the baseline arm — calls this function; no path keeps
+    its own rule. An instance is no-session only when its run never started: zero model calls, no
+    ``run_started`` event, no terminal event or limit record, and not a completed baseline run. A
+    recorded terminal event or a completed baseline run is never no-session.
     """
-    if steps != 0:
+    if completed or run_started:
         return None
-    events = _trajectory_events(trajectory)
-    if any(event.get("type") == RUN_STARTED for event in events):
+    if terminal_event in TERMINAL_EVENTS:
         return None
-    if any(event.get("type") in TERMINAL_EVENTS for event in events):
+    if isinstance(limit, dict) and limit:
+        return None
+    if isinstance(steps, bool) or not isinstance(steps, int) or steps != 0:
         return None
     return {
         "kind": NO_SESSION,
         "status": None,
         "message": "instance ended with no session (0 steps)",
-        "source": "trajectory",
+        "source": source,
+    }
+
+
+def trajectory_no_session_evidence(trajectory: Path) -> dict:
+    """The session evidence one trajectory event stream records for no-session classification."""
+    events = _trajectory_events(trajectory)
+    terminal_event = next(
+        (event.get("type") for event in events if event.get("type") in TERMINAL_EVENTS),
+        None,
+    )
+    return {
+        "steps": sum(1 for event in events if event.get("type") == "usage_updated"),
+        "run_started": any(event.get("type") == RUN_STARTED for event in events),
+        "terminal_event": terminal_event,
     }
 
 
 def trajectory_steps(trajectory: Path) -> int:
     """How many ``usage_updated`` records a trajectory carries: one model call each."""
-    return sum(1 for event in _trajectory_events(trajectory) if event.get("type") == "usage_updated")
+    return trajectory_no_session_evidence(trajectory)["steps"]
 
 
 def infra_failure_text(failure: dict) -> str:

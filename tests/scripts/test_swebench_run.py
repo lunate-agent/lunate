@@ -1279,10 +1279,15 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
 
     def test_a_completed_zero_call_baseline_instance_remains_an_arm_result(self) -> None:
         row = self.run_zero_call_baseline(exit_status="Submitted", returncode=0)
+        arm = summarize_arm("mini-swe-agent", "budget", "opencode-go/deepseek-v4.1-flash", [row])
 
         self.assertIsNone(row["infraFailure"])
         self.assertIsNone(row["failure"])
         self.assertTrue(row["resolved"])
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual([], arm["infrastructureFailures"])
+        self.assertEqual(1, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
 
     def test_an_incomplete_zero_call_baseline_instance_is_no_session_infrastructure(self) -> None:
         row = self.run_zero_call_baseline(exit_status="Error", returncode=0)
@@ -1872,12 +1877,6 @@ class SwebenchRunSummaryTests(unittest.TestCase):
                 "steps": 0,
                 "seconds": 1.0,
                 "failure": "no session: instance ended with no session (0 steps)",
-                "infraFailure": {
-                    "kind": "no_session",
-                    "status": None,
-                    "message": "instance ended with no session (0 steps)",
-                    "source": "trajectory",
-                },
             },
         ]
 
@@ -4431,6 +4430,36 @@ output = Path(value("--output-dir")) / value("--run-id")
         self.assertEqual("no_session", row["infraFailure"]["kind"])
         self.assertIn("no session", row["failure"])
         self.assertFalse(row["resolved"])
+
+    def test_a_no_session_instance_reaches_the_summary_as_infrastructure(self) -> None:
+        run_dir = self.write_instance("alpha__one-1", "")
+        (run_dir / "official-results.json").write_text(
+            json.dumps(
+                {
+                    "resolved_instances": 1,
+                    "unresolved_instances": 0,
+                    "dataset_instances": 1,
+                    "resolved_ids": ["alpha__one-1"],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 2
+        )
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertTrue(row["resolved"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(
+            ["alpha__one-1"],
+            [item["instanceId"] for item in arm["infrastructureFailures"]],
+        )
+        self.assertEqual(1, arm["attempted"])
 
     def test_a_started_session_without_a_model_call_is_not_no_session(self) -> None:
         run_dir = self.write_instance(
