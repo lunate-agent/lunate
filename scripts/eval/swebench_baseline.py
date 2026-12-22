@@ -204,7 +204,15 @@ def run_baseline_instance(
     elif not resolved:
         failure = "unresolved"
     steps = int(stats.get("api_calls") or 0)
-    infra_failure = no_session_failure(trajectory, steps)
+    # mini-swe-agent's trajectory is one JSON result, not an event stream: a zero-call row is
+    # no-session only when the run did not complete, so a completed zero-call row stays an arm
+    # result (#1205).
+    completed_run = (
+        result.returncode == 0
+        and trajectory.is_file()
+        and exit_status == "Submitted"
+    )
+    infra_failure = None if completed_run else no_session_failure(trajectory, steps)
     if infra_failure is not None:
         failure = infra_failure_text(infra_failure)
     return {

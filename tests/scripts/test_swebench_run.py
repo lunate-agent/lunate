@@ -1244,7 +1244,9 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
 
         self.assertAlmostEqual(0.0423, row["spendUsd"])
 
-    def test_a_zero_call_baseline_instance_is_no_session_infrastructure(self) -> None:
+    def run_zero_call_baseline(
+        self, *, exit_status: object, returncode: int, write_trajectory: bool = True
+    ) -> dict:
         import subprocess
         from unittest import mock
 
@@ -1252,20 +1254,18 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory) / "work"
             trajectory = work / "baseline" / "budget-alpha__one-1.traj.json"
-            trajectory.parent.mkdir(parents=True)
-            trajectory.write_text(
-                json.dumps(
-                    {
-                        "info": {
-                            "model_stats": {"instance_cost": 0.1, "api_calls": 0},
-                            "exit_status": "Submitted",
-                            "submission": "",
-                        }
-                    }
-                ),
-                encoding="utf-8",
+            if write_trajectory:
+                trajectory.parent.mkdir(parents=True)
+                info = {
+                    "model_stats": {"instance_cost": 0.1, "api_calls": 0},
+                    "submission": "diff --git a/x b/x\n",
+                }
+                if exit_status is not None:
+                    info["exit_status"] = exit_status
+                trajectory.write_text(json.dumps({"info": info}), encoding="utf-8")
+            completed = subprocess.CompletedProcess(
+                args=[], returncode=returncode, stdout="", stderr=""
             )
-            completed = subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
             with mock.patch.object(
                 swebench_baseline, "run_command", return_value=completed
             ), mock.patch.object(
@@ -1273,9 +1273,25 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
                 "baseline_counts",
                 return_value={"resolved": 1, "resolvedIds": ["alpha__one-1"]},
             ):
-                row = run_baseline_instance(
+                return run_baseline_instance(
                     self.baseline_definition(), "alpha__one-1", model, work, 10.0
                 )
+
+    def test_a_completed_zero_call_baseline_instance_remains_an_arm_result(self) -> None:
+        row = self.run_zero_call_baseline(exit_status="Submitted", returncode=0)
+
+        self.assertIsNone(row["infraFailure"])
+        self.assertIsNone(row["failure"])
+        self.assertTrue(row["resolved"])
+
+    def test_an_incomplete_zero_call_baseline_instance_is_no_session_infrastructure(self) -> None:
+        row = self.run_zero_call_baseline(exit_status="Error", returncode=0)
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+
+    def test_a_failed_zero_call_baseline_run_without_a_trajectory_is_no_session(self) -> None:
+        row = self.run_zero_call_baseline(exit_status=None, returncode=1, write_trajectory=False)
 
         self.assertEqual("no_session", row["infraFailure"]["kind"])
         self.assertIn("no session", row["failure"])
