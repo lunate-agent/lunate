@@ -35,7 +35,7 @@ SHALL name the missing instances and the arm that held each.
   `infrastructureFailures` names the no-session instance, its resolved count excludes it, and
   `summary.md` names it
 
-#### Scenario: A recorded race limit is not a no-session failure
+#### Scenario: A recorded rate limit is not a no-session failure
 
 - **GIVEN** an instance whose trajectory records `run_started` and a terminal `run_error` carrying
   `HTTP 429` with no usage record
