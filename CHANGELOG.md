@@ -8,6 +8,39 @@ Notable changes to Lunate, one section per release. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
+### Changed
+
+- A recursive file watcher keeps the `semantic_search` index current while a session runs: edits, creates, deletes and renames re-embed only the changed or new chunks and update the cache in the background. (#1198).
+
+- `semantic_search` now chunks code files by their symbols and structural regions — brace-delimited declarations and Python indentation-delimited definitions — instead of fixed 40-line windows, while Markdown sections and bounded text chunks are unchanged. (#1198).
+
+- The `semantic_search` index cache is now a SQLite database under the user state root; `lunate index status` and `lunate index clear` report and clear it as before. (#1198).
+
+- The approval prompt's selection now wraps to one of `yes`, `no` or `always this session` when an out-of-range choice is applied, and an MCP server's tool exposure overrides match listed tool names by exact case, reporting any override that names no listed tool (#1199).
+
+- The distribution runbook now states that the nightly is expected to be red on the `channel manifests`
+  and `generated docs regions` steps between a release and the channel pull request that fills its
+  manifests and README line, which clears it (#1204).
+
+### Fixed
+
+- A SWE-bench instance that ends with no session is now reported as an infrastructure failure in
+  the run summary and its report, counted apart from resolved and unresolved instances, instead of
+  as a capability loss (#1206).
+
+- The SWE-bench comparison gate refuses to give a verdict on a set containing an infrastructure
+  failure and names the missing instances, and a run holding one reports incomplete and exits
+  nonzero (#1206).
+
+- A stale container name left by an earlier run is detected before the sample starts and reported
+  with its container id, rather than surfacing as a per-instance failure mid-run (#1206).
+
+### Development
+
+- The changelog assembler accepts `### Development` fragments and emits their entries after `### Fixed`, so eval and dev-tooling changes no longer fail the changelog gate (#1203).
+
 ## [0.11.0] - 2026-12-16
 
 ### Added
