@@ -485,7 +485,7 @@ The current run definition is pinned in `eval/swebench/`:
 
 | File | Contents |
 | --- | --- |
-| `instances.txt` | The fixed 50-instance sample: every 10th id in lexicographic order of the 500-instance Verified test split (indices 0, 10, …, 490), the rule in its header. |
+| `instances.txt` | The fixed 100-instance sample: every 5th id in lexicographic order of the 500-instance Verified test split (indices 0, 5, …, 495), a superset of the prior 50-instance sample and the 27 instances the #1154 runs compared, with the rule in its header. |
 | `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, the providers' balance endpoints (`providerBalance`), and the committed baseline's version, alias and price registry. |
 | `frontier.json` | The frontier comparison's definition, in the shape of `run.json`: the #1044 Lunate arm `semantic-search-off` and the mini-swe-agent baseline on `opencode-go/gpt-6-luna`, over the 27-instance sample the run's evidence records (`runs/1044-frontier-luna/instances.txt`), with `providerBalance` for opencode-go (its quota endpoint) and the baseline alias's price pinned in the definition. |
 | `print-overlay.json` | The `-p` overlay's ADR-0048 gate, in the shape of `run.json`: four Lunate arms — the `printOverlay` row on and off, each on `opencode-go/gpt-6-luna` and on the budget model `opencode-go/deepseek-v4.1-flash` — over the 27-instance sample `runs/1044-frontier-luna/instances.txt` names, under one $7.50 cap, with the opencode-go quota endpoint, `semanticSearch: "off"` on every arm, and the `1044-frontier-framed` line (16 of 24 at 479 steps, with its per-phase steps) as the `reference` the report prints. |
@@ -495,7 +495,7 @@ The current run definition is pinned in `eval/swebench/`:
 The committed `summary.json` and `summary.md` are the record of the five-instance run
 `rerun-624-bosgame-2` made under the previous definition; that definition is kept with its evidence
 under `runs/rerun-624-bosgame-2/definition/`, so the numbers can still be read against the
-definition that produced them. A run of the pinned 50-instance definition writes its own summary
+definition that produced them. A run of the pinned 100-instance definition writes its own summary
 and its evidence under `runs/<run-id>/`.
 
 The #1044 frontier comparison ran from a config on the run host, outside this repository, which
@@ -593,7 +593,11 @@ asks for first rather than a verification; and the steps left after it are `afte
 counts therefore add up to the arm's steps. The gate pairs an on arm with the off arm of the same
 model and tier, compares only the instances both arms ran, counts what the on arm gained and lost,
 and passes a pair only with at least three gains and no more than one loss (ADR-0048 decision 6); a
-short or failed arm leaves its pair without a verdict. A definition may name the `reference` line
+short or failed arm leaves its pair without a verdict. Beside each pair's gained and lost counts
+the report carries a paired McNemar result over the shared instances: the two-sided exact binomial
+p-value below 25 discordant pairs and the continuity-corrected chi-square p-value at 25 or more.
+When one arm ran fewer instances than the other, the test uses only the intersection and the report
+names the omitted instances. A definition may name the `reference` line
 the comparison is read against — its name, resolved count, steps and phase steps — and the report
 prints it there, because a `-p` overlay is measured against the unframed arm while the line it
 reproduces (`1044-frontier-framed` for the print overlay) is the reference, never the base. Every

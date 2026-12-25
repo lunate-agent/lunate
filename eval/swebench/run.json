@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "dataset": "SWE-bench/SWE-bench_Verified",
   "split": "test",
-  "selection": "Every 10th instance id in lexicographic order of the 500-instance Verified test split (indices 0, 10, 20, ..., 490).",
+  "selection": "Every 5th instance id in lexicographic order of the 500-instance Verified test split (indices 0, 5, 10, ..., 495).",
   "instancesFile": "instances.txt",
   "models": [
     {
