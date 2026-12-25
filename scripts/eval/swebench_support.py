@@ -236,6 +236,29 @@ def copy_lunate_home(source: Path, run_root: Path) -> None:
             (destination / name).write_bytes(candidate.read_bytes())
 
 
+def home_has_local_model(source: Path) -> bool:
+    """Whether the prepared home binds a model to a local/custom endpoint.
+
+    A home whose ``models.json`` entry names an ``endpoint`` runs a local arm: the product sends
+    its placeholder credential to the foreign endpoint, so no credential reference and no forwarded
+    key are needed.
+    """
+    path = source / "models.json"
+    if not path.is_file():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    models = data.get("models") if isinstance(data, dict) else None
+    return any(
+        isinstance(entry, dict)
+        and isinstance(entry.get("endpoint"), str)
+        and bool(entry["endpoint"].strip())
+        for entry in models or []
+    )
+
+
 def home_credentials(source: Path) -> list[str]:
     """Every ``env:NAME`` credential reference the prepared home names, sorted, deduplicated.
 
@@ -346,8 +369,15 @@ def check_binary(path_text: str) -> Path:
     return path
 
 
-def forwarded_environment(names: list[str]) -> dict[str, str]:
-    selected = names or [name for name in PROVIDER_ENV if os.environ.get(name)]
+def forwarded_environment(names: list[str], *, allow_empty: bool = False) -> dict[str, str]:
+    """Resolve the named provider credential variables by environment.
+
+    ``allow_empty`` is the local-endpoint shape: a prepared home that binds a local model endpoint
+    names no credential reference, so no key is needed and none is forwarded.
+    """
+    selected = names if names else (
+        [] if allow_empty else [name for name in PROVIDER_ENV if os.environ.get(name)]
+    )
     values: dict[str, str] = {}
     for name in selected:
         value = os.environ.get(name)
@@ -357,7 +387,7 @@ def forwarded_environment(names: list[str]) -> dict[str, str]:
                 "(or pass a different --env NAME)"
             )
         values[name] = value
-    if not values:
+    if not values and not allow_empty:
         fail(
             "no provider credential is set; set one of "
             + ", ".join(PROVIDER_ENV)

@@ -30,6 +30,7 @@ from swebench_run_support import (
     decision_model_id,
     declared_pricing,
     embeddings_model_id,
+    is_local_arm,
     model_pricing,
 )
 
@@ -72,18 +73,25 @@ def embeddings_catalog_price(model_id: str, catalog_path: Path = MODELS) -> dict
     return None
 
 
-def lunate_price(model: dict) -> dict | None:
+def lunate_price(model: dict, definition: dict | None = None) -> dict | None:
     """The lane rates the harness charges one Lunate arm's chat tokens at, or None.
 
     A definition's own entry wins over the embedded catalog, so an operator can price a model the
     shipped catalog does not carry. The arm's ``main`` entry is read too: a decision arm names its
-    chat model there.
+    chat model there. A local arm's endpoint is not a hosted provider, so when the catalog carries
+    no entry its zero-price registry entry is the rate the run accounts at.
     """
-    return (
-        declared_pricing(model, f"arm '{arm_id(model)}'")
-        or declared_pricing(model.get("main"), f"arm '{arm_id(model)}' (main)")
-        or catalog_price(arm_chat_model(model))
+    declared = declared_pricing(model, f"arm '{arm_id(model)}'") or declared_pricing(
+        model.get("main"), f"arm '{arm_id(model)}' (main)"
     )
+    if declared is not None:
+        return declared
+    catalog = catalog_price(arm_chat_model(model))
+    if catalog is not None:
+        return catalog
+    if is_local_arm(model):
+        return local_registry_price(definition, arm_chat_model(model))
+    return None
 
 
 def declared_role_prices(model: dict) -> dict[str, dict]:
@@ -129,9 +137,8 @@ def read_registry(definition: dict) -> dict:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
-def registry_price(registry: dict, alias: str) -> dict | None:
-    """A registry entry as lane rates in US dollars per million tokens, or None when unpriced."""
-    entry = registry.get(alias)
+def _registry_lanes(entry: object, *, allow_zero: bool) -> dict | None:
+    """One registry entry as lane rates, refusing an all-zero entry unless zero is wanted."""
     if not isinstance(entry, dict):
         return None
     lanes = {
@@ -139,10 +146,21 @@ def registry_price(registry: dict, alias: str) -> dict | None:
         for lane, key in REGISTRY_KEYS.items()
         if isinstance(entry.get(key), (int, float)) and not isinstance(entry[key], bool)
     }
-    # mini-swe-agent raises on a call priced 0, so an all-zero entry cannot price the arm.
-    if not lanes or not any(lanes.values()):
+    if not lanes or (not allow_zero and not any(lanes.values())):
         return None
     return lanes
+
+
+def registry_price(registry: dict, alias: str) -> dict | None:
+    """A registry entry as lane rates in US dollars per million tokens, or None when unpriced."""
+    # mini-swe-agent raises on a call priced 0, so an all-zero entry cannot price the arm.
+    return _registry_lanes(registry.get(alias), allow_zero=False)
+
+
+def local_registry_price(definition: dict | None, model_id: str) -> dict | None:
+    """A local arm's zero-price registry entry, where an all-zero rate is a valid price."""
+    registry = read_registry(definition or {})
+    return _registry_lanes(registry.get(model_id), allow_zero=True)
 
 
 def pinned_registry_entry(alias: str, rates: dict, existing: object) -> dict:
@@ -228,34 +246,51 @@ def price_records(definition: dict, models: list[dict] | None = None) -> list[di
             )
             continue
         declared = declared_role_prices(model)
-        records.append(_lunate_record(model, "chat", arm_chat_model(model), declared.get("chat")))
+        records.append(
+            _lunate_record(definition, model, "chat", arm_chat_model(model), declared.get("chat"))
+        )
         if decision_model_id(model) is not None:
             records.append(
                 _lunate_record(
-                    model, "decision", decision_model_id(model), declared.get("decision")
+                    definition,
+                    model,
+                    "decision",
+                    decision_model_id(model),
+                    declared.get("decision"),
                 )
             )
         if embeddings_model_id(model) is not None:
             records.append(
                 _lunate_record(
-                    model, "embeddings", embeddings_model_id(model), declared.get("embeddings")
+                    definition,
+                    model,
+                    "embeddings",
+                    embeddings_model_id(model),
+                    declared.get("embeddings"),
                 )
             )
     return records
 
 
-def _lunate_record(model: dict, role: str, model_id: str, declared: dict | None) -> dict:
+def _lunate_record(
+    definition: dict, model: dict, role: str, model_id: str, declared: dict | None
+) -> dict:
     """One Lunate role's record: the rate the definition states for it, else the catalog's.
 
     The chat rate is the one ``lunate_price`` resolves — the arm's own ``pricing`` entry or a
     decision arm's ``main`` one — so the record names the rate the run charges and a price stated
-    on ``main`` never reads as a model with no price at all.
+    on ``main`` never reads as a model with no price at all. A local arm's chat model with no
+    catalog entry resolves from the run's registry, where its all-zero entry is the committed zero
+    price.
     """
     rates = declared
     source = "definition" if declared is not None else "catalog"
     if rates is None:
         price_of = embeddings_catalog_price if role == "embeddings" else catalog_price
         rates = price_of(model_id)
+    if rates is None and role == "chat" and is_local_arm(model):
+        rates = local_registry_price(definition, model_id)
+        source = "registry"
     return {
         "arm": arm_id(model),
         "tool": "lunate",

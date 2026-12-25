@@ -124,6 +124,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 | `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
+| `preflight/endpoint/` | The run's local-endpoint pre-flight: `endpoint.json` with each local arm's endpoint and whether it answered before the first instance, and the infrastructure-failure reason when it did not. |
 | `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the definition names — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog` or `registry`; no record is written for a model the pre-flight refused). |
 | `preflight/containers/` | The run's container-name pre-flight: `containers.json` naming each Lunate arm and instance, the container name it will use, the container id when a stale container already holds that name, and `stale` for each hit. |
 
@@ -355,6 +356,36 @@ infrastructure failure, not an ordinary failed instance. The arm's spend is `met
 `cost_usd` field, so no API-price table entry is needed for it and the price pre-flight accepts
 the arm without a registry price.
 
+### The local-model arm
+
+A definition may point a Lunate arm at an OpenAI-compatible endpoint on the local network instead
+of a hosted provider, so open models can be measured with no API cost. The committed
+`eval/swebench/local.json` is the config for Lemonade on Wall-E serving `qwen4`: its arm names
+`id: "openai/qwen4"`, `baseUrl: "http://wall-e:8000/api/v1"`, `apiFamily: "openai-chat"` and
+`contextWindow: 131072`, and carries no `credential` field. The endpoint URL and model id live only
+in that config (and the model's registry entry), and the declared window is used because a local
+server does not always advertise one for sizes and compaction.
+
+The orchestrator validates a local arm by its endpoint, API family and positive context window, and
+refuses a local arm that carries a credential field. It prepares the arm's home as `settings.json`
+plus a schema-2 `models.json` entry carrying the endpoint, wire id, API family, declared context
+window, tool support and zero pricing, with no credential reference; the product then reaches the
+foreign endpoint through its existing no-real-key path. The adapter also allows such a home to run
+with no forwarded credential. `eval/swebench/litellm-models.json` carries the local model id with
+zero cost lanes, so the price pre-flight accepts it and the report charges its tokens at zero while
+still reporting tokens and steps.
+
+Before the first instance starts, the orchestrator probes each local endpoint with a short HTTP GET
+and records the result under `preflight/endpoint/endpoint.json`. Any HTTP response counts as
+reachable; a connection refusal, DNS failure or timeout stops the run nonzero as an infrastructure
+failure naming the arm and endpoint, starts no instance and writes no instance row or summary. Run
+the local arm with:
+
+```bash
+python3 scripts/eval/swebench_run.py --config eval/swebench/local.json --arm lunate \
+  --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
+```
+
 ### The decision arm
 
 A run definition may name a decision arm: a `main` chat model with a `decision` model advising it.
@@ -430,7 +461,8 @@ A model's price resolves in this order:
    decision arm's chat model is the one its `main` entry names, so an entry there is the chat price.
 2. The embedded catalog `src/Lunate.Ai/models.json` for a Lunate model, or the registry the
    definition names for a baseline alias (`baseline.priceRegistry`, relative to `run.json`,
-   defaulting to `eval/swebench/litellm-models.json`).
+   defaulting to `eval/swebench/litellm-models.json`). A local arm whose model the catalog does
+   not carry resolves from that same registry, where an all-zero entry is its zero price.
 
 A baseline arm's `pricing` entry is its alias's pin: the orchestrator writes the registry LiteLLM
 reads as the committed registry plus that entry, beside the arm's trajectory
@@ -520,7 +552,8 @@ The current run definition is pinned in `eval/swebench/`:
 | `run.json` | The dataset, split and selection rule; the three arms (`framed`, `framed-minimal`, `off-fresh`) with their tool, tier, model, credential, framing file and tool selection; one run cost cap (US$3.00); the timeout, the evaluation worker count, the providers' balance endpoints (`providerBalance`), and the committed baseline's version, alias and price registry. |
 | `frontier.json` | The frontier comparison's definition, in the shape of `run.json`: the #1044 Lunate arm `semantic-search-off` and the mini-swe-agent baseline on `opencode-go/gpt-6-luna`, over the 27-instance sample the run's evidence records (`runs/1044-frontier-luna/instances.txt`), with `providerBalance` for opencode-go (its quota endpoint) and the baseline alias's price pinned in the definition. |
 | `print-overlay.json` | The `-p` overlay's ADR-0048 gate, in the shape of `run.json`: four Lunate arms — the `printOverlay` row on and off, each on `opencode-go/gpt-6-luna` and on the budget model `opencode-go/deepseek-v4.1-flash` — over the 27-instance sample `runs/1044-frontier-luna/instances.txt` names, under one $7.50 cap, with the opencode-go quota endpoint, `semanticSearch: "off"` on every arm, and the `1044-frontier-framed` line (16 of 24 at 479 steps, with its per-phase steps) as the `reference` the report prints. |
-| `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
+| `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently, and the local model's zero-price entry. |
+| `local.json` | The local-model arm's definition: the Wall-E Lemonade endpoint (`openai-chat`), the `openai/qwen4` model id, the declared context window, no credential, and the 100-instance sample under one cap. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 | `freehand.json` | The FreeHand baseline arm's committed config, pinned to commit `e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c` (v0.1.6), with `provider: "openai-chat"` and the opencode-go OpenAI-compatible `api_base`. |
 

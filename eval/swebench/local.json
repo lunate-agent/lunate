@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "dataset": "SWE-bench/SWE-bench_Verified",
+  "split": "test",
+  "selection": "Every 5th instance id in lexicographic order of the 500-instance Verified test split (indices 0, 5, 10, ..., 495).",
+  "instancesFile": "instances.txt",
+  "models": [
+    {
+      "arm": "local",
+      "tool": "lunate",
+      "tier": "local",
+      "id": "openai/qwen4",
+      "baseUrl": "http://wall-e:8000/api/v1",
+      "apiFamily": "openai-chat",
+      "contextWindow": 131072,
+      "semanticSearch": "off",
+      "note": "Lemonade on Wall-E serving qwen4 through its OpenAI-compatible endpoint, with no credential. The endpoint and model id live in this one config; the declared context window is used because the local server does not always advertise one, and the model is priced at zero in eval/swebench/litellm-models.json."
+    }
+  ],
+  "limits": {
+    "maxCostUsd": 3,
+    "maxTimeSeconds": 1800
+  },
+  "instanceTimeoutSeconds": 1800,
+  "evaluationWorkers": 1
+}

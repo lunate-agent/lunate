@@ -7,8 +7,9 @@ keeps the event stream as the trajectory and the working-tree diff as the patch,
 invokes `swebench.harness.run_evaluation`. It never scores a run itself.
 
 Prerequisites: Docker with a reachable daemon, a self-contained `linux-x64` Lunate
-single-file build, a provider credential in the environment, and (unless
-`--evaluate never`) the official `swebench` package in `--eval-python`.
+single-file build, a provider credential in the environment (unless a prepared home binds a local
+model endpoint that needs no key), and (unless `--evaluate never`) the official `swebench` package
+in `--eval-python`.
 
 Examples:
   python3 scripts/eval/swebench.py --help
@@ -54,6 +55,7 @@ from swebench_support import (
     copy_lunate_home,
     forwarded_environment,
     home_credentials,
+    home_has_local_model,
     instance_image,
     load_dataset,
     normalize_tools,
@@ -73,7 +75,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         epilog=(
             "Prerequisites: Docker with a reachable daemon; a self-contained linux-x64 Lunate "
             "single-file build (publish with: " + PUBLISH_COMMAND + "); at least one provider "
-            "credential in the environment; the official swebench package in --eval-python when "
+            "credential in the environment, unless a prepared home binds a local model endpoint that "
+            "needs no key; the official swebench package in --eval-python when "
             "evaluation runs. ProgramBench is not covered: its images have no git /testbed and its "
             "submission is a whole-codebase tarball scored by `programbench eval`."
         ),
@@ -261,8 +264,12 @@ def execute(args: argparse.Namespace) -> int:
     args.run_id = run_id
     home = Path(args.lunate_home) if args.lunate_home else None
     # the home's own credential references come too: its provider is not the chat model's, and a
-    # missing one leaves usages.embeddings un-bindable, so the on arm's startup refuses (#1035)
-    forwarded = forwarded_environment([*args.env, *(home_credentials(home) if home else [])])
+    # missing one leaves usages.embeddings un-bindable, so the on arm's startup refuses (#1035).
+    # A prepared home binding a local model endpoint names no credential reference and needs none:
+    # the product sends its foreign-endpoint placeholder, so no key is forwarded.
+    home_names = home_credentials(home) if home else []
+    allow_empty = home is not None and not home_names and home_has_local_model(home)
+    forwarded = forwarded_environment([*args.env, *home_names], allow_empty=allow_empty)
     args.lunate_bin = check_binary(args.lunate_bin)
     check_docker(args)
     records = load_dataset(args)
