@@ -21,8 +21,8 @@
 ## 3. Docs, changelog and archive
 
 - [x] 3.1 Update `eval/README.md` for the 100-instance sample and the McNemar result.
-- [ ] 3.2 Run the affected Python test classes with `python3 -m unittest` and the fast checks.
-- [ ] 3.3 Write `changes/<pr>.md` under `### Development`.
-- [ ] 3.4 `openspec validate swebench-hundred-instance-sample --strict`, then
+- [x] 3.2 Run the affected Python test classes with `python3 -m unittest` and the fast checks.
+- [x] 3.3 Write `changes/<pr>.md` under `### Development`.
+- [x] 3.4 `openspec validate swebench-hundred-instance-sample --strict`, then
       `openspec validate --all --strict`.
-- [ ] 3.5 `openspec archive swebench-hundred-instance-sample --yes` as the branch's last commit.
+- [x] 3.5 `openspec archive swebench-hundred-instance-sample --yes` as the branch's last commit.
