@@ -68,6 +68,7 @@ public sealed partial class AgentHarness
     private async Task ExecuteReadOnlyBatchAsync(
         string runId,
         IReadOnlyList<FunctionCallContent> calls,
+        IReadOnlyList<ToolArgumentRead> callArguments,
         AgentEventChannel channel,
         CancellationToken ct
     )
@@ -80,15 +81,14 @@ public sealed partial class AgentHarness
             string toolName = call.Name ?? string.Empty;
             Activity? activity = StartToolActivity(toolName, callId);
             channel.Emit(new ToolCallStart(runId, callId, toolName));
-            (string argsJson, JsonElement args, string? argumentsError) = ReadArguments(call);
-            channel.Emit(new ToolCallArgs(runId, callId, argsJson));
+            ToolArgumentRead arguments = callArguments[index];
+            channel.Emit(new ToolCallArgs(runId, callId, arguments.Json));
             channel.Emit(new ToolCallEnd(runId, callId));
             entries[index] = new ParallelCall(
                 call,
                 callId,
                 toolName,
-                args,
-                argumentsError,
+                arguments,
                 _tools.Find(toolName),
                 activity
             );
@@ -99,12 +99,9 @@ public sealed partial class AgentHarness
             for (int index = 0; index < entries.Length; index++)
             {
                 ParallelCall entry = entries[index];
-                if (entry.ArgumentsError is { } argumentsError)
+                if (entry.Arguments.IsMalformed)
                 {
-                    entry.Result = new ToolResult(
-                        $"Invalid JSON arguments for '{entry.ToolName}': {argumentsError}. Fix the arguments and retry.",
-                        IsError: true
-                    );
+                    entry.Result = MalformedArgumentsResult(entry.ToolName, entry.Arguments);
                     continue;
                 }
 
@@ -395,8 +392,7 @@ public sealed partial class AgentHarness
         FunctionCallContent call,
         string callId,
         string toolName,
-        JsonElement args,
-        string? argumentsError,
+        ToolArgumentRead arguments,
         ITool? tool,
         Activity? activity
     )
@@ -407,15 +403,15 @@ public sealed partial class AgentHarness
 
         public string ToolName { get; } = toolName;
 
-        public JsonElement Args { get; } = args;
+        public ToolArgumentRead Arguments { get; } = arguments;
 
-        public string? ArgumentsError { get; } = argumentsError;
+        public JsonElement Args => Arguments.Args;
 
         public ITool? Tool { get; } = tool;
 
         public Activity? Activity { get; } = activity;
 
-        public JsonElement ApprovedArgs { get; set; } = args;
+        public JsonElement ApprovedArgs { get; set; } = arguments.Args;
 
         public ToolResult? Result { get; set; }
 
