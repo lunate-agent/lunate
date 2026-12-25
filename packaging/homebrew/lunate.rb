@@ -12,11 +12,11 @@ class Lunate < Formula
   end
 
   if OS.mac?
-    url "https://github.com/lunate-agent/lunate/releases/download/v0.11.0/lunate-osx-arm64.tar.gz"
-    sha256 "6686b366de2d6b5c3089ecd00762f1619086b229954e94be86555e0d39867262"
+    url "https://github.com/lunate-agent/lunate/releases/download/v0.12.0/lunate-osx-arm64.tar.gz"
+    sha256 "58665ec1f9ef1acf0bab8950a4dc6ac246426eea8a226ce77925e9800a522dfd"
   elsif OS.linux?
-    url "https://github.com/lunate-agent/lunate/releases/download/v0.11.0/lunate-linux-x64.tar.gz"
-    sha256 "60934860ff07943ca024f41fc581b919a9aa6634c4a2f12d62bf3ad814b6679b"
+    url "https://github.com/lunate-agent/lunate/releases/download/v0.12.0/lunate-linux-x64.tar.gz"
+    sha256 "590ed8a7f5ae117cf497028acc22c0dba3686dc3c07673abe9b2c6ccab284c47"
   end
 
   def install
