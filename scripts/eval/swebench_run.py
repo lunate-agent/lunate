@@ -49,6 +49,7 @@ from swebench_run_support import (
     load_definition,
     load_subset,
     official_counts,
+    per_resolved_metrics,
     print_overlay_gate,
     print_overlay_home_files,
     provider_preset,
@@ -860,6 +861,29 @@ def merge(summary_dir: Path, run_id: str) -> dict:
             )
         arm["infrastructureFailures"] = arm_infrastructure_failures(arm)
         arm["infrastructureFailureCount"] = len(arm["infrastructureFailures"])
+        infra_ids = {item["instanceId"] for item in arm["infrastructureFailures"]}
+        rows = arm.get("instances") or []
+        if rows:
+            spend_per_resolved, steps_per_resolved = per_resolved_metrics(
+                rows, int(arm.get("resolved") or 0), infra_ids
+            )
+        else:
+            resolved = int(arm.get("resolved") or 0)
+            spend = arm.get("spendUsd")
+            steps = arm.get("steps")
+            spend_per_resolved = (
+                round(spend / resolved, 6)
+                if resolved and isinstance(spend, (int, float)) and not isinstance(spend, bool)
+                else None
+            )
+            steps_per_resolved = (
+                round(steps / resolved, 6)
+                if resolved and isinstance(steps, (int, float)) and not isinstance(steps, bool)
+                else None
+            )
+        arm["spendPerResolved"] = spend_per_resolved
+        arm["stepsPerResolved"] = steps_per_resolved
+        arm["costPerResolvedUsd"] = spend_per_resolved
         for item in arm["infrastructureFailures"]:
             if item.get("arm") is None:
                 item["arm"] = arm.get("armId") or arm["arm"]
