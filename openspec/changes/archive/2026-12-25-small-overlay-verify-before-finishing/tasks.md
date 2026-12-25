@@ -12,4 +12,4 @@
 ## 3. Verification and archive
 
 - [x] 3.1 Run the named test classes, `dotnet csharpier check .`, and `openspec validate small-overlay-verify-before-finishing --strict`.
-- [ ] 3.2 Write `changes/<pull-request-number>.md`, then sync the delta specs and archive the change as the last commit.
+- [x] 3.2 Write `changes/<pull-request-number>.md`, then sync the delta specs and archive the change as the last commit.
