@@ -343,8 +343,10 @@ internal static class ToolArguments
                     continue;
                 }
 
-                AppendEscaped(builder, escaped);
-                continue;
+                // An escape the normalizer does not recognize cannot be repaired without
+                // guessing the intended value; leave the fragment for the retry path.
+                normalized = string.Empty;
+                return false;
             }
 
             if (current == quote)

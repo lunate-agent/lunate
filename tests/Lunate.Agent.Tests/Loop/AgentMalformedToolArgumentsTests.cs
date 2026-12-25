@@ -70,6 +70,37 @@ public sealed class AgentMalformedToolArgumentsTests
     }
 
     [Fact]
+    public async Task An_unsupported_escape_is_not_repaired_into_a_changed_value()
+    {
+        ScriptedTool read = ReadTool("contents");
+        const string fragment = """{"path":"C:\work"}""";
+        string parseError = ParseErrorOf(fragment);
+        var provider = new ScriptedChatClient()
+            .Enqueue(LoopScripts.CallFragment("call_1", "read", fragment), LoopScripts.ToolCalls())
+            .Enqueue(
+                LoopScripts.CallFragment("call_2", "read", """{"path":"C:\\work"}"""),
+                LoopScripts.ToolCalls()
+            )
+            .Enqueue(LoopScripts.Text("Done"), LoopScripts.Stop());
+        var harness = new AgentHarness(TestPipeline.Create(provider), Registry(read));
+
+        List<AgentEvent> events = await Run(harness);
+
+        Assert.Empty(EventSequenceValidator.Validate(events));
+        List<ToolCallResult> results = [.. events.OfType<ToolCallResult>()];
+        Assert.Equal(2, results.Count);
+        Assert.True(results[0].IsError);
+        Assert.Contains("read", results[0].Output, StringComparison.Ordinal);
+        Assert.Contains(parseError, results[0].Output, StringComparison.Ordinal);
+        Assert.Contains(fragment, results[0].Output, StringComparison.Ordinal);
+        Assert.Contains("retry", results[0].Output, StringComparison.OrdinalIgnoreCase);
+        Assert.False(results[1].IsError, results[1].Output);
+        Assert.NotNull(read.ReceivedContext);
+        using JsonDocument document = JsonDocument.Parse(read.ReceivedArgsRaw!);
+        Assert.Equal(@"C:\work", document.RootElement.GetProperty("path").GetString());
+    }
+
+    [Fact]
     public async Task A_valid_call_is_untouched_by_the_repair_pass()
     {
         ScriptedTool read = ReadTool("contents");
