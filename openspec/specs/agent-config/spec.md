@@ -890,7 +890,9 @@ the offending key and the profile name, never fall back silently. An absent valu
 `standard`; this version carries no per-model-family default, so an unset `promptClass` composes the
 base prompt exactly as before. The resolved class SHALL reach prompt composition from the chat
 profile the run actually selected — including a profile selected by `--model` or by the routing
-consumer — never from a setting read beside it.
+consumer — never from a setting read beside it. The generated settings reference SHALL state what
+selecting `small` composes: the overlay that locates the file that owns a prose answer first, then
+verifies a task before it is reported done.
 
 #### Scenario: A profile selects the small class
 
@@ -921,6 +923,13 @@ consumer — never from a setting read beside it.
 - **GIVEN** two profiles with different prompt classes and a launch that selects one by `--model`
 - **WHEN** the prompt is composed
 - **THEN** the overlay of the selected profile's class is composed, not the other profile's
+
+#### Scenario: The settings reference describes the small class
+
+- **GIVEN** the generated settings reference in `docs/settings.md`
+- **WHEN** a reader looks up `profiles.<id>.promptClass`
+- **THEN** its description names both the locate-first and verify-before-finishing instructions for
+  `small`
 
 ### Requirement: Meter settings and overlays
 

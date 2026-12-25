@@ -280,7 +280,7 @@
       "default": "standard",
       "scope": "user, project",
       "allowed": ["frontier", "standard", "small"],
-      "description": "The system prompt class the profile composes: `frontier`, `standard` or `small`, selecting the shipped class overlay added on top of the base prompt. Absent resolves to `standard`, which ships no overlay. A class changes prompt text only, never the tool set, a limit or the session format. A `meter.overlays` row's `class` axis matches this class."
+      "description": "The system prompt class the profile composes: `frontier`, `standard` or `small`, selecting the shipped class overlay added on top of the base prompt. Selecting `small` composes the overlay that says to find the file that owns a prose answer first and, before reporting a task done, to re-read the changed file or run the narrow check that demonstrates the change, say which evidence was used, and say what was not verified when no check is available. Absent resolves to `standard`, which ships no overlay and composes neither instruction. A class changes prompt text only, never the tool set, a limit or the session format. A `meter.overlays` row's `class` axis matches this class."
     },
     {
       "name": "profiles.*.provider",
