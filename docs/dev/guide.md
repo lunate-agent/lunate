@@ -312,13 +312,13 @@ The harness exposes them as `IAsyncEnumerable<AgentEvent>` from `AgentHarness.Ru
    repaired when the stream ends mid-reasoning; collect complete function calls through the
    `StreamAccumulator`.
 4. No function calls: append the assistant message, emit `RunFinished`.
-5. For each call: check the approval policy, execute the `ITool`, append a tool-role `ChatMessage` with `FunctionResultContent`, emit the tool events. Unknown tools and bad JSON become error results, never exceptions — and any exception thrown by a tool (bugs, MCP wrappers) is caught and turned into an error result that tells the model what to do next (ADR-0003).
+5. For each call: read its arguments, repairing a malformed object leniently (prose or a code fence around it, trailing text, single quotes, unescaped newlines in a string, trailing commas) without re-typing its values; a valid call is untouched. When repair fails, the tool does not run: the error result carries the parse error and the raw fragment for one retry, and a second malformed attempt fails clearly in the history. For a well-formed call, check the approval policy, execute the `ITool`, append a tool-role `ChatMessage` with `FunctionResultContent`, emit the tool events. Unknown tools and bad JSON become error results, never exceptions — and any exception thrown by a tool (bugs, MCP wrappers) is caught and turned into an error result that tells the model what to do next (ADR-0003).
 6. Back to step 2. After `MaxSteps` (default 50) emit `StepLimitReached`, then `RunFinished`.
 
 **Cross-cutting rules**
 
 - Cancellation: `Esc` in the UI cancels the `CancellationToken`; the loop records a cancelled tool result so the history stays valid.
-- Retries: transient provider errors retry 3 times with backoff, each attempt raising `Retrying`.
+- Retries: transient provider errors retry 3 times with backoff, each attempt raising `Retrying`. A malformed tool call's retry, by contrast, is the model's next call: its error result quotes the parse error and raw fragment, a second malformed attempt fails clearly, and each malformed call has its own one-retry bound.
 - Compaction: our strategy implements `IChatReducer` and runs when estimated tokens pass 80% of the selected model's context window. It uses the chat profile by default; fast is an explicit opt-in. The summarizer keeps the last N turns verbatim.
 - Steering: the harness accepts steering messages through its queue and injects them before the next model call; the interactive prompt has no steering key. `Enter` while a turn runs queues a follow-up for after the turn instead, and the two paths are separate.
 

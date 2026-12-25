@@ -240,6 +240,30 @@ class SwebenchFailedEditRateTests(unittest.TestCase):
         self.assertEqual(1, measured["editSteps"])
         self.assertEqual(0, measured["failedEditSteps"])
 
+    def test_a_repaired_edit_event_records_a_successful_step(self) -> None:
+        measured = totals(
+            [
+                *[step(1000, 10), *call("c1", "edit")],
+                result("c1"),
+            ]
+        )
+
+        self.assertEqual(1, measured["editSteps"])
+        self.assertEqual(0, measured["failedEditSteps"])
+
+    def test_an_unrepaired_edit_event_records_a_failed_step(self) -> None:
+        measured = totals(
+            [
+                step(1000, 10),
+                {"type": "tool_call_start", "callId": "c1", "toolName": "edit"},
+                {"type": "tool_call_args", "callId": "c1", "args": '{"path": broken'},
+                result("c1", is_error=True),
+            ]
+        )
+
+        self.assertEqual(1, measured["editSteps"])
+        self.assertEqual(1, measured["failedEditSteps"])
+
     def test_a_non_edit_failure_is_not_a_failed_edit_step(self) -> None:
         measured = totals(
             [

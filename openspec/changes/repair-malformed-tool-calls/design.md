@@ -52,10 +52,11 @@ call event and step accounting.
 
 **History records both outcomes.** The first error result and the clear failure are normal tool-role
 `FunctionResultContent` messages through `AppendHistoryMessage`, which mirrors to the session when attached.
-The assistant call is never dropped. The repaired call's `ToolCallArgs` event carries the repaired JSON; its
-history assistant message keeps the model's own call content (unchanged by repair). Alternative: rewrite the
-assistant message's arguments in the session — rejected because the session format and golden fixtures stay
-untouched, and the event/result pair is what the eval and the model consume.
+The assistant call is never dropped. A repaired call's `ToolCallArgs` event carries the repaired JSON and its
+assistant message in history/session carries the same repaired arguments, so the next request's conversation is
+consistent with the result. An unrepaired call keeps the model's own malformed content and its failed result.
+Alternative: leave the assistant call carrying the raw `$arguments` fragment — rejected because the next
+provider request would show a different call from the one whose result was appended.
 
 **Complete valid `$arguments` fragments remain unassembled.** A raw streaming client that sends a complete valid
 JSON object under `$arguments` with no parse exception is not malformed; it keeps the existing unassembled error

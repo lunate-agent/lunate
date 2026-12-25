@@ -84,7 +84,7 @@ arrival order, like every other event.
 | `type` | Fields |
 | --- | --- |
 | `tool_call_start` | `callId`, `toolName`, optional `parentToolCallId` |
-| `tool_call_args` | `callId`, `args` (the arguments JSON as a string), optional `parentToolCallId` |
+| `tool_call_args` | `callId`, `args` (the arguments JSON as a string — the repaired JSON when malformed arguments were repaired, else the raw fragment on failure), optional `parentToolCallId` |
 | `tool_call_end` | `callId`, optional `parentToolCallId` |
 | `tool_call_result` | `callId`, `output`, `isError`, optional `details`, optional `parentToolCallId` |
 | `tool_progress_update` | `callId`, `message` |

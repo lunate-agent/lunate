@@ -611,7 +611,10 @@ steps prints the arm's failed edit steps over its edit steps, and `summary.json`
 once as a failed edit step when every one of those calls returned an error: a step that issued a
 refused edit and an applied one is an edit step, not a failed one. The counts are read from the same
 event stream as the phase split: a `tool_call_start` naming `edit`/`write` opens the call and the
-`tool_call_result` whose `isError` is set closes it as a failure. An arm whose rows carry no
+`tool_call_result` whose `isError` is set closes it as a failure. A malformed edit call whose
+arguments were repaired carries the repaired JSON in `tool_call_args` and a non-error result, so it
+counts as a normal successful edit step; one whose arguments could not be repaired keeps the raw
+fragment and an error result, so it counts as a failed edit step. An arm whose rows carry no
 edit-step counts (mini-swe-agent) reports the rate as `unknown`, never as zero, exactly like its
 token lanes. A merge pass carries the arm's recorded counts through unchanged, so a run tree written
 before the column existed renders `unknown` (issue #1146). The measured rate is read from the next

@@ -12,16 +12,10 @@ public sealed partial class AgentHarness
     /// <summary>Marks the synthetic user message that carries a tool result's images.</summary>
     internal const string ToolImageMarker = "lunate:tool-image";
 
-    private static readonly JsonSerializerOptions ArgumentsJson = new(
-        AIJsonUtilities.DefaultOptions
-    )
-    {
-        WriteIndented = false,
-    };
-
     private async Task ExecuteCallAsync(
         string runId,
         FunctionCallContent call,
+        ToolArgumentRead arguments,
         AgentEventChannel channel,
         CancellationToken ct
     )
@@ -41,19 +35,15 @@ public sealed partial class AgentHarness
 
         channel.Emit(new ToolCallStart(runId, callId, toolName));
 
-        (string argsJson, JsonElement args, string? argumentsError) = ReadArguments(call);
-        channel.Emit(new ToolCallArgs(runId, callId, argsJson));
+        channel.Emit(new ToolCallArgs(runId, callId, arguments.Json));
         channel.Emit(new ToolCallEnd(runId, callId));
 
         ToolResult result;
         try
         {
-            result = argumentsError is null
-                ? await RunToolAsync(runId, callId, toolName, args, channel, ct)
-                : new ToolResult(
-                    $"Invalid JSON arguments for '{toolName}': {argumentsError}. Fix the arguments and retry.",
-                    IsError: true
-                );
+            result = arguments.IsMalformed
+                ? MalformedArgumentsResult(toolName, arguments)
+                : await RunToolAsync(runId, callId, toolName, arguments.Args, channel, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -63,7 +53,7 @@ public sealed partial class AgentHarness
 
         toolActivity?.SetTag(AgentTelemetry.ToolIsErrorAttribute, result.IsError);
         RecordObservation(callId, result.IsError);
-        string output = AdmitToolOutput(runId, callId, toolName, args, result, channel);
+        string output = AdmitToolOutput(runId, callId, toolName, arguments.Args, result, channel);
         channel.Emit(
             new ToolCallResult(runId, callId, output, result.IsError, result.Details)
             {
@@ -832,50 +822,25 @@ public sealed partial class AgentHarness
             IsError: true
         );
 
-    private static (string Json, JsonElement Args, string? Error) ReadArguments(
-        FunctionCallContent call
-    )
+    private ToolResult MalformedArgumentsResult(string toolName, ToolArgumentRead arguments)
     {
-        if (StreamAccumulator.IsUnassembled(call))
+        string error = arguments.Error ?? "invalid JSON arguments";
+        string fragment = arguments.Fragment ?? "(unavailable)";
+        if (_malformedRetryBudget > 0)
         {
-            string? raw = FragmentOf(call.Arguments);
-            string error = call.Exception?.Message
-                ?? "the streamed arguments were not assembled into a complete call";
-            return (raw is { Length: > 0 } ? raw : error, default, error);
+            _malformedRetryBudget--;
+            return new ToolResult(
+                $"Tool call '{toolName}' failed: invalid JSON arguments. Parse error: {error}. The tool was not run. Offending arguments: {fragment}.",
+                IsError: true
+            );
         }
 
-        try
-        {
-            string json = SerializeArguments(call.Arguments);
-            using JsonDocument document = JsonDocument.Parse(json);
-            return (json, document.RootElement.Clone(), null);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            return (exception.Message, default, exception.Message);
-        }
+        _malformedRetriesPending++;
+        return new ToolResult(
+            $"Invalid JSON arguments for '{toolName}': {error}. Raw arguments: {fragment}. Fix the arguments and retry.",
+            IsError: true
+        );
     }
-
-    private static string? FragmentOf(IDictionary<string, object?>? arguments)
-    {
-        if (
-            arguments is not { } values
-            || !values.TryGetValue(StreamAccumulator.ArgumentsFragmentKey, out object? value)
-        )
-        {
-            return null;
-        }
-
-        return value switch
-        {
-            string text => text,
-            JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
-            _ => null,
-        };
-    }
-
-    private static string SerializeArguments(IDictionary<string, object?>? arguments) =>
-        arguments is null ? "{}" : JsonSerializer.Serialize(arguments, ArgumentsJson);
 
     private static List<FunctionCallContent> DistinctCalls(List<ChatResponseUpdate> updates)
     {

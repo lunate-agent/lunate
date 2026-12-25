@@ -58,6 +58,8 @@ public sealed partial class AgentHarness
     private bool _unpricedUsage;
     private long _runStartedTimestamp;
     private int _timeLimitFired;
+    private int _malformedRetriesPending;
+    private int _malformedRetryBudget;
 
     public AgentHarness(IChatClient client, ToolRegistry tools, AgentHarnessOptions? options = null)
     {
@@ -205,6 +207,8 @@ public sealed partial class AgentHarness
             _runStartedTimestamp = _timeProvider.GetTimestamp();
             Interlocked.Exchange(ref _timeLimitFired, 0);
             _danglingCalls.Clear();
+            _malformedRetriesPending = 0;
+            _malformedRetryBudget = 0;
             _compactionInputTokens = 0;
             _compactionOutputTokens = 0;
             Interlocked.Exchange(ref _nestedCallCounter, 0);
@@ -680,6 +684,20 @@ public sealed partial class AgentHarness
                     ct
                 );
                 _lastModelId = stream.ModelId;
+                List<FunctionCallContent> calls = DistinctCalls(stream.Updates);
+                List<ToolArgumentRead> callArguments = [.. calls.Select(ToolArguments.Read)];
+                Dictionary<string, ToolArgumentRead> repairedCalls = [];
+                for (int index = 0; index < calls.Count; index++)
+                {
+                    if (
+                        callArguments[index].Repaired
+                        && calls[index].CallId is { Length: > 0 } repairedCallId
+                    )
+                    {
+                        repairedCalls[repairedCallId] = callArguments[index];
+                    }
+                }
+
                 foreach (ChatMessage message in stream.Updates.ToChatResponse().Messages)
                 {
                     ChatMessage persisted = message;
@@ -707,12 +725,20 @@ public sealed partial class AgentHarness
                         }
                     }
 
-                    AppendHistoryMessage(persisted, stream.ModelId, stream.Usage);
+                    AppendHistoryMessage(
+                        WithRepairedArguments(persisted, repairedCalls),
+                        stream.ModelId,
+                        stream.Usage
+                    );
                 }
 
                 // The calls are registered before the limit check so the early exit repairs them:
                 // a result the run appended must not leave its function calls unanswered.
-                List<FunctionCallContent> calls = DistinctCalls(stream.Updates);
+                // Retry invitations issued for the previous model response are consumable only by
+                // this response: each malformed call gets its own one-retry bound, never a global
+                // loop-wide budget.
+                _malformedRetryBudget = _malformedRetriesPending;
+                _malformedRetriesPending = 0;
                 _danglingCalls.Clear();
                 _danglingCalls.AddRange(calls);
 
@@ -755,13 +781,19 @@ public sealed partial class AgentHarness
 
                 if (CanRunReadOnlyBatch(calls))
                 {
-                    await ExecuteReadOnlyBatchAsync(runId, calls, channel, ct);
+                    await ExecuteReadOnlyBatchAsync(runId, calls, callArguments, channel, ct);
                 }
                 else
                 {
-                    foreach (FunctionCallContent call in calls)
+                    for (int index = 0; index < calls.Count; index++)
                     {
-                        await ExecuteCallAsync(runId, call, channel, ct);
+                        await ExecuteCallAsync(
+                            runId,
+                            calls[index],
+                            callArguments[index],
+                            channel,
+                            ct
+                        );
                     }
                 }
             }
@@ -1499,6 +1531,55 @@ public sealed partial class AgentHarness
 
     private static string MessageText(ChatMessage message) =>
         string.Concat(message.Contents.OfType<TextContent>().Select(content => content.Text));
+
+    private static ChatMessage WithRepairedArguments(
+        ChatMessage message,
+        IReadOnlyDictionary<string, ToolArgumentRead> repaired
+    )
+    {
+        if (repaired.Count == 0)
+        {
+            return message;
+        }
+
+        List<AIContent> contents = [];
+        bool changed = false;
+        foreach (AIContent content in message.Contents)
+        {
+            if (
+                content is FunctionCallContent call
+                && call.CallId is { Length: > 0 } callId
+                && repaired.TryGetValue(callId, out ToolArgumentRead read)
+            )
+            {
+                contents.Add(
+                    new FunctionCallContent(
+                        callId,
+                        call.Name,
+                        ToolArguments.ParseArguments(read.Json)
+                    )
+                    {
+                        InformationalOnly = call.InformationalOnly,
+                        AdditionalProperties = call.AdditionalProperties,
+                        RawRepresentation = call.RawRepresentation,
+                    }
+                );
+                changed = true;
+            }
+            else
+            {
+                contents.Add(content);
+            }
+        }
+
+        if (!changed)
+        {
+            return message;
+        }
+
+        message.Contents = contents;
+        return message;
+    }
 
     private static ChatMessage ReplaceMessageText(ChatMessage message, string text) =>
         new(

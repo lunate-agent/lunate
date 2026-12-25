@@ -16,9 +16,10 @@ but nothing tries to read it.
   error result carries the parse error and quotes the raw fragment back so the model can correct itself. A
   second malformed attempt at that call fails clearly — naming the tool, the parse error and the offending
   fragment — and the failed tool result stays in the turn's history and session instead of being dropped.
-- **The step record stays honest.** A repaired call's `ToolCallArgs` event carries the repaired arguments and
-  its `ToolCallResult` succeeds, so the eval counts it as a normal successful edit step; an unrepaired call's
-  event carries the offending fragment and an error result, so it counts as a failed call.
+- **The step record stays honest.** A repaired call's `ToolCallArgs` event carries the repaired arguments, its
+  history assistant call carries the same repaired arguments, and its `ToolCallResult` succeeds, so the eval
+  counts it as a normal successful edit step; an unrepaired call's event carries the offending fragment and an
+  error result, so it counts as a failed call.
 
 ## Capabilities
 
