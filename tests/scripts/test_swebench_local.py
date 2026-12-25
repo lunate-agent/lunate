@@ -37,7 +37,7 @@ from swebench_support import (  # noqa: E402
     PROVIDER_ENV,
     forwarded_environment,
     home_credentials,
-    home_has_local_model,
+    home_needs_no_credential,
 )
 import swebench_run  # noqa: E402
 
@@ -445,7 +445,7 @@ class SwebenchLocalCredentialTests(unittest.TestCase):
             home = Path(directory)
             for name, payload in local_home_files(arm).items():
                 (home / name).write_text(json.dumps(payload), encoding="utf-8")
-            self.assertTrue(home_has_local_model(home))
+            self.assertTrue(home_needs_no_credential(home))
             self.assertEqual([], home_credentials(home))
             with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "sk-test"}, clear=False):
                 for name in PROVIDER_ENV:

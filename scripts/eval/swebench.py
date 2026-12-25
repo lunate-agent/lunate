@@ -55,7 +55,7 @@ from swebench_support import (
     copy_lunate_home,
     forwarded_environment,
     home_credentials,
-    home_has_local_model,
+    home_needs_no_credential,
     instance_image,
     load_dataset,
     normalize_tools,
@@ -268,7 +268,7 @@ def execute(args: argparse.Namespace) -> int:
     # A prepared home binding a local model endpoint names no credential reference and needs none:
     # the product sends its foreign-endpoint placeholder, so no key is forwarded.
     home_names = home_credentials(home) if home else []
-    allow_empty = home is not None and not home_names and home_has_local_model(home)
+    allow_empty = home is not None and home_needs_no_credential(home)
     forwarded = forwarded_environment([*args.env, *home_names], allow_empty=allow_empty)
     args.lunate_bin = check_binary(args.lunate_bin)
     check_docker(args)

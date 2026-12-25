@@ -259,6 +259,11 @@ def home_has_local_model(source: Path) -> bool:
     )
 
 
+def home_needs_no_credential(source: Path) -> bool:
+    """Whether a prepared home runs a local model endpoint without naming or needing a key."""
+    return home_has_local_model(source) and not home_credentials(source)
+
+
 def home_credentials(source: Path) -> list[str]:
     """Every ``env:NAME`` credential reference the prepared home names, sorted, deduplicated.
 
