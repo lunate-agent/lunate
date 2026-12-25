@@ -94,6 +94,8 @@ public sealed class AgentMalformedToolArgumentsTests
         ScriptedTool read = ReadTool("contents");
         const string firstFragment = "{\"path\": broken";
         const string secondFragment = "{\"path\": still broken";
+        string firstParseError = ParseErrorOf(firstFragment);
+        string secondParseError = ParseErrorOf(secondFragment);
         var provider = new ScriptedChatClient()
             .Enqueue(
                 LoopScripts.CallFragment("call_1", "read", firstFragment),
@@ -113,10 +115,12 @@ public sealed class AgentMalformedToolArgumentsTests
         Assert.Equal(2, results.Count);
         Assert.All(results, result => Assert.True(result.IsError));
         Assert.Contains(firstFragment, results[0].Output, StringComparison.Ordinal);
+        Assert.Contains(firstParseError, results[0].Output, StringComparison.Ordinal);
         Assert.Contains("retry", results[0].Output, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("read", results[0].Output, StringComparison.Ordinal);
         Assert.Contains("read", results[1].Output, StringComparison.Ordinal);
         Assert.Contains("Parse error", results[1].Output, StringComparison.Ordinal);
+        Assert.Contains(secondParseError, results[1].Output, StringComparison.Ordinal);
         Assert.Contains(secondFragment, results[1].Output, StringComparison.Ordinal);
         Assert.DoesNotContain(
             "Fix the arguments and retry",
@@ -308,6 +312,19 @@ public sealed class AgentMalformedToolArgumentsTests
         Assert.False(result.IsError, result.Output);
         Assert.NotNull(read.ReceivedContext);
         return read;
+    }
+
+    private static string ParseErrorOf(string raw)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(raw);
+            return string.Empty;
+        }
+        catch (JsonException exception)
+        {
+            return exception.Message;
+        }
     }
 
     private static string? PathOf(ScriptedTool read)
