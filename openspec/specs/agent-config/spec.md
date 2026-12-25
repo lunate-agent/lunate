@@ -11,7 +11,11 @@ The agent SHALL read user settings from `~/.lunate/settings.json` (`schemaVersio
 SHALL remain readable as the same settings without favourites): optional `model` (default model id),
 `approval` (`ask` — default — non-read tools require approval; `auto-edit` — file writes and edits
 are approved automatically, commands still require approval), `verify` (`block` — default; `warn`;
-`off`), and `output.toolResultLimit` (default 30,000 characters), and `startupHeader` (default
+`off`), `output.toolResultLimit` (default 30,000 characters), `output.spillThresholdTokens` and
+`output.readWindowLines` (both derived from the model's context window when unset, with the 2,000
+floor at or below a 32,768-token window, one extra unit per 16 tokens above that baseline and a
+16,000 cap; an explicit positive integer overrides in both directions, and an unknown or unmapped
+window uses the 2,000 floor), and `startupHeader` (default
 `true`; `false` suppresses the interactive welcome header). It SHALL also read optional `favorites`,
 an ordered array of at most eight unique non-empty model ids, and optional `tools.extra`, an array of
 optional search tool names
@@ -23,12 +27,13 @@ threshold in seconds (default 10; `0` removes the threshold). The value `yolo` S
 rejected: it exists only as a per-run flag, never a saved setting. A missing file SHALL yield
 defaults; a present file SHALL be validated with all problems collected into one actionable error.
 Environment variables (`LUNATE_MODEL`, `LUNATE_APPROVAL`, `LUNATE_TOOL_OUTPUT_LIMIT`,
-`LUNATE_STARTUP_HEADER`) SHALL override their corresponding file values and SHALL be validated
-identically, with one documented alias: where the file takes a JSON boolean, the environment
+`LUNATE_TOOL_SPILL_THRESHOLD`, `LUNATE_TOOL_READ_WINDOW`, `LUNATE_STARTUP_HEADER`) SHALL override
+their corresponding file values and SHALL be validated identically, with one documented alias: where the file takes a JSON boolean, the environment
 variable also accepts `1` and `0` (case-insensitive) beside `true` and `false`, and a rejected value
 SHALL name the accepted literals. `verify`, `notify` and `notifyMinSeconds` are settings-file values
-without an environment-variable override. The resolved output limit SHALL govern tool-output
-truncation in the loop.
+without an environment-variable override. The resolved output settings SHALL govern tool-output truncation, spill admission and the read
+window in the loop; a project settings file may lower either derived size relative to the user's
+explicit value (or the 2,000 floor when the user set none), never raise it.
 
 A settings write SHALL be read-modify-write over the existing JSON: unrelated keys and values SHALL
 survive, favourites SHALL be validated through the same rules, and the replacement SHALL be atomic.
@@ -157,6 +162,26 @@ A failed write SHALL leave the old file intact. A write SHALL emit `schemaVersio
 - **WHEN** settings are resolved
 - **THEN** it is refused naming the core tool and every accepted value, including
   `semantic_search`
+
+#### Scenario: Derived output sizes apply when unset
+
+- **GIVEN** settings with no `output.spillThresholdTokens` or `output.readWindowLines` and a model
+  whose context window is 128,000
+- **WHEN** the settings resolve and the run sizes derive
+- **THEN** both derived sizes are 7,952, and an unknown or unmapped model resolves both to 2,000
+
+#### Scenario: Output size overrides win in both directions
+
+- **GIVEN** settings setting `output.spillThresholdTokens` or `output.readWindowLines` below and
+  above the derived value
+- **WHEN** the run sizes resolve
+- **THEN** each explicit value wins over the derived value
+
+#### Scenario: Output size environment variables override the file
+
+- **GIVEN** a settings file setting both output sizes
+- **WHEN** `LUNATE_TOOL_SPILL_THRESHOLD` and `LUNATE_TOOL_READ_WINDOW` are set
+- **THEN** the environment values replace the file values and invalid values name their variables
 
 ### Requirement: Auth store
 

@@ -65,7 +65,7 @@ A `Workspace` SHALL resolve every file-tool path to a canonical absolute path: s
 
 ### Requirement: read tool
 
-`read` SHALL take `path`, `offset` (1-based, default 1) and `limit` (default 2,000, clamped to 2,000), and return the requested window as numbered lines in the exact format `{n,6}|{text}` (number right-aligned to `max(6, digits(total))`, culture-invariant) with the footer `[lines {first}–{last} of {total}, use offset to continue]` when more lines remain. It SHALL refuse: paths outside the workspace; missing files; directories (pointing at `bash ls`); binary files (a NUL byte — the first 8,192 bytes of a local read, or anywhere in the text a client-backed read received — with the size named); `offset < 1`, `limit < 1`, and `offset` past the end (naming the total). Display normalizes line endings (one trailing `\r` stripped), strips a UTF-8 BOM and replaces invalid bytes with U+FFFD; the file itself is never modified. An empty file returns `[empty file]`.
+`read` SHALL take `path`, `offset` (1-based, default 1) and `limit` (default the run's resolved read window, clamped to that window), and return the requested window as numbered lines in the exact format `{n,6}|{text}` (number right-aligned to `max(6, digits(total))`, culture-invariant) with the footer `[lines {first}–{last} of {total}, use offset to continue]` when more lines remain. The read window SHALL derive from the model's context window with a floor of 2,000 lines at or below a 32,768-token window, one extra line per 16 tokens above that baseline, and a cap of 16,000 lines; an explicit `output.readWindowLines` setting overrides it in both directions, and an unknown or unmapped window uses the 2,000-line floor. Outside a run the window is the 2,000-line floor. It SHALL refuse: paths outside the workspace; missing files; directories (pointing at `bash ls`); binary files (a NUL byte — the first 8,192 bytes of a local read, or anywhere in the text a client-backed read received — with the size named); `offset < 1`, `limit < 1`, and `offset` past the end (naming the total). Display normalizes line endings (one trailing `\r` stripped), strips a UTF-8 BOM and replaces invalid bytes with U+FFFD; the file itself is never modified. An empty file returns `[empty file]`.
 
 Before the binary check, `read` SHALL sniff the file's magic bytes for PNG, JPEG, GIF or WebP. For a supported image it SHALL require `ToolContext.Model` to declare `SupportsVision`; without it the result SHALL be an error naming the model id and saying the model does not support images. With vision it SHALL parse the width and height from the image header, enforce the 5 MB and 4096-pixels-per-side limits, and return exactly `[image <width>x<height>]` as `Output` with the bytes in `Images`. An image read SHALL reject `offset` or `limit` arguments, naming the parameter and saying images have no lines. An oversize image SHALL say `downscaling is not available yet`. A file that is neither text nor a supported image SHALL keep the existing binary error.
 
@@ -116,6 +116,18 @@ Before the binary check, `read` SHALL sniff the file's magic bytes for PNG, JPEG
 - **GIVEN** a PNG and a read call with `offset`
 - **WHEN** it is read
 - **THEN** the error names `offset` and says images have no lines
+
+#### Scenario: The read window scales with the context window
+
+- **GIVEN** model catalog entries with 32,000, 128,000 and 1,000,000 token context windows
+- **WHEN** each run resolves its read window
+- **THEN** the windows equal the documented formula values (2,000, 7,952 and the 16,000 cap), monotonically increasing, and a 32k model resolves to exactly 2,000
+
+#### Scenario: An unknown window keeps the floor and an override wins both ways
+
+- **GIVEN** an unknown or unmapped model and, separately, settings that set `output.readWindowLines` below and above the derived value
+- **WHEN** each run resolves its read window
+- **THEN** the unknown model uses the 2,000-line floor, and each explicit setting wins over the derived value
 
 ### Requirement: write tool
 `write` SHALL take `path` and `content`, create missing parent directories, write the content exactly as given (UTF-8 without BOM, no newline munging) and return `wrote {n} lines to {relative path} ({created|replaced})` where `n` counts lines (`\n` count plus one when the content does not end with `\n`; 0 for empty content). It SHALL refuse paths outside the workspace and existing directories. `Details` SHALL carry a `WriteDetails` with the relative path, the created/replaced flag, the line count and a unified diff of the change; details are UI-only. When the content carries a `[redacted:<name>]` placeholder and the target file currently holds one of that credential name's known values, the write SHALL be refused before the file is touched: writing the placeholder would replace the real value the model was masked from and destroy the credential. The refusal is decided inside the file mutation lock, names the placeholder and the relative path, and says what to do instead (edit around the credential line, or leave the write out). Content whose placeholders name credentials the session does not know, and every write into a file that holds none of the placeholder names' known values, SHALL write normally. When no redactor is bound, the refusal does not exist and the write behaves as before.
