@@ -1,0 +1,449 @@
+"""FreeHand as a second SWE-bench baseline arm: config, container, patch and statuses."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
+
+from swebench_execution import PATCH_COLLECTOR  # noqa: E402
+from swebench_process import safe  # noqa: E402
+from swebench_pricing import missing_price_error, price_records  # noqa: E402
+from swebench_run_support import (  # noqa: E402
+    arm_id,
+    arm_tool,
+    load_definition,
+    load_presets,
+    summarize_arm,
+)
+import swebench_freehand  # noqa: E402
+import swebench_run  # noqa: E402
+
+EVAL = REPOSITORY / "eval" / "swebench"
+MODEL = "opencode-go/deepseek-v4.1-flash"
+COMMIT = "e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c"
+
+
+def make_source(root: Path) -> Path:
+    source = root / "FreeHand"
+    runtime = source / "src" / "freehand" / "runtime"
+    runtime.mkdir(parents=True)
+    (runtime / "run.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    (runtime / "agent.py").write_text("# freehand runtime\n", encoding="utf-8")
+    (source / "src" / "freehand" / "prompt.md").write_text("freehand prompt\n", encoding="utf-8")
+    return source
+
+
+def freehand_definition(root: Path, *, source: Path | None = None) -> dict:
+    return {
+        "dataset": "SWE-bench/SWE-bench_Verified",
+        "split": "test",
+        "instancesFile": "instances.txt",
+        "limits": {"maxCostUsd": 10, "maxTimeSeconds": 600},
+        "instanceTimeoutSeconds": 60,
+        "models": [
+            {
+                "arm": "freehand",
+                "tool": "freehand",
+                "tier": "budget",
+                "id": MODEL,
+                "credential": "OPENCODE_GO_API_KEY",
+            }
+        ],
+        "baseline": {
+            "models": {MODEL: "opencode_go/deepseek-v4.1-flash"},
+            "stepLimit": 50,
+            "costLimitUsd": 3,
+            "apiBase": {MODEL: "https://opencode.ai/inference/go/openai/v1"},
+        },
+        "_docker": "docker",
+        "_eval_python": sys.executable,
+        "_subset": ["alpha__one-1"],
+        "_run_id": "run-1",
+        "_started_at": "2026-12-23T00:00:00Z",
+        "_problem_statements": {"alpha__one-1": "Fix the bug in the project."},
+        "_freehand_source": str(source or make_source(root)),
+    }
+
+
+def fake_run_command(meta: object, patch: str = "diff --git a/x b/x\n"):
+    """A fake container engine and official harness for one FreeHand instance."""
+
+    def run(command, *, cwd, env, log, timeout=None):
+        if command[0] == "docker" and command[1] == "pull":
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+        if command[0] == "docker" and command[1] == "run":
+            mount = next(
+                part for part in command if part.endswith(":/freehand-run")
+            )
+            run_dir = Path(mount[: -len(":/freehand-run")])
+            if meta is not None:
+                state = run_dir / "session" / ".state"
+                state.mkdir(parents=True, exist_ok=True)
+                (state / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+            if patch is not None:
+                (run_dir / "patch.diff").write_text(patch, encoding="utf-8")
+            (run_dir / "collector-exit-code").write_text("0\n", encoding="utf-8")
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+        if "--run_id" in command:
+            instance = command[command.index("--instance_ids") + 1]
+            run_id = command[command.index("--run_id") + 1]
+            (Path(cwd) / f"report.{run_id}.json").write_text(
+                json.dumps(
+                    {
+                        "resolved_instances": 1,
+                        "unresolved_instances": 0,
+                        "dataset_instances": 1,
+                        "resolved_ids": [instance],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+        return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+    return run
+
+
+class SwebenchFreeHandConfigTests(unittest.TestCase):
+    def test_the_config_parses_pins_the_commit_and_names_the_opencode_go_endpoint(self) -> None:
+        config = swebench_freehand.load_freehand_config()
+
+        self.assertEqual(COMMIT, config["commit"])
+        self.assertEqual("openai-chat", config["provider"])
+        self.assertEqual("OPENCODE_GO_API_KEY", config["api_key_env"])
+        self.assertEqual("api_key", config["auth"])
+        self.assertIs(False, config["stream"])
+        self.assertIs(False, config["prompt_cache_key"])
+        self.assertEqual("/testbed", config["workdir"])
+        preset = load_presets()["opencode-go"]
+        self.assertEqual(preset["baseUrls"]["openai-chat"], config["api_base"])
+        definition = load_definition(EVAL / "run.json")
+        self.assertEqual(definition["baseline"]["apiBase"][MODEL], config["api_base"])
+
+    def test_the_runtime_config_overlays_the_arm_model_and_endpoint(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            definition = freehand_definition(Path(directory))
+            model = definition["models"][0]
+
+            config = swebench_freehand.freehand_config_for(definition, model, 2.5)
+
+        self.assertEqual("deepseek-v4.1-flash", config["model"])
+        self.assertEqual("https://opencode.ai/inference/go/openai/v1", config["api_base"])
+        self.assertEqual(50, config["max_turns"])
+        self.assertEqual(2.5, config["max_cost_usd"])
+
+
+class SwebenchFreeHandPatchAndMetaTests(unittest.TestCase):
+    def run_instance(self, meta: object, patch: str | None = "diff --git a/x b/x\n") -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            with mock.patch.object(
+                swebench_freehand, "run_command", side_effect=fake_run_command(meta, patch)
+            ):
+                return swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, work, 10.0
+                )
+
+    def test_the_patch_is_the_git_diff_of_the_workdir_not_a_patch_from_meta(self) -> None:
+        diff = "diff --git a/src/app.py b/src/app.py\n+fixed\n"
+        row = self.run_instance(
+            {"status": "done", "cost_usd": 0.04, "turns": 3, "patch": "not the diff"},
+            patch=diff,
+        )
+
+        self.assertTrue(row["hasPatch"])
+        self.assertIsNone(row["failure"])
+        self.assertIn('git("diff", "HEAD", "--binary")', PATCH_COLLECTOR)
+        self.assertIn("collect_patch.py", swebench_freehand.FREEHAND_CONTAINER_SCRIPT)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            with mock.patch.object(
+                swebench_freehand,
+                "run_command",
+                side_effect=fake_run_command(
+                    {"status": "done", "cost_usd": 0.04, "turns": 3, "patch": "not the diff"},
+                    diff,
+                ),
+            ):
+                swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, work, 10.0
+                )
+            predictions = list((work / "baseline").glob("*.predictions.jsonl"))
+            self.assertEqual(1, len(predictions))
+            record = json.loads(predictions[0].read_text(encoding="utf-8"))
+            self.assertEqual(diff, record["model_patch"])
+
+    def test_a_missing_meta_json_is_a_no_session_infrastructure_failure(self) -> None:
+        row = self.run_instance(None)
+
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+        self.assertFalse(row["completed"])
+        arm = summarize_arm("baseline", "budget", MODEL, [row])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+
+    def test_spend_comes_from_meta_cost_usd(self) -> None:
+        row = self.run_instance({"status": "done", "cost_usd": 0.0423, "turns": 2})
+
+        self.assertAlmostEqual(0.0423, row["spendUsd"])
+        self.assertEqual(2, row["steps"])
+
+    def test_a_missing_or_zero_cost_is_unpriced(self) -> None:
+        for cost in (None, 0, -1):
+            row = self.run_instance({"status": "done", "cost_usd": cost, "turns": 2})
+            self.assertIsNone(row["spendUsd"])
+
+
+class SwebenchFreeHandStopReasonTests(unittest.TestCase):
+    def test_done_is_a_completed_run(self) -> None:
+        outcome = swebench_freehand.freehand_outcome({"status": "done"})
+
+        self.assertTrue(outcome["completed"])
+        self.assertIsNone(outcome["failure"])
+        self.assertEqual("done", outcome["exitStatus"])
+
+    def test_failure_stop_reasons_are_preserved(self) -> None:
+        for status in ("max_turns", "max_cost_usd", "context_full", "error"):
+            outcome = swebench_freehand.freehand_outcome({"status": status})
+            self.assertFalse(outcome["completed"])
+            self.assertEqual(status, outcome["exitStatus"])
+            self.assertIn(status, outcome["failure"])
+
+    def test_the_row_carries_each_stop_reason(self) -> None:
+        for status in ("max_turns", "max_cost_usd", "context_full", "error"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                work = root / "work"
+                definition = freehand_definition(root)
+                model = definition["models"][0]
+                with mock.patch.object(
+                    swebench_freehand,
+                    "run_command",
+                    side_effect=fake_run_command({"status": status, "cost_usd": 0.1, "turns": 4}),
+                ):
+                    row = swebench_freehand.run_freehand_instance(
+                        definition, "alpha__one-1", model, work, 10.0
+                    )
+            self.assertFalse(row["completed"])
+            self.assertEqual(status, row["exitStatus"])
+            self.assertIn(status, row["failure"])
+            self.assertIsNone(row["infraFailure"])
+
+
+class SwebenchFreeHandContainerTests(unittest.TestCase):
+    def test_the_launcher_is_the_container_engine_and_never_the_host(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            run_dir = root / "run"
+            session = run_dir / "session"
+            command = swebench_freehand.freehand_command(
+                definition, "alpha__one-1", model, run_dir, session, "image:latest"
+            )
+
+        self.assertEqual("docker", command[0])
+        self.assertEqual("run", command[1])
+        self.assertIn("image:latest", command)
+        self.assertIn("--entrypoint", command)
+        self.assertIn("/bin/bash", command)
+        self.assertIn(f"{session}:/freehand-session", command)
+        self.assertIn("bash /freehand-run/run.sh", command)
+        self.assertNotIn(str(session / "src" / "run.sh"), command)
+        self.assertNotEqual("bash", command[0])
+
+    def test_staging_writes_the_session_dir_and_runs_only_through_docker(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            commands: list[list[str]] = []
+            fake = fake_run_command({"status": "done", "cost_usd": 0.1, "turns": 1})
+
+            def recording(command, *, cwd, env, log, timeout=None):
+                commands.append(list(command))
+                return fake(command, cwd=cwd, env=env, log=log, timeout=timeout)
+
+            with mock.patch.object(swebench_freehand, "run_command", side_effect=recording):
+                swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, work, 10.0
+                )
+
+            session = work / "baseline" / f"{arm_id(model)}-{safe('alpha__one-1')}" / "session"
+            self.assertTrue((session / "src" / "run.sh").is_file())
+            self.assertTrue((session / "prompt.md").is_file())
+            self.assertTrue((session / "config.json").is_file())
+            self.assertTrue((session / "task.md").is_file())
+            self.assertTrue((session / "transcript.json").is_file())
+            self.assertTrue((session / "log").is_dir())
+            self.assertTrue((session / ".state").is_dir())
+            self.assertEqual("Fix the bug in the project.\n", (session / "task.md").read_text())
+            config = json.loads((session / "config.json").read_text())
+            self.assertEqual("openai-chat", config["provider"])
+            self.assertEqual("/testbed", config["workdir"])
+            # Only the container engine and the official evaluation run; FreeHand's run.sh is
+            # never invoked as a host command.
+            for command in commands:
+                self.assertTrue(
+                    command[0] == "docker" or command[0] == sys.executable,
+                    command,
+                )
+                self.assertNotIn(str(session / "src" / "run.sh"), command)
+                self.assertFalse(command[0] == "bash")
+
+
+class SwebenchFreeHandPricingAndSelectionTests(unittest.TestCase):
+    def test_the_price_preflight_accepts_freehand_without_a_registry_entry(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            definition = freehand_definition(Path(directory))
+            records = price_records(definition, definition["models"])
+
+        self.assertEqual(1, len(records))
+        self.assertEqual("freehand", records[0]["tool"])
+        self.assertIsNotNone(records[0]["pricedBy"])
+        self.assertIsNone(missing_price_error(records))
+
+    def test_the_definition_loader_accepts_a_freehand_arm(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "instances.txt").write_text("alpha__one-1\n", encoding="utf-8")
+            definition = freehand_definition(root)
+            definition["models"] = [
+                {
+                    "arm": "lunate",
+                    "tool": "lunate",
+                    "tier": "budget",
+                    "id": MODEL,
+                    "credential": "OPENCODE_GO_API_KEY",
+                    "semanticSearch": "off",
+                },
+                definition["models"][0],
+            ]
+            path = root / "run.json"
+            path.write_text(json.dumps(definition), encoding="utf-8")
+
+            loaded = load_definition(path)
+
+        self.assertEqual(["lunate", "freehand"], [arm_tool(arm) for arm in loaded["models"]])
+
+    def test_a_freehand_arm_without_a_lunate_counterpart_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definition = freehand_definition(root)
+            definition["models"] = [
+                {
+                    "arm": "lunate",
+                    "tool": "lunate",
+                    "tier": "budget",
+                    "id": "opencode-go/other-model",
+                    "credential": "OPENCODE_GO_API_KEY",
+                    "semanticSearch": "off",
+                },
+                definition["models"][0],
+            ]
+            path = root / "run.json"
+            path.write_text(json.dumps(definition), encoding="utf-8")
+
+            with self.assertRaises(ValueError) as raised:
+                load_definition(path)
+
+        self.assertIn("which no lunate arm runs", str(raised.exception))
+
+    def test_the_baseline_pass_runs_both_external_baselines(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definition = freehand_definition(root)
+            definition["models"] = [
+                {
+                    "arm": "mini",
+                    "tool": "mini-swe-agent",
+                    "tier": "budget",
+                    "id": MODEL,
+                    "credential": "OPENCODE_GO_API_KEY",
+                },
+                definition["models"][0],
+            ]
+            definition["_run_id"] = "run-1"
+            definition["_started_at"] = "2026-12-23T00:00:00Z"
+            definition["_expected_head"] = None
+            definition["_keep_images"] = True
+            called: list[str] = []
+
+            def row(instance_id: str, model: dict) -> dict:
+                called.append(arm_tool(model))
+                return {
+                    "instanceId": instance_id,
+                    "resolved": True,
+                    "spendUsd": 0.1,
+                    "steps": 2,
+                    "seconds": 5.0,
+                    "failure": None,
+                }
+
+            with mock.patch.object(
+                swebench_run,
+                "run_baseline_instance",
+                side_effect=lambda d, i, m, w, r: row(i, m),
+            ), mock.patch.object(
+                swebench_run,
+                "run_freehand_instance",
+                side_effect=lambda d, i, m, w, r: row(i, m),
+            ):
+                arm = swebench_run.run_arm(
+                    definition, ["alpha__one-1"], "baseline", root / "work"
+                )
+
+        self.assertEqual(["mini-swe-agent", "freehand"], called)
+        self.assertEqual(
+            ["mini-swe-agent", "freehand"],
+            [item["tool"] for item in arm["arms"]],
+        )
+
+    def test_the_runner_selects_the_freehand_runner_by_tool(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definition = freehand_definition(root)
+            definition["_run_id"] = "run-1"
+            definition["_started_at"] = "2026-12-23T00:00:00Z"
+            definition["_expected_head"] = None
+            definition["_keep_images"] = True
+            calls: list[str] = []
+
+            def runner(definition, instance_id, model, work_root, remaining):
+                calls.append(instance_id)
+                return {
+                    "instanceId": instance_id,
+                    "resolved": True,
+                    "spendUsd": 0.1,
+                    "steps": 2,
+                    "seconds": 5.0,
+                    "failure": None,
+                }
+
+            with mock.patch.object(swebench_run, "run_freehand_instance", side_effect=runner):
+                arm = swebench_run.run_arm(
+                    definition, ["alpha__one-1"], "freehand", root / "work"
+                )
+
+        self.assertEqual(["alpha__one-1"], calls)
+        self.assertEqual("freehand", arm["arms"][0]["tool"])
+        self.assertEqual("freehand", arm["arms"][0]["armId"])
+
+
+if __name__ == "__main__":
+    unittest.main()

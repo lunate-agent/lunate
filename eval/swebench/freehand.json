@@ -1,0 +1,16 @@
+{
+  "commit": "e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c",
+  "version": "v0.1.6",
+  "model": "deepseek-v4.1-flash",
+  "provider": "openai-chat",
+  "api_base": "https://opencode.ai/inference/go/openai/v1",
+  "api_key_env": "OPENCODE_GO_API_KEY",
+  "auth": "api_key",
+  "stream": false,
+  "prompt_cache_key": false,
+  "parallel_tool_calls": true,
+  "workdir": "/testbed",
+  "max_turns": 50,
+  "bash_timeout_s": 120,
+  "tool_output_max_chars": 40000
+}
