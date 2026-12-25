@@ -10,6 +10,7 @@ import json
 import math
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 from swebench_budget import describe_balance
 from swebench_infra import TERMINAL_EVENTS, no_session_failure
@@ -28,12 +29,14 @@ from swebench_phases import (
 )
 
 
-SINGLE_MODEL_TIERS = ("budget", "frontier")
+LOCAL_TIER = "local"
+SINGLE_MODEL_TIERS = ("budget", "frontier", LOCAL_TIER)
 DECISION_TIER = "decision"
 TIERS = (*SINGLE_MODEL_TIERS, DECISION_TIER)
 DECISION_LAYERS = ("on", "off")
 ARM_TOOLS = ("lunate", "mini-swe-agent", "freehand")
 SEMANTIC_SEARCH_STATES = ("on", "off")
+LOCAL_API_FAMILIES = ("openai-chat", "openai-responses", "anthropic-messages", "google")
 REPOSITORY = Path(__file__).resolve().parents[2]
 PRESETS = REPOSITORY / "src" / "Lunate.Ai" / "providers.json"
 MODELS = REPOSITORY / "src" / "Lunate.Ai" / "models.json"
@@ -201,11 +204,41 @@ def validate_provider_balance(definition: dict) -> None:
 
 
 def validate_single_model_arm(model: dict) -> None:
-    """A single-model arm names one model and the credential that serves it."""
+    """A single-model arm names one model and the credential that serves it.
+
+    A local arm is the exception: its model answers at a declared endpoint on the box, so it
+    names ``baseUrl``, ``apiFamily`` and a positive ``contextWindow`` instead and carries no
+    credential field.
+    """
     if not model.get("id"):
         raise ValueError(f"arm '{arm_id(model)}' must name a model id")
+    if is_local_arm(model) or any(
+        field in model for field in ("baseUrl", "apiFamily", "contextWindow")
+    ):
+        validate_local_arm(model)
+        return
     if not model.get("credential"):
         raise ValueError(f"arm '{arm_id(model)}' must name its credential variable")
+
+
+def validate_local_arm(model: dict) -> None:
+    """A local arm names an http(s) endpoint, an API family and a context window, no key."""
+    where = f"arm '{arm_id(model)}'"
+    base_url = arm_base_url(model)
+    parsed = urlparse(base_url) if base_url is not None else None
+    if parsed is None or parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"{where} must name an http(s) 'baseUrl' for its local endpoint")
+    family = arm_api_family(model)
+    if family not in LOCAL_API_FAMILIES:
+        raise ValueError(
+            f"{where} names apiFamily '{model.get('apiFamily')}'; "
+            f"use one of {', '.join(LOCAL_API_FAMILIES)}"
+        )
+    window = arm_context_window(model)
+    if window is None or window <= 0:
+        raise ValueError(f"{where} must declare a positive integer 'contextWindow'")
+    if "credential" in model:
+        raise ValueError(f"{where} is a local arm and carries no credential field")
 
 
 def validate_semantic_search(model: dict, tool: str) -> None:
@@ -388,6 +421,31 @@ def arm_credentials(model: dict) -> list[str]:
     return names
 
 
+def arm_base_url(model: dict) -> str | None:
+    """The local endpoint a local arm names, or None for a hosted-provider arm."""
+    value = model.get("baseUrl")
+    return value if isinstance(value, str) else None
+
+
+def arm_api_family(model: dict) -> str | None:
+    """The API family a local arm declares, or None when it declares none."""
+    value = model.get("apiFamily")
+    return value if isinstance(value, str) else None
+
+
+def arm_context_window(model: dict) -> int | None:
+    """The context window a local arm declares, or None when none is positive."""
+    value = model.get("contextWindow")
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def is_local_arm(model: dict) -> bool:
+    """Whether the arm runs a local endpoint it declares rather than a hosted provider."""
+    return arm_base_url(model) is not None
+
+
 def provider_preset(model_id: str) -> str:
     """The preset a catalog id names: its first path segment (``opencode-go/glm-5.3-flash``)."""
     return model_id.split("/", 1)[0]
@@ -427,6 +485,40 @@ def preset_entry_fields(preset: dict) -> dict:
     if family_urls:
         fields["baseUrls"] = family_urls
     return fields
+
+
+def local_home_files(model: dict, presets: dict[str, dict] | None = None) -> dict[str, dict]:
+    """The prepared home that binds a local arm's endpoint and declared context window.
+
+    The home is a user ``models.json`` entry plus an empty settings file: the model keeps its
+    catalog id, sends the bare wire id, routes through the provider kind its id names (falling back
+    to ``openai`` for an unqualified id), and pins the endpoint and context window the local
+    server does not advertise. Zero pricing lets the product's own cost cap run against a local
+    route, and no credential reference is written so the product uses its foreign-endpoint
+    placeholder path with no real key.
+    """
+    if not is_local_arm(model):
+        raise ValueError("only a local arm carries a local prepared home")
+    model_id = arm_chat_model(model)
+    presets = load_presets() if presets is None else presets
+    kind = provider_preset(model_id)
+    if kind not in presets:
+        kind = "openai"
+    wire_id = model_id.split("/", 1)[1] if "/" in model_id else model_id
+    entry = {
+        "id": model_id,
+        "provider": kind,
+        "wireId": wire_id,
+        "endpoint": arm_base_url(model),
+        "apiFamily": arm_api_family(model),
+        "contextWindow": arm_context_window(model),
+        "supportsTools": True,
+        "pricing": {"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+    }
+    return {
+        "settings.json": {"schemaVersion": 2},
+        "models.json": {"schemaVersion": 2, "models": [entry]},
+    }
 
 
 def print_overlay_home_files(model: dict) -> dict[str, dict]:

@@ -15,12 +15,15 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import platform
 import shutil
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +31,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from swebench_run_support import (
+    arm_base_url,
     arm_chat_model,
     arm_credential_for,
     arm_credentials,
@@ -46,7 +50,9 @@ from swebench_run_support import (
     embeddings_model_id,
     evidence_path,
     infrastructure_failures,
+    is_local_arm,
     load_definition,
+    local_home_files,
     load_subset,
     official_counts,
     per_resolved_metrics,
@@ -99,6 +105,80 @@ def pricing_preflight_path(work_root: Path) -> Path:
     return work_root / "preflight" / "pricing" / "pricing.json"
 
 
+def endpoint_preflight_path(work_root: Path) -> Path:
+    return work_root / "preflight" / "endpoint" / "endpoint.json"
+
+
+ENDPOINT_PREFLIGHT_TIMEOUT = 5.0
+
+
+def probe_endpoint(url: str, timeout: float = ENDPOINT_PREFLIGHT_TIMEOUT) -> str | None:
+    """Why a local endpoint did not answer, or None when it answered any HTTP status.
+
+    Any HTTP response proves the server is up, including a non-2xx status: a base URL that serves
+    docs at another path still answers. Only a transport, DNS, timeout or malformed-URL failure is
+    unreachable.
+    """
+    request = urllib.request.Request(
+        url, method="GET", headers={"User-Agent": "lunate-swebench-endpoint-preflight"}
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            response.read(1)
+        return None
+    except urllib.error.HTTPError as error:
+        error.close()
+        return None
+    except (urllib.error.URLError, http.client.HTTPException, OSError, TimeoutError, ValueError) as error:
+        reason = getattr(error, "reason", error)
+        return str(reason) or error.__class__.__name__
+
+
+def preflight_endpoints(definition: dict, models: list[dict], work_root: Path) -> list[dict]:
+    """Probe every local arm endpoint before the first instance starts.
+
+    A transport failure is an infrastructure failure, not an arm result: the run stops before any
+    container starts, naming the endpoint, and writes its record under ``preflight/endpoint``.
+    """
+    local_models = [model for model in models if is_local_arm(model)]
+    if not local_models:
+        return []
+    records: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for model in local_models:
+        url = arm_base_url(model) or ""
+        key = (arm_id(model), url)
+        if key in seen:
+            continue
+        seen.add(key)
+        error = probe_endpoint(url)
+        record = {
+            "arm": arm_id(model),
+            "model": arm_chat_model(model),
+            "endpoint": url,
+            "reachable": error is None,
+        }
+        if error is not None:
+            record["kind"] = "infrastructure"
+            record["error"] = error
+        records.append(record)
+    path = endpoint_preflight_path(work_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps({"passed": all(item["reachable"] for item in records), "endpoints": records}, indent=2)
+        + "\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    failed = next((item for item in records if not item["reachable"]), None)
+    if failed is not None:
+        raise PreflightError(
+            f"local endpoint infrastructure pre-flight failed for arm '{failed['arm']}': "
+            f"endpoint '{failed['endpoint']}' is unreachable: {failed['error']}"
+        )
+    return records
+
+
 def preflight_pricing(definition: dict, models: list[dict], work_root: Path) -> list[dict]:
     """Resolve every model the definition names to a price before the first instance (#1132).
 
@@ -141,6 +221,20 @@ def preflight_balance(definition: dict, models: list[dict], work_root: Path) -> 
     records: list[dict] = []
     checked: set[str] = set()
     for model in models:
+        if is_local_arm(model):
+            if "local" in checked:
+                continue
+            checked.add("local")
+            reason = (
+                f"local endpoint '{arm_base_url(model)}' is not a hosted provider and needs no "
+                "balance check"
+            )
+            print(
+                f"swebench-run: provider balance not checked for 'local': {reason}",
+                file=sys.stderr,
+            )
+            records.append({"provider": "local", "checked": False, "reason": reason})
+            continue
         provider = provider_preset(arm_chat_model(model))
         if provider in checked:
             continue
@@ -472,8 +566,15 @@ def write_print_overlay_home(work_root: Path, model: dict) -> Path:
     return write_home(work_root, model, print_overlay_home_files(model))
 
 
+def write_local_home(work_root: Path, model: dict) -> Path:
+    """Render a local arm's prepared home: settings plus a model catalog entry, no credential."""
+    return write_home(work_root, model, local_home_files(model))
+
+
 def arm_home(work_root: Path, model: dict) -> Path | None:
     """The prepared home an arm needs, or None for the arms that run at the product defaults."""
+    if is_local_arm(model):
+        return write_local_home(work_root, model)
     if decision_model_id(model) is not None:
         return write_decision_home(work_root, model)
     if semantic_search_enabled(model):
@@ -493,7 +594,9 @@ def read_lunate_row(
     totals = trajectory_totals(
         run_dir / instance_id / "trajectory.jsonl", decision_model, embeddings_model_id(model)
     )
-    spend = arm_instance_spend(model, totals, lunate_price(model), declared_role_prices(model))
+    spend = arm_instance_spend(
+        model, totals, lunate_price(model, definition), declared_role_prices(model)
+    )
     counts = official_counts(run_dir)
     instance = (run_json.get("instances") or [{}])[0]
     exit_code = int(instance.get("exitCode", returncode))
@@ -1039,6 +1142,13 @@ def main(argv: list[str] | None = None) -> int:
         # unpriced model before the balance guard contacts a provider.
         try:
             preflight_pricing(definition, definition["models"], work_root)
+        except PreflightError as error:
+            print(f"swebench-run: {error}", file=sys.stderr)
+            return 1
+        # A local endpoint that cannot answer is an infrastructure failure before any image is
+        # pulled or instance starts; any HTTP response counts as reachable.
+        try:
+            preflight_endpoints(definition, definition["models"], work_root)
         except PreflightError as error:
             print(f"swebench-run: {error}", file=sys.stderr)
             return 1
