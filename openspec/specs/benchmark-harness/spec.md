@@ -175,13 +175,25 @@ The adapter SHALL accept provider credentials only through named environment var
 
 ### Requirement: Honest preflight and dry-run outcome
 
-Before starting a container the adapter SHALL check Docker, the Lunate binary, the instance metadata, the model id, the framing file it was given and at least one forwarded credential, and SHALL exit nonzero with one message per missing prerequisite. A dry run SHALL exit 0 only when the instance produced both artifacts and Lunate exited 0; any other outcome SHALL be a nonzero exit with the instance's failure reason recorded in `run.json` and on stderr.
+Before starting a container the adapter SHALL check Docker, the Lunate binary, the instance
+metadata, the model id, the framing file it was given and at least one forwarded credential — except
+that a prepared home binding a local model endpoint with no credential reference needs no forwarded
+credential — and SHALL exit nonzero with one message per missing prerequisite. A dry run SHALL exit 0
+only when the instance produced both artifacts and Lunate exited 0; any other outcome SHALL be a
+nonzero exit with the instance's failure reason recorded in `run.json` and on stderr.
 
 #### Scenario: Missing credentials stop before the container
 
-- **GIVEN** no provider key in the environment
+- **GIVEN** no provider key in the environment and no local prepared home
 - **WHEN** the adapter starts a dry run
 - **THEN** it exits nonzero, names the credential environment variable to set, and starts no container
+
+#### Scenario: A local prepared home needs no credential
+
+- **GIVEN** no provider key in the environment and a prepared home whose model entry names a local
+  endpoint
+- **WHEN** the adapter starts a dry run with that home
+- **THEN** it forwards no credential variable and starts the container for the local model
 
 #### Scenario: A missing framing file stops before the container
 
@@ -207,7 +219,41 @@ The adapter SHALL document that ProgramBench is not covered and why: its inferen
 
 ### Requirement: Published run definition
 
-The repository SHALL record the published benchmark run as data, not as prose: a pinned subset of SWE-bench Verified instance ids in `eval/swebench/instances.txt`, the selection rule that produced it, and an arm list in `eval/swebench/run.json` whose every entry names the tool that runs the arm (`lunate`, `mini-swe-agent` or `freehand`), the arm's tier, its exact model id and its credential environment variable. Arm names SHALL be unique. A Lunate arm SHALL name `semanticSearch` as `on` or `off`; an `on` arm SHALL name the embeddings model and the credential variable its prepared home binds to `usages.embeddings`, and an `off` arm SHALL NOT name one. A Lunate arm MAY instead be a decision arm, named by its `main` model, its `decision` model, its `decisionLayer` value and a note, and each of those models SHALL name its credential variable. A Lunate arm MAY name a `framing`: a path, relative to the definition, to a committed prompt template whose text wraps the problem statement. A Lunate arm MAY name `tools`: the exact list of tool names to pass to the product's own `--tools` selection, which SHALL be non-empty and SHALL name each tool once. A Lunate arm MAY name `printOverlay`: a boolean that writes the product's `printOverlay` settings row into the arm's prepared home, `true` enabling the `-p` mode overlay and `false` or an absent field running without it; a `printOverlay` arm SHALL run as the only configuration of its home when the arm also names a semantic-search or decision home, the row SHALL join that home's settings. A baseline arm (`mini-swe-agent` or `freehand`) SHALL NOT name a framing, a tool selection or `printOverlay`, because those are Lunate's launch prompt, Lunate's flag and Lunate's settings row. A run definition MAY name a `reference`: the line the run's comparison is read against, carrying its name and the resolved count, attempt count, step count and per-phase step counts that line published. The run definition SHALL record the dataset name and split, the per-instance timeout and the single cost cap for the run. The pinned definition SHALL name exactly three arms — the Lunate budget arm `framed` (the committed framing file, all tools), the Lunate budget arm `framed-minimal` (the same framing file, tools limited to `read`, `write`, `edit` and `bash`) and the Lunate budget arm `off-fresh` (no framing, no tool selection: the off arm's configuration, unchanged) — and its subset SHALL be the 100 unique instances at indices 0, 5, 10, …, 495 of the lexicographic order of the 500-instance Verified test split — containing every id of the previous 50-instance sample at indices 0, 10, …, 490 and every id of the 27 instances the #1154 runs compared — with the selection rule recorded beside the ids. Every arm SHALL run every instance of the pinned subset, so the arms differ in their configuration, never in their sample. Re-running the recorded commands with the recorded dataset SHALL select exactly the recorded instances and arms, and the summary of a run SHALL report each of that run's arms, with the framing, tool selection and `printOverlay` state beside its numbers.
+The repository SHALL record the published benchmark run as data, not as prose: a pinned subset of
+SWE-bench Verified instance ids in `eval/swebench/instances.txt`, the selection rule that produced
+it, and an arm list in `eval/swebench/run.json` whose every entry names the tool that runs the arm
+(`lunate`, `mini-swe-agent` or `freehand`), the arm's tier, its exact model id and — unless it is a
+local arm — its credential environment variable. Arm names SHALL be unique. A Lunate arm SHALL name
+`semanticSearch` as `on` or `off`; an `on` arm SHALL name the embeddings model and the credential
+variable its prepared home binds to `usages.embeddings`, and an `off` arm SHALL NOT name one. A
+Lunate arm MAY instead be a decision arm, named by its `main` model, its `decision` model, its
+`decisionLayer` value and a note, and each of those models SHALL name its credential variable. A
+Lunate arm MAY be a local arm: it names `baseUrl`, `apiFamily` and `contextWindow`, carries no
+`credential` field, and runs against that OpenAI-compatible endpoint with no key. A Lunate arm MAY
+name a `framing`: a path, relative to the definition, to a committed prompt template whose text
+wraps the problem statement. A Lunate arm MAY name `tools`: the exact list of tool names to pass to
+the product's own `--tools` selection, which SHALL be non-empty and SHALL name each tool once. A
+Lunate arm MAY name `printOverlay`: a boolean that writes the product's `printOverlay` settings row
+into the arm's prepared home, `true` enabling the `-p` mode overlay and `false` or an absent field
+running without it; a `printOverlay` arm SHALL run as the only configuration of its home when the
+arm also names a semantic-search or decision home, the row SHALL join that home's settings. A
+baseline arm (`mini-swe-agent` or `freehand`) SHALL NOT name a framing, a tool selection or
+`printOverlay`, because those are Lunate's launch prompt, Lunate's flag and Lunate's settings row. A
+run definition MAY name a `reference`: the line the run's comparison is read against, carrying its
+name and the resolved count, attempt count, step count and per-phase step counts that line
+published. The run definition SHALL record the dataset name and split, the per-instance timeout and
+the single cost cap for the run. The pinned definition SHALL name exactly three arms — the Lunate
+budget arm `framed` (the committed framing file, all tools), the Lunate budget arm `framed-minimal`
+(the same framing file, tools limited to `read`, `write`, `edit` and `bash`) and the Lunate budget
+arm `off-fresh` (no framing, no tool selection: the off arm's configuration, unchanged) — and its
+subset SHALL be the 100 unique instances at indices 0, 5, 10, …, 495 of the lexicographic order of
+the 500-instance Verified test split — containing every id of the previous 50-instance sample at
+indices 0, 10, …, 490 and every id of the 27 instances the #1154 runs compared — with the selection
+rule recorded beside the ids. Every arm SHALL run every instance of the pinned subset, so the arms
+differ in their configuration, never in their sample. Re-running the recorded commands with the
+recorded dataset SHALL select exactly the recorded instances and arms, and the summary of a run
+SHALL report each of that run's arms, with the framing, tool selection and `printOverlay` state
+beside its numbers.
 
 #### Scenario: The subset is pinned and reproducible
 
@@ -254,6 +300,13 @@ The repository SHALL record the published benchmark run as data, not as prose: a
 - **GIVEN** a run definition whose arm names `tool: "freehand"` and a model a Lunate arm runs
 - **WHEN** the orchestrator loads the definition
 - **THEN** it accepts the arm as a baseline, and the baseline pass runs it beside mini-swe-agent
+
+#### Scenario: A local arm is accepted without a credential
+
+- **GIVEN** a run definition whose Lunate arm names `baseUrl`, `apiFamily` and `contextWindow` and
+  no `credential`
+- **WHEN** the orchestrator loads the definition
+- **THEN** it accepts the arm and the local arm runs against the declared endpoint with no key
 
 #### Scenario: An arm with an unknown tool is refused
 
@@ -1058,12 +1111,14 @@ the pass does not run is still a model the same definition names, so a selected-
 narrow the check and start while another configured arm is unpriced. A Lunate
 model's price SHALL come from an explicit `pricing` entry in the run definition (the catalog's lane
 shape: `input`, `output`, `cacheRead`, `cacheWrite` as US dollars per million tokens) or, when the
-entry declares none, from the embedded catalog `src/Lunate.Ai/models.json`. A baseline alias's price
-SHALL come from the LiteLLM price registry the definition names (`baseline.priceRegistry`, relative
-to the definition, defaulting to `eval/swebench/litellm-models.json`), and a `pricing` entry on the
-baseline arm SHALL pin or override the rates of the alias it runs as; the orchestrator SHALL write
-the registry the baseline arm is billed from as the committed registry merged with those entries, so
-a pinned price reaches LiteLLM instead of only the pre-flight. A semantic-search-on arm's
+entry declares none, from the embedded catalog `src/Lunate.Ai/models.json`, or — for a local arm,
+whose endpoint is not a hosted provider — from the run's LiteLLM price registry with an all-zero
+entry accepted as a zero price. A baseline alias's price SHALL come from the LiteLLM price registry
+the definition names (`baseline.priceRegistry`, relative to the definition, defaulting to
+`eval/swebench/litellm-models.json`), and a `pricing` entry on the baseline arm SHALL pin or
+override the rates of the alias it runs as; the orchestrator SHALL write the registry the baseline
+arm is billed from as the committed registry merged with those entries, so a pinned price reaches
+LiteLLM instead of only the pre-flight. A semantic-search-on arm's
 embeddings model SHALL resolve the same way: from a `pricing` entry on the arm's `embeddings` entry
 or, when that entry declares none, from the catalog entry the arm's aggregator overlay copies the
 model's facts and price from, and a model that resolves none SHALL be refused by name like any
@@ -1084,6 +1139,13 @@ merge pass SHALL spend nothing and therefore SHALL NOT need the check.
 - **GIVEN** a run definition naming a model that has neither a `pricing` entry nor a catalog price
 - **WHEN** the orchestrator resolves the run's prices before its first instance
 - **THEN** it exits nonzero, names that model, says which entry would price it, and starts no instance and writes no instance row
+
+#### Scenario: A local model's zero registry entry is a price
+
+- **GIVEN** a local arm whose model id the run's LiteLLM registry carries with all-zero cost lanes
+- **WHEN** the orchestrator resolves the run's prices
+- **THEN** the record names the source as the registry with zero lane rates, the pre-flight accepts
+  it, and the run starts
 
 #### Scenario: A selected arm does not narrow the check
 
@@ -1482,3 +1544,82 @@ for it.
 - **WHEN** the harness records the instance's spend and runs the price pre-flight
 - **THEN** the row's spend is that `cost_usd` and the pre-flight accepts the arm without an
   API-price table entry for it
+
+### Requirement: A local model arm names an OpenAI-compatible endpoint and context window
+
+A run definition MAY name a local Lunate arm: an arm entry that names `baseUrl` (an absolute
+http(s) URL), `apiFamily` (an OpenAI-compatible family name such as `openai-chat`) and a positive
+integer `contextWindow`, and carries no `credential` field. The definition loader SHALL refuse a
+local arm that is missing `baseUrl`, `apiFamily` or `contextWindow`, names an unknown API family or
+a non-positive context window, or carries a `credential` field, naming the arm and the offending
+field. The committed local run definition at `eval/swebench/local.json` SHALL name the local
+endpoint, the model id and its context window, SHALL name an OpenAI-compatible family, and SHALL
+carry no credential field. The local model id SHALL be recorded in
+`eval/swebench/litellm-models.json` with zero cost lanes, so the price pre-flight resolves it at
+zero from the run's LiteLLM registry and the instance row and arm report charge its token lanes at
+zero while still reporting its tokens and steps.
+
+The orchestrator SHALL prepare a local arm's home with `settings.json` and a schema-2 user
+`models.json` entry carrying the endpoint, the wire model id, the API family, the declared context
+window, tool support and zero pricing, with no provider credential reference, so the product
+reaches the foreign endpoint through its existing no-real-key path and resolves sizes and compaction
+from the declared context window. The adapter SHALL allow a prepared home that binds a local model
+endpoint and names no credential reference to run without forwarding a credential.
+
+#### Scenario: The local config parses with an OpenAI-compatible family and no credential
+
+- **GIVEN** the committed `eval/swebench/local.json`
+- **WHEN** the orchestrator loads the definition
+- **THEN** its local arm names an http(s) `baseUrl`, a model id, `apiFamily: "openai-chat"` and a
+  positive `contextWindow`, and carries no `credential` field
+
+#### Scenario: A local arm's config is validated
+
+- **GIVEN** a run definition whose local arm omits `baseUrl`, `contextWindow` or `apiFamily`, names
+  an unknown family, or carries a `credential` field
+- **WHEN** the orchestrator loads the definition
+- **THEN** it refuses with an error naming the arm and the offending field and starts no instance
+
+#### Scenario: A local run prices at zero while reporting tokens and steps
+
+- **GIVEN** the committed local definition and an instance trajectory carrying usage records with
+  input and output tokens and tool calls
+- **WHEN** the orchestrator reads the row and writes the summary
+- **THEN** the row and arm report spend `$0.0000` priced from the registry, and the tokens and steps
+  are still reported rather than unknown
+
+#### Scenario: The local home binds the declared context window without a credential
+
+- **GIVEN** the committed local arm
+- **WHEN** the orchestrator prepares its home
+- **THEN** `models.json` carries the endpoint, API family, declared context window, tool support and
+  zero pricing, and neither the home nor the run forwards or names a provider credential
+
+#### Scenario: A local arm runs with no forwarded credential
+
+- **GIVEN** an adapter invocation with a prepared home whose model entry names a local endpoint and
+  whose files name no credential reference
+- **WHEN** no provider credential is set in the environment
+- **THEN** the adapter starts the container with no credential variable forwarded and still records
+  the run
+
+### Requirement: An unreachable local endpoint stops the run before the sample
+
+Before the first sample instance starts, the orchestrator SHALL probe each local arm's endpoint. A
+transport error, refused connection or timeout SHALL fail the run nonzero as an infrastructure
+failure, naming the arm and the endpoint, and SHALL start no instance, write no instance row or
+prediction and write its record under `preflight/endpoint/endpoint.json`. Any HTTP response from the
+server SHALL count as reachable, including a non-2xx status, because the endpoint answered.
+
+#### Scenario: An unreachable endpoint stops the run before any instance
+
+- **GIVEN** a local definition whose endpoint refuses connections
+- **WHEN** the orchestrator runs the local arm
+- **THEN** it exits nonzero naming the endpoint, records the infrastructure failure, starts no
+  instance and writes no instance row
+
+#### Scenario: A reachable endpoint starts the sample
+
+- **GIVEN** a local definition whose endpoint answers an HTTP request
+- **WHEN** the orchestrator runs the local arm
+- **THEN** the endpoint pre-flight passes, records it under the run tree, and the sample starts
