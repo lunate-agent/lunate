@@ -122,6 +122,8 @@ Lunate.Agent.AgentHarnessOptions.ProjectionMaskErrorTurns.init -> void
 Lunate.Agent.AgentHarnessOptions.ProjectionMaskTurns.get -> int
 Lunate.Agent.AgentHarnessOptions.ProjectionMaskTurns.init -> void
 Lunate.Agent.AgentHarnessOptions.PromptSections.get -> System.Collections.Generic.IReadOnlyList<Lunate.Agent.AgentPromptSection!>?
+Lunate.Agent.AgentHarnessOptions.ReadWindowLines.get -> int?
+Lunate.Agent.AgentHarnessOptions.ReadWindowLines.init -> void
 Lunate.Agent.AgentHarnessOptions.PromptSections.init -> void
 Lunate.Agent.AgentHarnessOptions.RoutingMode.get -> Lunate.Agent.DecisionMode
 Lunate.Agent.AgentHarnessOptions.RoutingMode.init -> void
@@ -137,7 +139,7 @@ Lunate.Agent.AgentHarnessOptions.RetryBaseDelay.get -> System.TimeSpan
 Lunate.Agent.AgentHarnessOptions.RetryBaseDelay.init -> void
 Lunate.Agent.AgentHarnessOptions.Session.get -> Lunate.Agent.Session?
 Lunate.Agent.AgentHarnessOptions.Session.init -> void
-Lunate.Agent.AgentHarnessOptions.SpillThresholdTokens.get -> int
+Lunate.Agent.AgentHarnessOptions.SpillThresholdTokens.get -> int?
 Lunate.Agent.AgentHarnessOptions.SpillThresholdTokens.init -> void
 Lunate.Agent.AgentHarnessOptions.Steering.get -> Lunate.Agent.SteeringQueue?
 Lunate.Agent.AgentHarnessOptions.Steering.init -> void
@@ -996,6 +998,8 @@ Lunate.Agent.ToolContext.Models.get -> Lunate.Agent.IModelAccess? (forwarded, co
 Lunate.Agent.ToolContext.Models.init -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ToolContext.Progress.get -> System.Action<string!>? (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ToolContext.Progress.init -> void (forwarded, contained in Lunate.Contracts)
+Lunate.Agent.ToolContext.ReadWindowLines.get -> int (forwarded, contained in Lunate.Contracts)
+Lunate.Agent.ToolContext.ReadWindowLines.init -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ToolContext.RunId.get -> string? (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ToolContext.RunId.init -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ToolContext.SpillThresholdTokens.get -> int (forwarded, contained in Lunate.Contracts)

@@ -13,7 +13,6 @@ public sealed partial class AgentHarness
     private List<string> _replacedEntryIds = [];
     private ChatMessage? _summaryMessage;
     private long _historyUtf8;
-    private int? _contextWindow;
     private bool _contextWindowFallbackReported;
     private int? _lastInputTokens;
     private long _lastRequestUtf8;
@@ -251,35 +250,23 @@ public sealed partial class AgentHarness
 
     private int ResolveContextWindow()
     {
-        if (_contextWindow is { } cached)
+        if (_runSizes.ContextWindow is { } window)
         {
-            return cached;
+            return window;
         }
 
-        int? window = null;
-        if (_options.ModelId is { Length: > 0 } modelId && _options.ModelCatalog is { } catalog)
+        if (!_contextWindowFallbackReported)
         {
-            window = catalog.Find(modelId)?.ContextWindow;
+            _contextWindowFallbackReported = true;
+            Trace.WriteLine(
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"lunate: context window unknown for model '{_options.ModelId ?? "unset"}'; using the default of {CompactionReducer.DefaultContextWindow} tokens."
+                )
+            );
         }
 
-        if (window is not > 0)
-        {
-            if (!_contextWindowFallbackReported)
-            {
-                _contextWindowFallbackReported = true;
-                Trace.WriteLine(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"lunate: context window unknown for model '{_options.ModelId ?? "unset"}'; using the default of {CompactionReducer.DefaultContextWindow} tokens."
-                    )
-                );
-            }
-
-            window = CompactionReducer.DefaultContextWindow;
-        }
-
-        _contextWindow = window.Value;
-        return window.Value;
+        return CompactionReducer.DefaultContextWindow;
     }
 
     private static void ReportCompactionFailure(string runId, string failure) =>

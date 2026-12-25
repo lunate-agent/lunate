@@ -78,7 +78,11 @@ public static partial class SettingsStore
             }
         }
 
-        (int outputLimit, int spillThreshold) = MergeOutputLimits(user, project, projectPath);
+        (int outputLimit, int? spillThreshold, int? readWindow) = MergeOutputLimits(
+            user,
+            project,
+            projectPath
+        );
         SubagentLimits subagents = MergeSubagentLimits(
             user.Subagents,
             project.Subagents,
@@ -101,6 +105,7 @@ public static partial class SettingsStore
             Usages = usages,
             ToolOutputLimit = outputLimit,
             SpillThresholdTokens = spillThreshold,
+            ReadWindowLines = readWindow,
             Subagents = subagents,
             MeterEnabled = project.MeterEnabled ?? user.MeterEnabled,
             MeterText = project.MeterText ?? user.MeterText,
@@ -146,7 +151,7 @@ public static partial class SettingsStore
         }
     }
 
-    private static (int Output, int Spill) MergeOutputLimits(
+    private static (int Output, int? Spill, int? ReadWindow) MergeOutputLimits(
         AgentSettings user,
         AgentSettings project,
         string path
@@ -154,41 +159,54 @@ public static partial class SettingsStore
     {
         if (!TryReadProjectSection(path, "output", out JsonElement output))
         {
-            return (user.ToolOutputLimit, user.SpillThresholdTokens);
+            return (user.ToolOutputLimit, user.SpillThresholdTokens, user.ReadWindowLines);
         }
 
         int outputLimit = user.ToolOutputLimit;
-        int spillThreshold = user.SpillThresholdTokens;
+        int? spillThreshold = user.SpillThresholdTokens;
+        int? readWindowLines = user.ReadWindowLines;
         foreach (JsonProperty property in output.EnumerateObject())
         {
             int value = property.Value.GetInt32();
-            if (property.Name == "toolResultLimit")
+            switch (property.Name)
             {
-                if (value > user.ToolOutputLimit)
-                {
-                    throw ProjectProblem(
-                        path,
-                        "output.toolResultLimit cannot raise the user limit"
-                    );
-                }
+                case "toolResultLimit":
+                    if (value > user.ToolOutputLimit)
+                    {
+                        throw ProjectProblem(
+                            path,
+                            "output.toolResultLimit cannot raise the user limit"
+                        );
+                    }
 
-                outputLimit = project.ToolOutputLimit;
-            }
-            else if (property.Name == "spillThresholdTokens")
-            {
-                if (value > user.SpillThresholdTokens)
-                {
-                    throw ProjectProblem(
-                        path,
-                        "output.spillThresholdTokens cannot raise the user limit"
-                    );
-                }
+                    outputLimit = project.ToolOutputLimit;
+                    break;
+                case "spillThresholdTokens":
+                    if (value > (user.SpillThresholdTokens ?? RunSizes.FloorSpillThresholdTokens))
+                    {
+                        throw ProjectProblem(
+                            path,
+                            "output.spillThresholdTokens cannot raise the user limit"
+                        );
+                    }
 
-                spillThreshold = project.SpillThresholdTokens;
+                    spillThreshold = project.SpillThresholdTokens;
+                    break;
+                case "readWindowLines":
+                    if (value > (user.ReadWindowLines ?? RunSizes.FloorReadWindowLines))
+                    {
+                        throw ProjectProblem(
+                            path,
+                            "output.readWindowLines cannot raise the user limit"
+                        );
+                    }
+
+                    readWindowLines = project.ReadWindowLines;
+                    break;
             }
         }
 
-        return (outputLimit, spillThreshold);
+        return (outputLimit, spillThreshold, readWindowLines);
     }
 
     private static SubagentLimits MergeSubagentLimits(

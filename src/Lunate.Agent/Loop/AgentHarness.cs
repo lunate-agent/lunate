@@ -36,6 +36,7 @@ public sealed partial class AgentHarness
     private readonly IChatClient _client;
     private readonly ToolRegistry _tools;
     private readonly AgentHarnessOptions _options;
+    private readonly RunSizes.Resolved _runSizes;
     private readonly SessionImages _images;
     private readonly ReadLedger _reads = new();
     private readonly List<ChatMessage> _history = [];
@@ -69,6 +70,7 @@ public sealed partial class AgentHarness
         _tools = tools;
         _options = options ?? new AgentHarnessOptions();
         ValidateOptions(_options);
+        _runSizes = RunSizes.Resolve(_options);
         _timeProvider = _options.TimeProvider ?? TimeProvider.System;
         UsageModelClient? decisionModel = ResolveUsageModel("decision");
         if (_options.DecideTool && decisionModel is not null && _tools.Find("decide") is null)
@@ -214,6 +216,11 @@ public sealed partial class AgentHarness
             Interlocked.Exchange(ref _nestedCallCounter, 0);
             _spillSequenceByCallId.Clear();
             Interlocked.Exchange(ref _spillSequence, 0);
+            if (_options.Model is not null || _options.ModelId is not null)
+            {
+                RunSizes.Record(_options.Session, _runSizes);
+            }
+
             var channel = new AgentEventChannel(_options.Session?.SessionId);
             _subagentRunner = new SubagentRunner(this, channel, runId, _treeState!, SpawnDepth);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);

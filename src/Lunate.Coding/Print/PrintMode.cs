@@ -1088,6 +1088,7 @@ internal static class PrintMode
             WorkingDirectory = workspace.WorktreeRoot,
             ToolOutputLimit = settings.ToolOutputLimit,
             SpillThresholdTokens = settings.SpillThresholdTokens,
+            ReadWindowLines = settings.ReadWindowLines,
             ProjectionBatchTurns = settings.ProjectionBatchTurns,
             ProjectionMaskTurns = settings.ProjectionMaskTurns,
             ProjectionMaskErrorTurns = settings.ProjectionMaskErrorTurns,

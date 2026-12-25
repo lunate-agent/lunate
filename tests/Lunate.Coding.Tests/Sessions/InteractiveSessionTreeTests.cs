@@ -72,19 +72,18 @@ public sealed class InteractiveSessionTreeTests
         await host.WaitUntilAsync(() =>
         {
             host.Advance(33);
-            return host.Frames.Contains("*   e_02 one", StringComparison.Ordinal);
+            return host.Frames.Contains("*     e_03 one", StringComparison.Ordinal);
         });
 
         // File order, indented by depth: the abandoned branch stays in the tree, unmarked. The run's
-        // meter-layer record is the root — it has no row — so every message sits one level deeper
-        // than its own depth in the conversation.
+        // meter-layer and run-sizes records lead the file, and neither has a row.
         string frames = host.Frames;
-        Assert.Contains("*   e_02 one", frames, StringComparison.Ordinal);
-        Assert.Contains("-     e_03 two", frames, StringComparison.Ordinal);
-        Assert.Contains("-       e_04 three", frames, StringComparison.Ordinal);
-        Assert.Contains("-         e_05 four", frames, StringComparison.Ordinal);
-        Assert.Contains("*     e_07 branch-b", frames, StringComparison.Ordinal);
-        Assert.Contains("*       e_08 reply-b", frames, StringComparison.Ordinal);
+        Assert.Contains("*     e_03 one", frames, StringComparison.Ordinal);
+        Assert.Contains("-       e_04 two", frames, StringComparison.Ordinal);
+        Assert.Contains("-         e_05 three", frames, StringComparison.Ordinal);
+        Assert.Contains("-           e_06 four", frames, StringComparison.Ordinal);
+        Assert.Contains("*       e_08 branch-b", frames, StringComparison.Ordinal);
+        Assert.Contains("*         e_09 reply-b", frames, StringComparison.Ordinal);
 
         host.Console.SendEscape();
         await host.WaitUntilAsync(() => !host.Console.InAlternateScreen);
@@ -127,8 +126,8 @@ public sealed class InteractiveSessionTreeTests
         await TwoBranchesAsync(host);
         string source = Assert.Single(SessionFiles(host));
 
-        await SendLineAsync(host, "/fork e_04");
-        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "forked at e_04");
+        await SendLineAsync(host, "/fork e_05");
+        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "forked at e_05");
 
         string[] files = SessionFiles(host);
         Assert.Equal(2, files.Length);
@@ -137,12 +136,15 @@ public sealed class InteractiveSessionTreeTests
         );
         Session loaded = Session.Load(fork);
         Assert.Equal(
-            new SessionOrigin(Session.Load(source).SessionId, "e_04"),
+            new SessionOrigin(Session.Load(source).SessionId, "e_05"),
             loaded.Header.Origin
         );
         Assert.True(loaded.Header.Branched);
-        Assert.Equal(["e_01", "e_02", "e_03", "e_04"], loaded.Entries.Select(entry => entry.Id));
-        Assert.Contains("forked at e_04", host.Frames, StringComparison.Ordinal);
+        Assert.Equal(
+            ["e_01", "e_02", "e_03", "e_04", "e_05"],
+            loaded.Entries.Select(entry => entry.Id)
+        );
+        Assert.Contains("forked at e_05", host.Frames, StringComparison.Ordinal);
 
         host.Console.Complete();
         await run;
@@ -163,14 +165,14 @@ public sealed class InteractiveSessionTreeTests
         // Three branches off one root, two of them dead: all of it is in the tree, both dead
         // branches dim and marked `-`, the live one `*`, each row naming its entry.
         string tree = host.Frames;
-        Assert.Contains("*   e_02 one", tree, StringComparison.Ordinal);
-        Assert.Contains("-     e_03 two", tree, StringComparison.Ordinal);
-        Assert.Contains("-       e_04 three", tree, StringComparison.Ordinal);
-        Assert.Contains("-         e_05 four", tree, StringComparison.Ordinal);
-        Assert.Contains("-     e_07 branch-b", tree, StringComparison.Ordinal);
-        Assert.Contains("-       e_08 reply-b", tree, StringComparison.Ordinal);
-        Assert.Contains("*     e_10 branch-c", tree, StringComparison.Ordinal);
-        Assert.Contains("*       e_11 reply-c", tree, StringComparison.Ordinal);
+        Assert.Contains("*     e_03 one", tree, StringComparison.Ordinal);
+        Assert.Contains("-       e_04 two", tree, StringComparison.Ordinal);
+        Assert.Contains("-         e_05 three", tree, StringComparison.Ordinal);
+        Assert.Contains("-           e_06 four", tree, StringComparison.Ordinal);
+        Assert.Contains("-       e_08 branch-b", tree, StringComparison.Ordinal);
+        Assert.Contains("-         e_09 reply-b", tree, StringComparison.Ordinal);
+        Assert.Contains("*       e_11 branch-c", tree, StringComparison.Ordinal);
+        Assert.Contains("*         e_12 reply-c", tree, StringComparison.Ordinal);
 
         // One user message per branch, in file order: every one of them restores into the editor.
         string[] messages = ["one", "three", "branch-b", "branch-c"];
@@ -212,20 +214,23 @@ public sealed class InteractiveSessionTreeTests
         await ThreeBranchesAsync(host);
         string source = Assert.Single(SessionFiles(host));
 
-        // e_04 is the second message of the dead branch A: the fork takes A's chain, not C's.
-        await SendLineAsync(host, "/fork e_04");
-        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "forked at e_04");
+        // e_05 is the second message of the dead branch A: the fork takes A's chain, not C's.
+        await SendLineAsync(host, "/fork e_05");
+        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "forked at e_05");
 
         string fork = Assert.Single(SessionFiles(host), file =>
             !string.Equals(file, source, StringComparison.Ordinal)
         );
         Session loaded = Session.Load(fork);
         Assert.Equal(
-            new SessionOrigin(Session.Load(source).SessionId, "e_04"),
+            new SessionOrigin(Session.Load(source).SessionId, "e_05"),
             loaded.Header.Origin
         );
         Assert.True(loaded.Header.Branched);
-        Assert.Equal(["e_01", "e_02", "e_03", "e_04"], loaded.Entries.Select(entry => entry.Id));
+        Assert.Equal(
+            ["e_01", "e_02", "e_03", "e_04", "e_05"],
+            loaded.Entries.Select(entry => entry.Id)
+        );
         Assert.Equal(
             ["user:one", "assistant:two", "user:three"],
             loaded.ToHistory().Select(message => message.Role.Value + ":" + message.Text)
@@ -234,8 +239,11 @@ public sealed class InteractiveSessionTreeTests
         // The source keeps all three branches; forking A did not touch it. The run's meter record
         // is the root the whole tree hangs off.
         Session after = Session.Load(source);
-        Assert.Equal(["e_01", "e_02", "e_10", "e_11"], after.ActivePath.Select(entry => entry.Id));
-        Assert.Equal(11, after.Entries.Count);
+        Assert.Equal(
+            ["e_01", "e_02", "e_03", "e_11", "e_12"],
+            after.ActivePath.Select(entry => entry.Id)
+        );
+        Assert.Equal(12, after.Entries.Count);
 
         host.Console.Complete();
         await run;
@@ -415,18 +423,18 @@ public sealed class InteractiveSessionTreeTests
         long inputBefore = host.Session.TokenTotals.Input;
 
         // The prompt states the cost and writes nothing.
-        await SendLineAsync(host, "/rewind e_02 summary");
+        await SendLineAsync(host, "/rewind e_03 summary");
         await InteractiveSessionCommandTests.WaitForFrameAsync(host, "one model call will be made");
         Assert.Contains("model ", host.Frames, StringComparison.Ordinal);
 
         Assert.Contains("one model call will be made", host.Frames, StringComparison.Ordinal);
         Assert.Contains("input tokens", host.Frames, StringComparison.Ordinal);
         Assert.Empty(host.Client.SummaryRequests);
-        // The run's meter record, then the message and its answer.
-        Assert.Equal(3, Session.Load(source).Entries.Count);
+        // The meter and run-sizes records, then the message and its answer.
+        Assert.Equal(4, Session.Load(source).Entries.Count);
 
-        await SendLineAsync(host, "/rewind e_02 summary confirm");
-        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "rewound to e_02");
+        await SendLineAsync(host, "/rewind e_03 summary confirm");
+        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "rewound to e_03");
 
         Assert.Single(host.Client.SummaryRequests);
         Session after = Session.Load(source);
@@ -434,14 +442,17 @@ public sealed class InteractiveSessionTreeTests
         SessionBranchSummaryEntry summary = Assert.IsType<SessionBranchSummaryEntry>(
             after.Entries[^1]
         );
-        Assert.Equal("e_02", summary.ParentId);
-        Assert.Equal("e_03", summary.FromLeafId);
+        Assert.Equal("e_03", summary.ParentId);
+        Assert.Equal("e_04", summary.FromLeafId);
         Assert.Equal("summary of older turns", summary.Summary);
         // The summary is the leaf now: the next append hangs off it, on the destination path.
-        Assert.Equal(["e_01", "e_02", summary.Id], after.ActivePath.Select(entry => entry.Id));
+        Assert.Equal(
+            ["e_01", "e_02", "e_03", summary.Id],
+            after.ActivePath.Select(entry => entry.Id)
+        );
         Assert.Equal(inputBefore + 200, host.Session.TokenTotals.Input);
         Assert.Equal(30, host.Session.TokenTotals.Output);
-        Assert.Contains("rewound to e_02", host.Frames, StringComparison.Ordinal);
+        Assert.Contains("rewound to e_03", host.Frames, StringComparison.Ordinal);
 
         host.Console.Complete();
         await run;
@@ -456,14 +467,14 @@ public sealed class InteractiveSessionTreeTests
         await TurnAsync(host, "hello", "hi");
         string source = Assert.Single(SessionFiles(host));
 
-        await SendLineAsync(host, "/rewind e_02");
-        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "active leaf moved to e_02");
+        await SendLineAsync(host, "/rewind e_03");
+        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "active leaf moved to e_03");
 
         Session after = Session.Load(source);
         Assert.IsType<SessionActiveLeafEntry>(after.Entries[^1]);
         Assert.Empty(after.Entries.OfType<SessionBranchSummaryEntry>());
         Assert.Empty(host.Client.SummaryRequests);
-        Assert.Contains("active leaf moved to e_02", host.Frames, StringComparison.Ordinal);
+        Assert.Contains("active leaf moved to e_03", host.Frames, StringComparison.Ordinal);
         Assert.Contains(
             "the previous branch is still in /tree",
             host.Frames,
@@ -508,20 +519,20 @@ public sealed class InteractiveSessionTreeTests
 
     /// <summary>
     /// one → two, three → four on branch A; then the leaf moves back to one and branch-b → reply-b
-    /// grows a second branch. The run's meter record leads the file as e_01; then one..four on A as
-    /// e_02..e_05, e_06 the move, and e_07/e_08 on B.
+    /// grows a second branch. The run's meter and run-sizes records lead the file as e_01/e_02;
+    /// then one..four on A as e_03..e_06, e_07 the move, and e_08/e_09 on B.
     /// </summary>
     private static async Task TwoBranchesAsync(InteractiveSessionHost host)
     {
         await TurnAsync(host, "one", "two");
         await TurnAsync(host, "three", "four");
 
-        await SendLineAsync(host, "/rewind e_02");
-        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "active leaf moved to e_02");
+        await SendLineAsync(host, "/rewind e_03");
+        await InteractiveSessionCommandTests.WaitForFrameAsync(host, "active leaf moved to e_03");
 
         await TurnAsync(host, "branch-b", "reply-b");
         Assert.Equal(
-            ["e_01", "e_02", "e_03", "e_04", "e_05", "e_06", "e_07", "e_08"],
+            ["e_01", "e_02", "e_03", "e_04", "e_05", "e_06", "e_07", "e_08", "e_09"],
             Session.Load(Assert.Single(SessionFiles(host))).Entries.Select(entry => entry.Id)
         );
     }
@@ -544,8 +555,8 @@ public sealed class InteractiveSessionTreeTests
     /// <summary>
     /// Three branches off one root: one → two → three → four on A, the leaf moved back to one for
     /// branch-b → reply-b on B, and back again for branch-c → reply-c on C. A and B are dead, C is
-    /// the active path. The run's meter record leads the file as e_01, one..four are e_02..e_05,
-    /// the two moves are e_06 and e_09, and reply-c is e_11.
+    /// the active path. The run's meter and run-sizes records lead the file as e_01/e_02, one..four
+    /// are e_03..e_06, the two moves are e_07 and e_10, and reply-c is e_12.
     /// </summary>
     private static async Task ThreeBranchesAsync(InteractiveSessionHost host)
     {
@@ -553,12 +564,12 @@ public sealed class InteractiveSessionTreeTests
         string path = Assert.Single(SessionFiles(host));
         await TurnAsync(host, "three", "four");
 
-        await SendLineAsync(host, "/rewind e_02");
-        await host.WaitUntilAsync(() => Session.Load(path).ActiveLeafId == "e_02");
+        await SendLineAsync(host, "/rewind e_03");
+        await host.WaitUntilAsync(() => Session.Load(path).ActiveLeafId == "e_03");
         await TurnAsync(host, "branch-b", "reply-b");
 
-        await SendLineAsync(host, "/rewind e_02");
-        await host.WaitUntilAsync(() => Session.Load(path).ActiveLeafId == "e_02");
+        await SendLineAsync(host, "/rewind e_03");
+        await host.WaitUntilAsync(() => Session.Load(path).ActiveLeafId == "e_03");
         await TurnAsync(host, "branch-c", "reply-c");
 
         Session session = Session.Load(path);
@@ -575,11 +586,12 @@ public sealed class InteractiveSessionTreeTests
                 "e_09",
                 "e_10",
                 "e_11",
+                "e_12",
             ],
             session.Entries.Select(entry => entry.Id)
         );
         Assert.Equal(
-            ["e_01", "e_02", "e_10", "e_11"],
+            ["e_01", "e_02", "e_03", "e_11", "e_12"],
             session.ActivePath.Select(entry => entry.Id)
         );
     }

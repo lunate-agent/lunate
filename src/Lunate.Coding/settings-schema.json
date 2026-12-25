@@ -191,11 +191,18 @@
       "description": "The minimum turn duration in seconds before a desktop notification is sent; 0 removes the threshold. Has no effect unless `notify` or `--notify` enables notifications."
     },
     {
+      "name": "output.readWindowLines",
+      "type": "integer",
+      "default": "derived",
+      "scope": "user, project",
+      "description": "The file-read window in lines (default and maximum for workspace reads). Unset derives it from the model's context window: 2000 lines at or below a 32,768-token window (including an unknown or unmapped window), one extra line per 16 tokens above that baseline, capped at 16000. An explicit positive integer overrides the derived value in both directions. A project file may lower it, never raise it. `LUNATE_TOOL_READ_WINDOW` overrides it."
+    },
+    {
       "name": "output.spillThresholdTokens",
       "type": "integer",
-      "default": "2000",
+      "default": "derived",
       "scope": "user, project",
-      "description": "The estimated-token threshold (UTF-8 bytes / 4) above which a tool result is spilled. A project file may lower it, never raise it. `LUNATE_TOOL_SPILL_THRESHOLD` overrides it."
+      "description": "The estimated-token threshold (UTF-8 bytes / 4) above which a tool result is spilled. Unset derives it from the model's context window: 2000 estimated tokens at or below a 32,768-token window (including an unknown or unmapped window), one extra token per 16 tokens above that baseline, capped at 16000. An explicit positive integer overrides the derived value in both directions. A project file may lower it, never raise it. `LUNATE_TOOL_SPILL_THRESHOLD` overrides it."
     },
     {
       "name": "output.toolResultLimit",

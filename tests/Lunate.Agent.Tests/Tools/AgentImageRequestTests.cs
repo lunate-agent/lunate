@@ -23,7 +23,10 @@ public sealed class AgentImageRequestTests
 
         await harness.RunAsync(new UserInput("look", [Image(2, 3)]), Ct).ToListAsync(Ct);
 
-        SessionMessageEntry user = Assert.IsType<SessionMessageEntry>(session.Entries[0]);
+        SessionMessageEntry user = Assert.Single(
+            session.Entries.OfType<SessionMessageEntry>(),
+            entry => entry.Message.Role == ChatRole.User && entry.Message.Text == "look"
+        );
         ImageContentReference reference = Assert.IsType<ImageContentReference>(
             user.Message.Contents[1]
         );
@@ -66,11 +69,20 @@ public sealed class AgentImageRequestTests
         List<AgentEvent> events = await AgentTestSupport.Run(harness);
 
         Assert.True(Assert.Single(events.OfType<ToolCallResult>()).HasImages);
-        SessionMessageEntry toolEntry = Assert.IsType<SessionMessageEntry>(session.Entries[2]);
+        List<SessionMessageEntry> messageEntries =
+        [
+            .. session.Entries.OfType<SessionMessageEntry>(),
+        ];
+        SessionMessageEntry toolEntry = Assert.Single(messageEntries, entry =>
+            entry.Message.Role == ChatRole.Tool
+        );
         Assert.Equal(ChatRole.Tool, toolEntry.Message.Role);
         Assert.IsType<FunctionResultContent>(Assert.Single(toolEntry.Message.Contents));
 
-        SessionMessageEntry imageEntry = Assert.IsType<SessionMessageEntry>(session.Entries[3]);
+        SessionMessageEntry imageEntry = Assert.Single(messageEntries, entry =>
+            entry.Message.Role == ChatRole.User
+            && entry.Message.AdditionalProperties?.ContainsKey(AgentHarness.ToolImageMarker) == true
+        );
         Assert.Equal(ChatRole.User, imageEntry.Message.Role);
         Assert.Equal("Image from read: [image 2x3].", imageEntry.Message.Text);
         Assert.True(
@@ -99,7 +111,13 @@ public sealed class AgentImageRequestTests
         Assert.Equal("image/png", data.MediaType);
 
         Session reloaded = Session.Load(session.Path);
-        SessionMessageEntry reloadedImage = Assert.IsType<SessionMessageEntry>(reloaded.Entries[3]);
+        SessionMessageEntry reloadedImage = Assert.Single(
+            reloaded.Entries.OfType<SessionMessageEntry>(),
+            entry =>
+                entry.Message.Role == ChatRole.User
+                && entry.Message.AdditionalProperties?.ContainsKey(AgentHarness.ToolImageMarker)
+                    == true
+        );
         Assert.True(
             reloadedImage.Message.AdditionalProperties?.ContainsKey(AgentHarness.ToolImageMarker)
                 == true

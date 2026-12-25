@@ -353,6 +353,8 @@ Lunate.Agent.ToolContext.Models.get -> Lunate.Agent.IModelAccess?
 Lunate.Agent.ToolContext.Models.init -> void
 Lunate.Agent.ToolContext.Progress.get -> System.Action<string!>?
 Lunate.Agent.ToolContext.Progress.init -> void
+Lunate.Agent.ToolContext.ReadWindowLines.get -> int
+Lunate.Agent.ToolContext.ReadWindowLines.init -> void
 Lunate.Agent.ToolContext.RunId.get -> string?
 Lunate.Agent.ToolContext.RunId.init -> void
 Lunate.Agent.ToolContext.SpillThresholdTokens.get -> int

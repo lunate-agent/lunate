@@ -10,8 +10,6 @@ namespace Lunate.Coding;
 /// files outside the workspace boundary, bundled files included (ADR-0016).</summary>
 public sealed partial class ReadTool : ITool
 {
-    private const int DefaultLimit = 2000;
-    private const int MaxLimit = 2000;
     private const int ProbeBytes = 8192;
 
     private readonly Workspace _workspace;
@@ -40,7 +38,7 @@ public sealed partial class ReadTool : ITool
                   "description": "Path of the file to read, relative to the workspace or absolute inside it; supported images (PNG, JPEG, GIF or WebP) are returned for a vision model"
                 },
                 "offset": { "type": "integer", "description": "1-based first line for workspace files; use the returned 0-based UTF-16 offset for spill pages" },
-                "limit": { "type": "integer", "description": "maximum lines for workspace files (default 2000, max 2000); spill pages use the token budget" }
+                "limit": { "type": "integer", "description": "maximum lines for workspace files (default and max follow the run's read window: 2000 lines at 32k context, derived from the model's context window); spill pages use the token budget" }
               },
               "required": ["path"]
             }
@@ -85,7 +83,8 @@ public sealed partial class ReadTool : ITool
             }
         }
 
-        var limit = DefaultLimit;
+        int readWindow = Math.Max(1, ctx.ReadWindowLines);
+        var limit = readWindow;
         var hasLimit = false;
         if (args.TryGetProperty("limit", out var limitElement))
         {
@@ -179,7 +178,7 @@ public sealed partial class ReadTool : ITool
             return Task.FromResult(Error("limit must be >= 1"));
         }
 
-        limit = Math.Min(limit, MaxLimit);
+        limit = Math.Min(limit, readWindow);
 
         if (isKnownSpill)
         {
