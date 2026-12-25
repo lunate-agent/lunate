@@ -326,6 +326,34 @@ tokens — so the arms' spend and cost per resolved instance are comparable. Reg
 model under the alias's own provider key is what makes the price apply; an entry keyed by another
 provider does not.
 
+### The FreeHand baseline arm
+
+FreeHand (github.com/microsoft/FreeHand, MIT) is a second external baseline beside
+mini-swe-agent, on the same instances and models. A definition names it with `"tool": "freehand"`
+and the same model id and credential as a Lunate arm; `--arm baseline` runs every non-Lunate arm
+(mini-swe-agent and FreeHand), and `--arm freehand` runs only FreeHand. Its committed config is
+`eval/swebench/freehand.json`, pinned to FreeHand commit
+`e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c` (v0.1.6), with `provider: "openai-chat"`, the
+opencode-go OpenAI-compatible `api_base` (`https://opencode.ai/inference/go/openai/v1`),
+`api_key_env: "OPENCODE_GO_API_KEY"`, `stream: false`, `prompt_cache_key: false` and
+`workdir: "/testbed"`.
+
+FreeHand has no sandbox of its own and no edit tool, so the arm runs only inside the eval
+container. The harness downloads the pinned commit once per run, stages FreeHand's session-dir
+shape (`src/`, `prompt.md`, `config.json`, `task.md`, `transcript.json`, `log/`, `.state/`) into
+the instance's run directory, mounts it into the task image and invokes
+`FREEHAND_SESSION=/freehand-session bash /freehand-session/src/run.sh` through the container's
+launcher; FreeHand is never executed on the host. The patch is collected externally as a
+`git diff HEAD --binary` of `/testbed` by the same Python 3.6-compatible collector the adapter
+uses, because FreeHand reports no patch of its own.
+
+The per-instance result is read from `.state/meta.json`. A `done` status (the model replied
+without a tool call) is a completed run; `max_turns`, `max_cost_usd`, `context_full` and `error`
+are failures with the reason preserved. A missing or unreadable `meta.json` is a `no_session`
+infrastructure failure, not an ordinary failed instance. The arm's spend is `meta.json`'s
+`cost_usd` field, so no API-price table entry is needed for it and the price pre-flight accepts
+the arm without a registry price.
+
 ### The decision arm
 
 A run definition may name a decision arm: a `main` chat model with a `decision` model advising it.
@@ -491,6 +519,7 @@ The current run definition is pinned in `eval/swebench/`:
 | `print-overlay.json` | The `-p` overlay's ADR-0048 gate, in the shape of `run.json`: four Lunate arms — the `printOverlay` row on and off, each on `opencode-go/gpt-6-luna` and on the budget model `opencode-go/deepseek-v4.1-flash` — over the 27-instance sample `runs/1044-frontier-luna/instances.txt` names, under one $7.50 cap, with the opencode-go quota endpoint, `semanticSearch: "off"` on every arm, and the `1044-frontier-framed` line (16 of 24 at 479 steps, with its per-phase steps) as the `reference` the report prints. |
 | `litellm-models.json` | The baseline models' token prices, under the provider key the arm runs as (`opencode_go/…`), because LiteLLM's own catalog bills or prices these ids differently. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
+| `freehand.json` | The FreeHand baseline arm's committed config, pinned to commit `e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c` (v0.1.6), with `provider: "openai-chat"` and the opencode-go OpenAI-compatible `api_base`. |
 
 The committed `summary.json` and `summary.md` are the record of the five-instance run
 `rerun-624-bosgame-2` made under the previous definition; that definition is kept with its evidence

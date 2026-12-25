@@ -60,6 +60,7 @@ from swebench_run_support import (
     trajectory_totals,
 )
 from swebench_baseline import run_baseline_instance
+from swebench_freehand import run_freehand_instance
 from swebench_budget import BalanceError, balance_refusal, describe_balance, read_balance
 from swebench_containers import ContainerPreflightError, preflight_containers
 from swebench_infra import (
@@ -350,7 +351,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--summary-dir", default=str(SWEBENCH_DIR))
     parser.add_argument("--run-id", default="swebench-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
-    parser.add_argument("--arm", choices=("lunate", "baseline", "merge", "all"), default="all")
+    parser.add_argument("--arm", choices=("lunate", "baseline", "freehand", "merge", "all"), default="all")
     parser.add_argument("--lunate-bin", help="self-contained linux-x64 Lunate executable")
     parser.add_argument(
         "--lunate-home",
@@ -579,10 +580,17 @@ def run_lunate_instance(
 def run_arm(
     definition: dict, subset: list[str], arm: str, work_root: Path, initial_spent: float = 0.0
 ) -> dict:
-    tool = "lunate" if arm == "lunate" else "mini-swe-agent"
+    if arm == "lunate":
+        tools = {"lunate"}
+    elif arm == "freehand":
+        tools = {"freehand"}
+    else:
+        # The baseline pass runs every non-Lunate baseline arm, so mini-swe-agent and FreeHand
+        # share the same instances, models and cap.
+        tools = {"mini-swe-agent", "freehand"}
     # The arms are data: the run executes exactly the entries whose tool this arm runs, so two
     # budget arms and one baseline are three independent rows rather than a tier grid.
-    models = [model for model in definition["models"] if arm_tool(model) == tool]
+    models = [model for model in definition["models"] if arm_tool(model) in tools]
     if not models:
         # A pinned definition may name no arm for this tool — the framed comparison names three
         # Lunate arms and is read against a committed baseline — so the arm is a complete, empty
@@ -624,11 +632,18 @@ def run_arm(
     unknown_spend = False
     priced_rows = 0
     infra_failure = None
+    def runner_for(model: dict):
+        tool = arm_tool(model)
+        if tool == "lunate":
+            return run_lunate_instance
+        if tool == "freehand":
+            return run_freehand_instance
+        return run_baseline_instance
+
     for instance_id in subset:
         if spent >= cap:
             cap_reached = True
             break
-        runner = run_lunate_instance if arm == "lunate" else run_baseline_instance
         rows_by_model: dict[str, dict] = {}
         pending: list[dict] = []
         arm_root = work_root / ("lunate" if arm == "lunate" else "baseline")
@@ -647,7 +662,9 @@ def run_arm(
             per_model = remaining / len(pending)
             with ThreadPoolExecutor(max_workers=len(pending)) as executor:
                 futures = [
-                    executor.submit(runner, definition, instance_id, model, work_root, per_model)
+                    executor.submit(
+                        runner_for(model), definition, instance_id, model, work_root, per_model
+                    )
                     for model in pending
                 ]
                 for model, future in zip(pending, futures):
@@ -695,7 +712,7 @@ def run_arm(
             # Two arms can share a tool and a tier, so the definition's own arm name travels with
             # the numbers; a definition without arm names keeps its tool and tier identifiers.
             arm_summary["armId"] = arm_id(model)
-            arm_summary["tool"] = tool
+        arm_summary["tool"] = arm_tool(model)
         # The build the arm's rows recorded, and whether it is the head the run expected: the
         # numbers above are only traceable when the report says which binary produced them.
         arm_summary["build"] = build_record(
@@ -778,12 +795,12 @@ def run_arm(
     }
 
 
-def merged_balance(lunate: dict | None, baseline: dict | None) -> list[dict]:
-    """The pre-flight's records across the arm files, one per provider."""
+def merged_balance_all(sources: list[dict]) -> list[dict]:
+    """The pre-flight's records across every arm file, one per provider."""
     records: list[dict] = []
     seen: set[str] = set()
-    for source in (lunate or {}, baseline or {}):
-        for record in source.get("balance") or []:
+    for source in sources:
+        for record in (source or {}).get("balance") or []:
             provider = record.get("provider")
             if provider in seen:
                 continue
@@ -796,15 +813,30 @@ def merge(summary_dir: Path, run_id: str) -> dict:
     lunate = json.loads((summary_dir / f"{run_id}.lunate.json").read_text(encoding="utf-8"))
     baseline_path = summary_dir / f"{run_id}.baseline.json"
     baseline = json.loads(baseline_path.read_text(encoding="utf-8")) if baseline_path.is_file() else None
+    freehand_path = summary_dir / f"{run_id}.freehand.json"
+    freehand = (
+        json.loads(freehand_path.read_text(encoding="utf-8"))
+        if freehand_path.is_file()
+        else None
+    )
+    # A baseline pass already carries every non-Lunate arm, FreeHand included; a separate freehand
+    # pass file is merged only when the baseline file did not already carry it.
+    if freehand and baseline and any(
+        arm.get("tool") == "freehand" for arm in baseline.get("arms") or []
+    ):
+        freehand = None
+    extras = [source for source in (baseline, freehand) if source]
     arms = list(lunate["arms"])
-    if baseline:
-        arms += baseline["arms"]
+    for source in extras:
+        arms += source["arms"]
     # The merged summary re-derives each arm's shortfall against the run's sample, so a merge over
     # arm files written before the marking existed still records a short arm as failed.
     sample = int(lunate["total"])
     # The head the run expected comes from the arm files, never from the checkout that re-merges
     # them: a re-merge after the run's docs commits still speaks about the build the run measured.
-    expected_head = lunate.get("expectedHead") or (baseline or {}).get("expectedHead")
+    expected_head = lunate.get("expectedHead") or next(
+        (source.get("expectedHead") for source in extras if source.get("expectedHead")), None
+    )
     short_arms = []
     run_infra: list[dict] = []
     for arm in arms:
@@ -842,24 +874,26 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         arm["build"] = build_record(arm.get("instances") or [], expected_head)
         if shortfall:
             short_arms.append(arm.get("armId") or arm["tier"])
-    infra = lunate.get("infraFailure") or (baseline.get("infraFailure") if baseline else None)
+    infra = lunate.get("infraFailure") or next(
+        (source.get("infraFailure") for source in extras if source.get("infraFailure")), None
+    )
     failed = bool(short_arms) or infra is not None or bool(run_infra)
     totals = [lunate["totalSpendUsd"]]
-    if baseline:
-        totals.append(baseline["totalSpendUsd"])
+    for source in extras:
+        totals.append(source["totalSpendUsd"])
     total_spend = None if any(total is None for total in totals) else round(totals[-1], 6)
     # A run's priced spend is what its cap can be compared with; an arm file written before it was
     # recorded falls back to its total, which was already priced or unknown.
     priced_totals = [lunate.get("pricedSpendUsd", lunate["totalSpendUsd"])]
-    if baseline:
-        priced_totals.append(baseline.get("pricedSpendUsd", baseline["totalSpendUsd"]))
+    for source in extras:
+        priced_totals.append(source.get("pricedSpendUsd", source["totalSpendUsd"]))
     priced_spend = (
         None
         if any(total is None for total in priced_totals)
         else round(priced_totals[-1], 6)
     )
     unpriced: list[str] = []
-    for source in (lunate, baseline):
+    for source in (lunate, *extras):
         for instance_id in (source or {}).get("unpricedInstances") or []:
             if instance_id not in unpriced:
                 unpriced.append(instance_id)
@@ -899,7 +933,7 @@ def merge(summary_dir: Path, run_id: str) -> dict:
         "shortArms": short_arms,
         "infraFailure": infra,
         "infrastructureFailures": run_infra,
-        "balance": merged_balance(lunate, baseline),
+        "balance": merged_balance_all([lunate, *extras]),
         "expectedHead": expected_head,
         "reference": lunate.get("reference"),
         "gate": print_overlay_gate(arms),
@@ -952,17 +986,24 @@ def main(argv: list[str] | None = None) -> int:
     infra_failure = None
     infrastructure_failures_found: list[dict] = []
     lunate_models = [model for model in definition["models"] if arm_tool(model) == "lunate"]
-    spends = args.arm in ("lunate", "baseline", "all") and bool(subset)
+    spends = args.arm in ("lunate", "baseline", "freehand", "all") and bool(subset)
     if spends:
         # The head the run's binary is expected to come from: the commit the operator names, else
         # the checkout the harness runs from. A merge pass re-reads it from the arm files instead.
         definition["_expected_head"] = args.expect_head or repository_head()
-    spending_tool = {"baseline": "mini-swe-agent"}.get(args.arm)
+    if args.arm == "baseline":
+        spending_tools = {"mini-swe-agent", "freehand"}
+    elif args.arm == "freehand":
+        spending_tools = {"freehand"}
+    elif args.arm == "lunate":
+        spending_tools = {"lunate"}
+    else:
+        spending_tools = None
     spending_models = (
         [
             model
             for model in definition["models"]
-            if spending_tool is None or arm_tool(model) == spending_tool
+            if spending_tools is None or arm_tool(model) in spending_tools
         ]
         if spends
         else []
@@ -1040,6 +1081,29 @@ def main(argv: list[str] | None = None) -> int:
         else:
             arm = run_arm(definition, subset, "baseline", work_root, initial_spent=previous_spent)
             (summary_dir / f"{args.run_id}.baseline.json").write_text(
+                json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
+            )
+            failed = failed or bool(arm.get("failed"))
+            infra_failure = arm.get("infraFailure") or infra_failure
+            infrastructure_failures_found = (
+                arm.get("infrastructureFailures") or infrastructure_failures_found
+            )
+    if args.arm == "freehand":
+        if infra_failure is not None:
+            print(
+                "swebench-run: the run stopped on a provider "
+                f"{infra_failure.get('kind')} wall, so the freehand arm is not started",
+                file=sys.stderr,
+            )
+        elif previous_spent is None:
+            print(
+                "swebench-run: the Lunate arm has an unpriced instance, so the cap cannot be "
+                "certified; not starting the freehand arm",
+                file=sys.stderr,
+            )
+        else:
+            arm = run_arm(definition, subset, "freehand", work_root, initial_spent=previous_spent)
+            (summary_dir / f"{args.run_id}.freehand.json").write_text(
                 json.dumps(arm, indent=2) + "\n", encoding="utf-8", newline="\n"
             )
             failed = failed or bool(arm.get("failed"))
