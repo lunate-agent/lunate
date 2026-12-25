@@ -156,7 +156,11 @@ each match ([Command reference](cli.md#find-a-past-session)).
 
 When a tool result would flood the window, the text is spilled to a file and the model sees a short
 stub it can page back through; observation masking trims old turns without losing the transcript.
-`/context` reports what each saved: `saved tokens: spills 0, masking 0, read stubs 0`.
+The spill threshold and the `read` line window scale with the model's context window — 2,000 at a
+32k window or an unknown one, rising one unit per 16 tokens above 32,768 and capped at 16,000 —
+and `output.spillThresholdTokens` / `output.readWindowLines` override either value in both
+directions. `/context` reports what each saved: `saved tokens: spills 0, masking 0, read stubs 0`.
+`/session` prints each run's recorded context window, spill threshold and read window.
 
 ## Notify when a long turn ends
 

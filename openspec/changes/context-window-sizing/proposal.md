@@ -17,7 +17,7 @@ model behaviour.
 - Let settings override both derived sizes in both directions: `output.spillThresholdTokens` keeps
   working (and its environment override), and `output.readWindowLines` is added with its
   environment override; a project file may lower, never raise, the effective value.
-- Record the resolved context window, spill threshold and read window for each run on the session
+- Record the resolved context window, spill threshold and read window for each named-model run on the session
   (a `run-sizes` prompt-section entry) and print the latest record in the `/session` summary.
 
 ## Capabilities

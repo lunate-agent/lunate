@@ -200,6 +200,7 @@ internal sealed partial class InteractiveSession
         long cacheWrite = 0;
         CostReport? cost = null;
         string? layers = null;
+        string? sizes = null;
         if (_session is { } session)
         {
             path = session.Path;
@@ -227,6 +228,12 @@ internal sealed partial class InteractiveSession
                     )
                 )
                 ?.Text;
+            sizes = session
+                .Entries.OfType<SessionPromptSectionEntry>()
+                .LastOrDefault(entry =>
+                    string.Equals(entry.Section, RunSizes.Section, StringComparison.Ordinal)
+                )
+                ?.Text;
         }
 
         List<string> lines =
@@ -239,6 +246,10 @@ internal sealed partial class InteractiveSession
         if (layers is { } record)
         {
             lines.Add(record);
+        }
+        if (sizes is { } sizeRecord)
+        {
+            lines.Add(sizeRecord);
         }
         if (cacheRead + cacheWrite > 0)
         {

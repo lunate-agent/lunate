@@ -64,6 +64,7 @@ public sealed partial class SettingsSchemaTests
         ["tools.webSearch.url"] = "https://search.probe.test/",
         ["toolEnvironment.passthrough"] = new[] { "MY_PROJECT_TOKEN" },
         ["output.toolResultLimit"] = 100,
+        ["output.readWindowLines"] = 40,
         ["output.spillThresholdTokens"] = 50,
         ["projection.batchTurns"] = 2,
         ["projection.maskTurns"] = 4,
@@ -147,6 +148,7 @@ public sealed partial class SettingsSchemaTests
         // parser accepted but a resolution step ignored produced no problem at all, so a
         // parse-only assertion would pass while the setting did nothing.
         Assert.Equal(100, settings.ToolOutputLimit);
+        Assert.Equal(40, settings.ReadWindowLines);
         Assert.Equal(50, settings.SpillThresholdTokens);
         Assert.Equal(1, settings.Subagents.Concurrency);
         Assert.Equal(1, settings.Roslyn.MaxLoadedWorkspaces);
@@ -275,6 +277,7 @@ public sealed partial class SettingsSchemaTests
         Assert.Equal(1, settings.Subagents.Concurrency);
         Assert.Equal(100, settings.Subagents.TokenBudget);
         Assert.Equal(100, settings.ToolOutputLimit);
+        Assert.Equal(40, settings.ReadWindowLines);
         Assert.Equal(50, settings.SpillThresholdTokens);
         // printOverlay is not project-scoped, so the sink cannot carry it; the row is ignored.
         Assert.False(settings.PrintOverlay);

@@ -1154,6 +1154,7 @@ internal sealed partial class InteractiveSession : IDisposable
             WorkingDirectory = _workspace.WorktreeRoot,
             ToolOutputLimit = _settings.ToolOutputLimit,
             SpillThresholdTokens = _settings.SpillThresholdTokens,
+            ReadWindowLines = _settings.ReadWindowLines,
             ProjectionBatchTurns = _settings.ProjectionBatchTurns,
             ProjectionMaskTurns = _settings.ProjectionMaskTurns,
             ProjectionMaskErrorTurns = _settings.ProjectionMaskErrorTurns,

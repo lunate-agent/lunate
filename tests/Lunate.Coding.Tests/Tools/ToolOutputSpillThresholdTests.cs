@@ -7,14 +7,46 @@ public sealed class ToolOutputSpillThresholdTests
     private const string SpillThresholdVariable = "LUNATE_TOOL_SPILL_THRESHOLD";
 
     [Fact]
-    public void Spill_threshold_defaults_to_two_thousand_tokens()
+    public void Output_sizes_are_derived_unless_set()
     {
         using var temp = new TempDirectory();
 
         AgentSettings settings = SettingsStore.Resolve(temp.File("missing.json"), _ => null);
 
-        Assert.Equal(2_000, settings.SpillThresholdTokens);
-        Assert.Equal(2_000, new AgentHarnessOptions().SpillThresholdTokens);
+        Assert.Null(settings.SpillThresholdTokens);
+        Assert.Null(settings.ReadWindowLines);
+        Assert.Null(new AgentHarnessOptions().SpillThresholdTokens);
+        Assert.Null(new AgentHarnessOptions().ReadWindowLines);
+    }
+
+    [Fact]
+    public void A_file_can_set_the_read_window()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion": 2, "output": {"readWindowLines": 1234}}"""
+        );
+
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), _ => null);
+
+        Assert.Equal(1_234, settings.ReadWindowLines);
+    }
+
+    [Fact]
+    public void The_environment_overrides_the_file_read_window()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion": 2, "output": {"readWindowLines": 1234}}"""
+        );
+
+        AgentSettings settings = SettingsStore.Resolve(temp.File("settings.json"), name =>
+            name == "LUNATE_TOOL_READ_WINDOW" ? "900" : null
+        );
+
+        Assert.Equal(900, settings.ReadWindowLines);
     }
 
     [Fact]
@@ -94,5 +126,31 @@ public sealed class ToolOutputSpillThresholdTests
         );
 
         Assert.Contains("output.unknown", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_invalid_read_window_names_its_setting_and_variable()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("settings.json"),
+            """{"schemaVersion": 2, "output": {"readWindowLines": 0}}"""
+        );
+
+        InvalidDataException fileError = Assert.Throws<InvalidDataException>(() =>
+            SettingsStore.Resolve(temp.File("settings.json"), _ => null)
+        );
+        Assert.Contains("output.readWindowLines", fileError.Message, StringComparison.Ordinal);
+
+        InvalidDataException environmentError = Assert.Throws<InvalidDataException>(() =>
+            SettingsStore.Resolve(temp.File("missing.json"), name =>
+                name == "LUNATE_TOOL_READ_WINDOW" ? "many" : null
+            )
+        );
+        Assert.Contains(
+            "LUNATE_TOOL_READ_WINDOW",
+            environmentError.Message,
+            StringComparison.Ordinal
+        );
     }
 }

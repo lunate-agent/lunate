@@ -122,7 +122,7 @@ public sealed partial class AgentHarness
         if (
             !ToolOutput.ExceedsSpillLimits(
                 output,
-                _options.SpillThresholdTokens,
+                _runSizes.SpillThresholdTokens,
                 _options.ToolOutputLimit
             )
         )
@@ -185,7 +185,7 @@ public sealed partial class AgentHarness
         if (
             !ToolOutput.ExceedsSpillLimits(
                 transcript,
-                _options.SpillThresholdTokens,
+                _runSizes.SpillThresholdTokens,
                 _options.ToolOutputLimit
             )
         )
@@ -751,7 +751,8 @@ public sealed partial class AgentHarness
         {
             RunId = runId,
             CallId = callId,
-            SpillThresholdTokens = _options.SpillThresholdTokens,
+            SpillThresholdTokens = _runSizes.SpillThresholdTokens,
+            ReadWindowLines = _runSizes.ReadWindowLines,
             ToolOutputLimit = _options.ToolOutputLimit,
             ExecuteToolAsync = async (name, args, callCt) =>
             {

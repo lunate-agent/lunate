@@ -508,6 +508,7 @@ internal static class AcpMode
             WorkingDirectory = workspace.WorktreeRoot,
             ToolOutputLimit = effective.ToolOutputLimit,
             SpillThresholdTokens = effective.SpillThresholdTokens,
+            ReadWindowLines = effective.ReadWindowLines,
             ProjectionBatchTurns = effective.ProjectionBatchTurns,
             ProjectionMaskTurns = effective.ProjectionMaskTurns,
             ProjectionMaskErrorTurns = effective.ProjectionMaskErrorTurns,

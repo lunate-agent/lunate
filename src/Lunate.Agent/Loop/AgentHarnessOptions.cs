@@ -153,8 +153,17 @@ public sealed record AgentHarnessOptions
     /// <summary>The character budget for one tool result before truncation; the resolved setting threads here.</summary>
     public int ToolOutputLimit { get; init; } = ToolOutput.DefaultLimit;
 
-    /// <summary>The estimated-token threshold above which a tool result is spilled.</summary>
-    public int SpillThresholdTokens { get; init; } = ToolOutput.DefaultSpillThresholdTokens;
+    /// <summary>
+    /// The estimated-token threshold above which a tool result is spilled; null derives it from
+    /// the model's context window with the documented floor and cap.
+    /// </summary>
+    public int? SpillThresholdTokens { get; init; }
+
+    /// <summary>
+    /// The default and maximum line window of the file-read tool; null derives it from the
+    /// model's context window with the documented floor and cap.
+    /// </summary>
+    public int? ReadWindowLines { get; init; }
 
     /// <summary>
     /// The exact-value mask applied to a tool result's model-facing output at admission, before

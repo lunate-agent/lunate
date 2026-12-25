@@ -80,7 +80,7 @@ public sealed class SkillsPrintModeTests
         [
             .. Session.Load(path).Entries.OfType<SessionPromptSectionEntry>(),
         ];
-        Assert.Equal(["layers", "skills"], sections.Select(entry => entry.Section));
+        Assert.Equal(["layers", "skills", "run-sizes"], sections.Select(entry => entry.Section));
         SessionPromptSectionEntry section = sections[1];
         Assert.Contains("- greek:", section.Text, StringComparison.Ordinal);
     }
@@ -143,7 +143,7 @@ public sealed class SkillsPrintModeTests
             .. Session.Load(path).Entries.OfType<SessionPromptSectionEntry>(),
         ];
         Assert.Equal(
-            ["system-append", "layers", "skills"],
+            ["system-append", "layers", "skills", "run-sizes"],
             sections.Select(entry => entry.Section)
         );
     }

@@ -29,6 +29,9 @@ public sealed record ToolContext(string WorkingDirectory, IAgentEvents Events)
     /// <summary>The estimated-token threshold above which a tool result is spilled.</summary>
     public int SpillThresholdTokens { get; init; } = 2_000;
 
+    /// <summary>The default and maximum line window of the file-read tool.</summary>
+    public int ReadWindowLines { get; init; } = 2_000;
+
     /// <summary>The queue serializing file mutations per path.</summary>
     public IFileMutationQueue FileMutations { get; init; } = FileMutationQueue.Shared;
 

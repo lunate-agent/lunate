@@ -26,6 +26,7 @@ being ignored.
 | `LUNATE_TOOL_DETAILS` | `toolDetails` (`collapsed`, `expanded`) |
 | `LUNATE_TOOL_OUTPUT_LIMIT` | `output.toolResultLimit` |
 | `LUNATE_TOOL_SPILL_THRESHOLD` | `output.spillThresholdTokens` |
+| `LUNATE_TOOL_READ_WINDOW` | `output.readWindowLines` |
 | `LUNATE_PROJECTION_BATCH_TURNS` | `projection.batchTurns` |
 | `LUNATE_PROJECTION_MASK_TURNS` | `projection.maskTurns` |
 | `LUNATE_PROJECTION_MASK_ERROR_TURNS` | `projection.maskErrorTurns` |

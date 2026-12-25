@@ -256,6 +256,61 @@ public sealed class ProjectSettingsSecurityTests
         Assert.Contains("cannot raise", exception.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Project_settings_may_lower_but_not_raise_the_read_window_and_spill_threshold()
+    {
+        using var temp = new TempDirectory();
+        File.WriteAllText(
+            temp.File("user-settings.json"),
+            """{ "schemaVersion": 2, "output": { "spillThresholdTokens": 3000, "readWindowLines": 4000 } }"""
+        );
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """{ "schemaVersion": 2, "output": { "spillThresholdTokens": 1500, "readWindowLines": 2500 } }"""
+        );
+
+        AgentSettings lowered = SettingsStore.ResolveWithProject(
+            temp.File("user-settings.json"),
+            temp.File("project-settings.json"),
+            [],
+            _ => null
+        );
+        Assert.Equal(1500, lowered.SpillThresholdTokens);
+        Assert.Equal(2500, lowered.ReadWindowLines);
+
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """{ "schemaVersion": 2, "output": { "spillThresholdTokens": 3500 } }"""
+        );
+        InvalidDataException spillRaise = Assert.Throws<InvalidDataException>(() =>
+            SettingsStore.ResolveWithProject(
+                temp.File("user-settings.json"),
+                temp.File("project-settings.json"),
+                [],
+                _ => null
+            )
+        );
+        Assert.Contains(
+            "output.spillThresholdTokens",
+            spillRaise.Message,
+            StringComparison.Ordinal
+        );
+
+        File.WriteAllText(
+            temp.File("project-settings.json"),
+            """{ "schemaVersion": 2, "output": { "readWindowLines": 4500 } }"""
+        );
+        InvalidDataException readRaise = Assert.Throws<InvalidDataException>(() =>
+            SettingsStore.ResolveWithProject(
+                temp.File("user-settings.json"),
+                temp.File("project-settings.json"),
+                [],
+                _ => null
+            )
+        );
+        Assert.Contains("output.readWindowLines", readRaise.Message, StringComparison.Ordinal);
+    }
+
     private static ProviderEntry Provider(string name)
     {
         bool valid = ProviderEntry.TryCreate(

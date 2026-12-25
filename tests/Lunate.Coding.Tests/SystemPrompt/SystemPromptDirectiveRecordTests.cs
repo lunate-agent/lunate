@@ -47,7 +47,8 @@ public sealed class SystemPromptDirectiveRecordTests
             {
                 Assert.Equal("system-append", entry.Section);
                 Assert.Equal("one more rule", entry.Text);
-            }
+            },
+            entry => Assert.Equal("run-sizes", entry.Section)
         );
     }
 
