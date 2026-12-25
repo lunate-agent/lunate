@@ -120,6 +120,105 @@ public sealed class SystemPromptTests
     }
 
     [Fact]
+    public void The_small_overlay_composes_locate_first_then_verify_before_finishing()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+
+        string small = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/bash"),
+            promptClass: PromptClasses.Small
+        );
+        string standard = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/bash"),
+            promptClass: PromptClasses.Standard
+        );
+
+        int locate = small.IndexOf(
+            "find the file that owns it first",
+            StringComparison.OrdinalIgnoreCase
+        );
+        int verify = small.IndexOf(
+            "re-read the changed file or run the narrow check that demonstrates",
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.True(locate >= 0, "the small overlay must carry the locate-first instruction");
+        Assert.True(
+            verify >= 0,
+            "the small overlay must carry the verify-before-finishing instruction"
+        );
+        Assert.True(locate < verify, "locate-first must come before verify-before-finishing");
+        Assert.Contains("say which evidence you used", small, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("what was not verified", small, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(
+            "find the file that owns it first",
+            standard,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.DoesNotContain(
+            "re-read the changed file or run the narrow check that demonstrates",
+            standard,
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
+    [Fact]
+    public void The_small_overlay_text_ships_in_an_embedded_resource()
+    {
+        string name = PromptClasses.ResourceName(PromptClasses.Small);
+        using Stream? stream = typeof(SystemPrompt).Assembly.GetManifestResourceStream(name);
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream);
+        string overlay = reader.ReadToEnd();
+
+        int locate = overlay.IndexOf(
+            "find the file that owns it first",
+            StringComparison.OrdinalIgnoreCase
+        );
+        int verify = overlay.IndexOf(
+            "re-read the changed file or run the narrow check that demonstrates",
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.True(locate >= 0, "the embedded small overlay must carry the locate-first text");
+        Assert.True(
+            verify > locate,
+            "the embedded small overlay must carry verify-before-finishing after locate-first"
+        );
+        Assert.Contains("say which evidence you used", overlay, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("what was not verified", overlay, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
+            "instead of asserting success",
+            overlay,
+            StringComparison.OrdinalIgnoreCase
+        );
+    }
+
+    [Fact]
+    public void The_small_class_prompt_stays_within_the_token_budget()
+    {
+        using var temp = new TempDirectory();
+        var workspace = new Workspace(temp.Root);
+
+        string prompt = SystemPrompt.Compose(
+            workspace,
+            DefaultTools,
+            new ShellResolver("/bin/bash"),
+            promptClass: PromptClasses.Small
+        );
+
+        int estimatedTokens = prompt.Length / 4;
+        Assert.True(estimatedTokens < 1000, $"estimated {estimatedTokens} tokens");
+        Assert.True(
+            estimatedTokens < 750,
+            $"estimated {estimatedTokens} tokens: headroom too small"
+        );
+    }
+
+    [Fact]
     public void A_class_without_an_overlay_composes_the_base_alone()
     {
         using var temp = new TempDirectory();
