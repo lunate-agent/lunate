@@ -1148,6 +1148,31 @@ def arm_infrastructure_failures(arm: dict) -> list[dict]:
     return infrastructure_failures(arm.get("instances") or [])
 
 
+def per_resolved_metrics(
+    rows: list[dict], resolved: int, infra_ids: set[str]
+) -> tuple[float | None, float | None]:
+    """Spend and steps per resolved instance over the rows that produced the resolved count.
+
+    Infrastructure-failure rows are excluded before the totals are summed, so a zero-step
+    no-session row cannot enter either numerator or denominator. A ratio with no resolved
+    instance is undefined (None), never zero; spend per resolved is also undefined when any
+    counted row is unpriced.
+    """
+    counted = [row for row in rows if row.get("instanceId") not in infra_ids]
+    priced = [row for row in counted if row.get("spendUsd") is not None]
+    spend = (
+        round(sum(row["spendUsd"] for row in priced), 6)
+        if counted and len(priced) == len(counted)
+        else None
+    )
+    steps = sum(int(row.get("steps") or 0) for row in counted)
+    if not resolved:
+        return None, None
+    spend_per_resolved = round(spend / resolved, 6) if spend is not None else None
+    steps_per_resolved = round(steps / resolved, 6)
+    return spend_per_resolved, steps_per_resolved
+
+
 def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
     spend_values = [row["spendUsd"] for row in rows if row.get("spendUsd") is not None]
     priced_rows = [row for row in rows if row.get("spendUsd") is not None]
@@ -1163,6 +1188,7 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
         for row in rows
         if not row.get("resolved") and row.get("instanceId") not in infra_ids
     )
+    spend_per_resolved, steps_per_resolved = per_resolved_metrics(rows, resolved, infra_ids)
     spend = round(sum(spend_values), 6) if len(priced_rows) == len(rows) else None
     # The priced rows alone: an unknown arm total still says what the cap can be compared with.
     priced_spend = round(sum(spend_values), 6) if spend_values else None
@@ -1221,10 +1247,11 @@ def summarize_arm(arm: str, tier: str, model: str, rows: list[dict]) -> dict:
             sum(int(row.get("failedEditSteps") or 0) for row in rows) if edits_known else None
         ),
         "seconds": round(sum(seconds), 3) if rows and timed else None,
-        # A per-resolve cost needs both a price and a resolve; anything else is unknown, not zero.
-        "costPerResolvedUsd": (
-            round(spend / resolved, 6) if spend is not None and resolved else None
-        ),
+        # Per-resolve ratios use the same non-infrastructure-failure rows that produced
+        # ``resolved``; with no resolve each ratio is undefined (None), never zero.
+        "spendPerResolved": spend_per_resolved,
+        "stepsPerResolved": steps_per_resolved,
+        "costPerResolvedUsd": spend_per_resolved,
         "unpricedInstances": [row["instanceId"] for row in rows if row.get("spendUsd") is None],
         "failures": [
             {"instanceId": row["instanceId"], "reason": row.get("failure")}
@@ -1421,6 +1448,25 @@ def format_usd(amount: object, digits: int = 4) -> str:
     return f"${amount:.{digits}f}" if isinstance(amount, (int, float)) else "unknown"
 
 
+def format_per_resolved_usd(amount: object) -> str:
+    """A spend-per-resolved ratio, or ``undefined`` when the arm resolved nothing or is unpriced."""
+    measured = isinstance(amount, (int, float)) and not isinstance(amount, bool)
+    return f"${amount:.4f}" if measured else "undefined"
+
+
+def format_steps_per_resolved(count: object) -> str:
+    """A steps-per-resolved ratio, or ``undefined`` when the arm resolved nothing."""
+    measured = isinstance(count, (int, float)) and not isinstance(count, bool)
+    return f"{count:.1f}" if measured else "undefined"
+
+
+def per_resolved_spend(arm: dict) -> object:
+    """The arm's spend-per-resolved value, falling back for older arm rows."""
+    if "spendPerResolved" in arm:
+        return arm.get("spendPerResolved")
+    return arm.get("costPerResolvedUsd")
+
+
 def render_markdown(summary: dict) -> str:
     total = (
         "unknown (an instance could not be priced)"
@@ -1443,7 +1489,7 @@ def render_markdown(summary: dict) -> str:
         "| Arm | Model | Decision model | Framing | Tools | Print overlay | Tier | Build | Resolved "
         "| Unresolved | Infra failures | Spend | Steps | In / out tokens "
         "| Explore / edit / verify / after-fix | Failed edits | Search calls | Wall time "
-        "| $/resolved | Failures | Status |",
+        "| $/resolved | Steps/resolved | Failures | Status |",
         "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for arm in summary["arms"]:
@@ -1486,7 +1532,9 @@ def render_markdown(summary: dict) -> str:
             f"{edit_rate_cell(arm.get('failedEditSteps'), arm.get('editSteps'))} | "
             f"{arm.get('semanticSearchCalls', 0)} | "
             f"{format_seconds(arm.get('seconds'))} | "
-            f"{format_usd(arm.get('costPerResolvedUsd'))} | {len(arm['failures'])} | {status} |"
+            f"{format_per_resolved_usd(per_resolved_spend(arm))} | "
+            f"{format_steps_per_resolved(arm.get('stepsPerResolved'))} | "
+            f"{len(arm['failures'])} | {status} |"
         )
     infra = summary.get("infraFailure")
     infra_rows = summary.get("infrastructureFailures") or [

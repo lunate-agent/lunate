@@ -1563,6 +1563,105 @@ class SwebenchRunSummaryTests(unittest.TestCase):
         self.assertEqual(5, arm["decisionSteps"])
         self.assertAlmostEqual(0.6, arm["costPerResolvedUsd"])
 
+    def test_the_arm_reports_spend_and_steps_per_resolved(self) -> None:
+        rows = [
+            {
+                "instanceId": "alpha__one-1",
+                "resolved": True,
+                "spendUsd": 0.25,
+                "steps": 4,
+                "failure": None,
+            },
+            {
+                "instanceId": "beta__two-2",
+                "resolved": False,
+                "spendUsd": 0.35,
+                "steps": 6,
+                "failure": "unresolved",
+            },
+        ]
+
+        arm = summarize_arm("lunate", "budget", "opencode-go/budget", rows)
+
+        self.assertEqual(1, arm["resolved"])
+        self.assertAlmostEqual(arm["spendUsd"] / arm["resolved"], arm["spendPerResolved"])
+        self.assertAlmostEqual(arm["steps"] / arm["resolved"], arm["stepsPerResolved"])
+        self.assertAlmostEqual(0.6, arm["spendPerResolved"])
+        self.assertAlmostEqual(10.0, arm["stepsPerResolved"])
+
+    def test_per_resolved_values_exclude_infrastructure_failure_rows(self) -> None:
+        rows = [
+            {
+                "instanceId": "alpha__one-1",
+                "resolved": True,
+                "spendUsd": 0.25,
+                "steps": 4,
+                "failure": None,
+            },
+            {
+                "instanceId": "beta__two-2",
+                "resolved": False,
+                "spendUsd": 0.35,
+                "steps": 6,
+                "failure": "unresolved",
+            },
+            {
+                "instanceId": "gamma__three-3",
+                "resolved": True,
+                "spendUsd": 0.9,
+                "steps": 0,
+                "failure": "no session: instance ended with no session (0 steps)",
+                "infraFailure": {
+                    "kind": "no_session",
+                    "status": None,
+                    "message": "instance ended with no session (0 steps)",
+                    "source": "summary",
+                },
+            },
+        ]
+
+        arm = summarize_arm("lunate", "budget", "opencode-go/budget", rows)
+
+        self.assertEqual(1, arm["resolved"])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertAlmostEqual(0.6, arm["spendPerResolved"])
+        self.assertAlmostEqual(10.0, arm["stepsPerResolved"])
+
+    def test_a_zero_resolve_arm_renders_the_ratios_as_undefined(self) -> None:
+        rows = [
+            {
+                "instanceId": "alpha__one-1",
+                "resolved": False,
+                "spendUsd": 0.5,
+                "steps": 4,
+                "seconds": 10.0,
+                "failure": "unresolved",
+            }
+        ]
+
+        arm = summarize_arm("lunate", "budget", "opencode-go/budget", rows)
+        markdown = render_markdown(
+            {
+                "runId": "run-1",
+                "dataset": "SWE-bench/SWE-bench_Verified",
+                "split": "test",
+                "total": 1,
+                "maxCostUsd": 1.0,
+                "totalSpendUsd": 0.5,
+                "capReached": False,
+                "arms": [arm],
+            }
+        )
+        columns, rendered = table_rows(markdown)
+
+        self.assertEqual(0, arm["resolved"])
+        self.assertIsNone(arm["spendPerResolved"])
+        self.assertIsNone(arm["stepsPerResolved"])
+        self.assertIn("$/resolved", columns)
+        self.assertIn("Steps/resolved", columns)
+        self.assertEqual("undefined", rendered[0]["$/resolved"])
+        self.assertEqual("undefined", rendered[0]["Steps/resolved"])
+
     def test_an_arm_without_a_resolve_has_no_cost_per_resolve(self) -> None:
         rows = [
             {

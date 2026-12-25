@@ -287,7 +287,8 @@ embedding provider resolves inside the container — a home that names a variabl
 the run instead of silently dropping the tool. Every instance row records resolved, spend, steps,
 input and output tokens, wall time, `semanticSearchCalls`, `embeddingCalls`, the `framing` and the
 `tools` it ran with; every arm records its own name, the sum of its rows' search calls, its framing
-and tool selection and `costPerResolvedUsd`. A `semantic_search` call is
+and tool selection, `spendPerResolved` and `stepsPerResolved` (with `costPerResolvedUsd` carrying
+the same value as `spendPerResolved`). A `semantic_search` call is
 counted from the `tool_call_start` event that names the tool, so a call inside a step never becomes a
 step, and an embeddings usage record is not an agent step either. An arm that runs a non-chat usage
 model — a decision model or an embeddings model — is priced from the per-record prices on its usage
@@ -388,8 +389,10 @@ instance's run directory, so a committed run carries the exact settings that pro
 baseline has no decision arm: mini-swe-agent has no decision layer.
 
 Every instance row records resolved, spend, steps, `decisionSteps` and wall time (`seconds`), and
-every arm records `costPerResolvedUsd` — its spend divided by its resolved count, unknown when the
-arm resolved nothing or its spend is unpriced. `steps` counts the chat model's calls only, so a
+every arm records `spendPerResolved` and `stepsPerResolved` — its spend and steps divided by its
+resolved count over the same non-infrastructure-failure rows, undefined (`null` in `summary.json`,
+`undefined` in `summary.md`) when the arm resolved nothing, with `costPerResolvedUsd` carrying the
+same value as `spendPerResolved`. `steps` counts the chat model's calls only, so a
 decision call never inflates the arm's step count against a single-model arm. A decision arm's spend
 is the sum of its per-record prices — a role the definition prices at that entry's rate, every other
 role at the price the product stamped on its usage events — so the main and decision models are each
@@ -582,8 +585,8 @@ and `<run-id>.baseline.json`, and `--arm merge` writes the committed `summary.js
 The orchestrator passes the run's remaining budget to each Lunate invocation as `--max-cost`, runs
 mini-swe-agent on the same subset and model with its own cost limit, and takes every
 resolved count from `swebench.harness.run_evaluation`. The summary records each arm's resolved
-count, spend, steps, wall time, framing and tool selection, and cost per resolved instance, and
-each instance row's own resolved
+count, spend, steps, wall time, framing and tool selection, and spend and steps per resolved
+instance, and each instance row's own resolved
 verdict, spend, steps, tokens, search calls, framing, tools and `seconds`. When an instance's spend cannot be priced in either arm,
 the run stops and the summary reports that instance as unpriced and the run total as unknown —
 never the cap or a number above it. An unpriced row is never cap exhaustion: `capReached` is true only
