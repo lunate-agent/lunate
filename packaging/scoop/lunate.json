@@ -1,13 +1,13 @@
 {
     "$schema": "https://raw.githubusercontent.com/ScoopInstaller/Scoop/master/schema.json",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "description": "A native C# coding agent for the terminal",
     "homepage": "https://github.com/lunate-agent/lunate",
     "license": "MIT",
     "architecture": {
         "64bit": {
-            "url": "https://github.com/lunate-agent/lunate/releases/download/v0.11.0/lunate-win-x64.zip",
-            "hash": "8cc1688f0907269a40d9f2301d972397d1fc964ca7b365fac5f5b8cd3d6ce23e"
+            "url": "https://github.com/lunate-agent/lunate/releases/download/v0.12.0/lunate-win-x64.zip",
+            "hash": "495b2dca5a9ddb1e9c51d1050c19c9831f1cd2c11c099903a20ed49982789e6b"
         }
     },
     "bin": "lunate.exe",
