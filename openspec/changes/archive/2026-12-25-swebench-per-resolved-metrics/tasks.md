@@ -13,4 +13,4 @@
 
 - [x] 3.1 Document the new per-arm fields and undefined behavior in `eval/README.md`.
 - [x] 3.2 Run the targeted SWE-bench tests and format the Python files.
-- [ ] 3.3 Run `openspec validate --all --strict`, add the changelog fragment, and archive the change as the last commit.
+- [x] 3.3 Run `openspec validate --all --strict`, add the changelog fragment, and archive the change as the last commit.
