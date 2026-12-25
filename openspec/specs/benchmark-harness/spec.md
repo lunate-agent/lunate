@@ -207,14 +207,16 @@ The adapter SHALL document that ProgramBench is not covered and why: its inferen
 
 ### Requirement: Published run definition
 
-The repository SHALL record the published benchmark run as data, not as prose: a pinned subset of SWE-bench Verified instance ids in `eval/swebench/instances.txt`, the selection rule that produced it, and an arm list in `eval/swebench/run.json` whose every entry names the tool that runs the arm (`lunate` or `mini-swe-agent`), the arm's tier, its exact model id and its credential environment variable. Arm names SHALL be unique. A Lunate arm SHALL name `semanticSearch` as `on` or `off`; an `on` arm SHALL name the embeddings model and the credential variable its prepared home binds to `usages.embeddings`, and an `off` arm SHALL NOT name one. A Lunate arm MAY instead be a decision arm, named by its `main` model, its `decision` model, its `decisionLayer` value and a note, and each of those models SHALL name its credential variable. A Lunate arm MAY name a `framing`: a path, relative to the definition, to a committed prompt template whose text wraps the problem statement. A Lunate arm MAY name `tools`: the exact list of tool names to pass to the product's own `--tools` selection, which SHALL be non-empty and SHALL name each tool once. A Lunate arm MAY name `printOverlay`: a boolean that writes the product's `printOverlay` settings row into the arm's prepared home, `true` enabling the `-p` mode overlay and `false` or an absent field running without it; a `printOverlay` arm SHALL run as the only configuration of its home when the arm also names a semantic-search or decision home, the row SHALL join that home's settings. A `mini-swe-agent` arm SHALL NOT name a framing, a tool selection or `printOverlay`, because those are Lunate's launch prompt, Lunate's flag and Lunate's settings row. A run definition MAY name a `reference`: the line the run's comparison is read against, carrying its name and the resolved count, attempt count, step count and per-phase step counts that line published. The run definition SHALL record the dataset name and split, the per-instance timeout and the single cost cap for the run. The pinned definition SHALL name exactly three arms — the Lunate budget arm `framed` (the committed framing file, all tools), the Lunate budget arm `framed-minimal` (the same framing file, tools limited to `read`, `write`, `edit` and `bash`) and the Lunate budget arm `off-fresh` (no framing, no tool selection: the off arm's configuration, unchanged) — and its subset SHALL be the 50 instances at indices 0, 10, …, 490 of the lexicographic order of the 500-instance Verified test split, with the selection rule recorded beside the ids. Every arm SHALL run every instance of the pinned subset, so the arms differ in their configuration, never in their sample. Re-running the recorded commands with the recorded dataset SHALL select exactly the recorded instances and arms, and the summary of a run SHALL report each of that run's arms, with the framing, tool selection and `printOverlay` state beside its numbers.
+The repository SHALL record the published benchmark run as data, not as prose: a pinned subset of SWE-bench Verified instance ids in `eval/swebench/instances.txt`, the selection rule that produced it, and an arm list in `eval/swebench/run.json` whose every entry names the tool that runs the arm (`lunate` or `mini-swe-agent`), the arm's tier, its exact model id and its credential environment variable. Arm names SHALL be unique. A Lunate arm SHALL name `semanticSearch` as `on` or `off`; an `on` arm SHALL name the embeddings model and the credential variable its prepared home binds to `usages.embeddings`, and an `off` arm SHALL NOT name one. A Lunate arm MAY instead be a decision arm, named by its `main` model, its `decision` model, its `decisionLayer` value and a note, and each of those models SHALL name its credential variable. A Lunate arm MAY name a `framing`: a path, relative to the definition, to a committed prompt template whose text wraps the problem statement. A Lunate arm MAY name `tools`: the exact list of tool names to pass to the product's own `--tools` selection, which SHALL be non-empty and SHALL name each tool once. A Lunate arm MAY name `printOverlay`: a boolean that writes the product's `printOverlay` settings row into the arm's prepared home, `true` enabling the `-p` mode overlay and `false` or an absent field running without it; a `printOverlay` arm SHALL run as the only configuration of its home when the arm also names a semantic-search or decision home, the row SHALL join that home's settings. A `mini-swe-agent` arm SHALL NOT name a framing, a tool selection or `printOverlay`, because those are Lunate's launch prompt, Lunate's flag and Lunate's settings row. A run definition MAY name a `reference`: the line the run's comparison is read against, carrying its name and the resolved count, attempt count, step count and per-phase step counts that line published. The run definition SHALL record the dataset name and split, the per-instance timeout and the single cost cap for the run. The pinned definition SHALL name exactly three arms — the Lunate budget arm `framed` (the committed framing file, all tools), the Lunate budget arm `framed-minimal` (the same framing file, tools limited to `read`, `write`, `edit` and `bash`) and the Lunate budget arm `off-fresh` (no framing, no tool selection: the off arm's configuration, unchanged) — and its subset SHALL be the 100 unique instances at indices 0, 5, 10, …, 495 of the lexicographic order of the 500-instance Verified test split — containing every id of the previous 50-instance sample at indices 0, 10, …, 490 and every id of the 27 instances the #1154 runs compared — with the selection rule recorded beside the ids. Every arm SHALL run every instance of the pinned subset, so the arms differ in their configuration, never in their sample. Re-running the recorded commands with the recorded dataset SHALL select exactly the recorded instances and arms, and the summary of a run SHALL report each of that run's arms, with the framing, tool selection and `printOverlay` state beside its numbers.
 
 #### Scenario: The subset is pinned and reproducible
 
 - **GIVEN** the committed `eval/swebench/instances.txt` and `eval/swebench/run.json`
 - **WHEN** the orchestrator reads them against the official Verified test split
-- **THEN** it selects exactly the listed 50 instance ids, which are the ids at indices 0, 10, …, 490
-  of the recorded lexicographic order, and it rejects an id the dataset does not contain
+- **THEN** it selects exactly the listed 100 unique instance ids, which are the ids at indices
+  0, 5, 10, …, 495 of the recorded lexicographic order, includes every id of the previous
+  50-instance sample and of the 27-instance #1154 sample, and it rejects an id the dataset does
+  not contain
 
 #### Scenario: Both models run the same subset
 
@@ -1152,6 +1154,14 @@ line's name and its resolved, attempt, step and per-phase step counts in the gat
 the arms, so the comparison is read against the reference line the card names rather than as if the
 off arm were the base.
 
+For each paired entry the summary SHALL also report the discordant counts (gained and lost over the
+instances both arms ran) and a paired McNemar result over that same intersection. The result SHALL
+be the two-sided exact binomial probability when the total discordant count is below 25, and the
+continuity-corrected chi-square approximation with one degree of freedom when it is 25 or more; zero
+discordant pairs SHALL give p = 1. When one arm ran fewer instances than the other, the statistic
+SHALL use only the intersection and the report SHALL name the omitted instances. A pair refused
+because its set holds an infrastructure failure SHALL report no McNemar result.
+
 #### Scenario: The report splits each arm's steps and tokens by phase
 
 - **GIVEN** a trajectory that reads, runs the failing test, edits and then verifies, and one that
@@ -1175,6 +1185,22 @@ off arm were the base.
 - **WHEN** the orchestrator renders the summary
 - **THEN** the pair's verdict is `incomplete` and the report says the gate has no verdict, never
   that it passed or failed
+
+#### Scenario: The paired gate reports the discordant counts and McNemar result
+
+- **GIVEN** a paired overlay-on and overlay-off arm with a small discordant table and another pair
+  with a large discordant table over their shared instances
+- **WHEN** the orchestrator computes the gate and renders the summary
+- **THEN** each pair carries the gained and lost counts and its McNemar result — the exact binomial
+  p-value for the small table and the chi-square p-value for the large one — in `summary.json` and
+  beside the gate in `summary.md`
+
+#### Scenario: A short arm's McNemar result uses only the intersection
+
+- **GIVEN** a paired on and off arm where one ran fewer instances than the other
+- **WHEN** the orchestrator computes and renders the gate
+- **THEN** the discordant counts and McNemar result use only the instances both arms ran, and the
+  report names the omitted instances
 
 #### Scenario: An arm without a token or phase stream reports them as unknown
 

@@ -6,6 +6,7 @@ summary's own rows.
 """
 
 import json
+import math
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,7 @@ sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
 
 from swebench_phases import PHASES  # noqa: E402
 from swebench_run_support import (  # noqa: E402
+    mcnemar,
     print_overlay_gate,
     render_markdown,
     summarize_arm,
@@ -386,6 +388,96 @@ class SwebenchPrintOverlayGateTests(unittest.TestCase):
         self.assertIn("`i2`", markdown)
         self.assertIn("infrastructure failures", markdown)
         self.assertNotIn("Gained 3", markdown)
+
+    def test_mcnemar_exact_for_small_discordant_counts(self) -> None:
+        on = paired_arm(
+            "frontier-overlay-on",
+            True,
+            [row(f"i{i}", i < 5, 6) for i in range(6)],
+        )
+        off = paired_arm(
+            "frontier-overlay-off",
+            False,
+            [row(f"i{i}", i < 2, 8) for i in range(6)],
+        )
+
+        gate = print_overlay_gate([on, off])
+        result = gate["pairs"][0]["mcnemar"]
+        # Three gains and no losses: two-sided exact binomial p = 2 * C(3, 0) / 2^3.
+        expected = 2 * math.comb(3, 0) / 2**3
+        self.assertEqual("exact", result["method"])
+        self.assertEqual(3, result["gained"])
+        self.assertEqual(0, result["lost"])
+        self.assertEqual(3, result["discordant"])
+        self.assertIsNone(result["statistic"])
+        self.assertAlmostEqual(expected, result["pValue"])
+        self.assertAlmostEqual(0.25, mcnemar(3, 0)["pValue"])
+
+    def test_mcnemar_chi_square_for_large_discordant_counts(self) -> None:
+        on = paired_arm(
+            "large-on",
+            True,
+            [row(f"i{i}", i < 30, 6) for i in range(35)],
+        )
+        off = paired_arm(
+            "large-off",
+            False,
+            [row(f"i{i}", i >= 30, 8) for i in range(35)],
+        )
+
+        gate = print_overlay_gate([on, off])
+        result = gate["pairs"][0]["mcnemar"]
+        # 30 gained and 5 lost: continuity-corrected chi-square with one degree of freedom.
+        expected_statistic = (abs(30 - 5) - 1) ** 2 / 35
+        expected_p = math.erfc(math.sqrt(expected_statistic / 2))
+        self.assertEqual("chi-square", result["method"])
+        self.assertEqual(30, result["gained"])
+        self.assertEqual(5, result["lost"])
+        self.assertEqual(35, result["discordant"])
+        self.assertAlmostEqual(expected_statistic, result["statistic"])
+        self.assertAlmostEqual(expected_p, result["pValue"])
+        markdown = render_markdown(summary([on, off]))
+        self.assertIn("McNemar", markdown)
+        self.assertIn("chi-square", markdown)
+
+    def test_a_short_arm_uses_the_intersection_and_names_omitted_instances(self) -> None:
+        # The on arm ran six instances and the off arm only four. The omitted i4 and i5 are
+        # resolved on the on arm, so including them would raise the discordant count from two to
+        # three and change the p-value.
+        on = paired_arm(
+            "frontier-overlay-on",
+            True,
+            [row(f"i{i}", i < 5, 6) for i in range(6)],
+        )
+        off = paired_arm(
+            "frontier-overlay-off",
+            False,
+            [row(f"i{i}", i < 2, 8) for i in range(4)],
+        )
+
+        gate = print_overlay_gate([on, off])
+        pair = gate["pairs"][0]
+        expected = 2 * math.comb(2, 0) / 2**2
+        self.assertEqual(["i2", "i3"], pair["gained"])
+        self.assertEqual([], pair["lost"])
+        self.assertEqual(["i4", "i5"], pair["omittedInstances"])
+        self.assertEqual(
+            [
+                {"arm": "frontier-overlay-on", "instanceId": "i4"},
+                {"arm": "frontier-overlay-on", "instanceId": "i5"},
+            ],
+            pair["omitted"],
+        )
+        self.assertEqual(2, pair["mcnemar"]["gained"])
+        self.assertEqual(0, pair["mcnemar"]["lost"])
+        self.assertAlmostEqual(expected, pair["mcnemar"]["pValue"])
+        self.assertEqual("incomplete", pair["verdict"])
+
+        markdown = render_markdown(summary([on, off]))
+        self.assertIn("`i4`", markdown)
+        self.assertIn("`i5`", markdown)
+        self.assertIn("Omitted", markdown)
+        self.assertIn("0.5000", markdown)
 
     def test_a_baseline_arm_is_never_half_of_a_pair(self) -> None:
         baseline = paired_arm("baseline", True, [row("i0", True, 4)])

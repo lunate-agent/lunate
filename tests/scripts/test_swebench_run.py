@@ -159,9 +159,16 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         ]
 
         self.assertEqual(500, len(official))
-        # The card's sample: 50 instances, every 10th id of the official order.
-        self.assertEqual(50, len(subset))
-        self.assertEqual([official[index] for index in range(0, 500, 10)], subset)
+        # The fixed sample: 100 unique instances, every 5th id of the official order.
+        self.assertEqual(100, len(subset))
+        self.assertEqual(100, len(set(subset)))
+        self.assertEqual([official[index] for index in range(0, 500, 5)], subset)
+        # It keeps every id of the previous 50-instance sample and the #1154 runs' 27.
+        previous = [official[index] for index in range(0, 500, 10)]
+        compared = load_subset(EVAL / "runs" / "1044-frontier-luna" / "instances.txt")
+        self.assertEqual(27, len(compared))
+        self.assertLessEqual(set(previous), set(subset))
+        self.assertLessEqual(set(compared), set(subset))
 
     def test_the_pinned_arms_are_the_three_comparison_arms(self) -> None:
         definition = load_definition(EVAL / "run.json")
@@ -173,7 +180,7 @@ class SwebenchRunDefinitionTests(unittest.TestCase):
         )
         self.assertEqual({"lunate"}, {arm_tool(arm) for arm in arms})
         self.assertEqual("SWE-bench/SWE-bench_Verified", definition["dataset"])
-        self.assertIn("Every 10th instance id", definition["selection"])
+        self.assertIn("Every 5th instance id", definition["selection"])
         # The card's cap: one run stops at US$3.00 and reports what it got.
         self.assertEqual(3, definition["limits"]["maxCostUsd"])
         self.assertEqual(3, definition["baseline"]["costLimitUsd"])

@@ -158,5 +158,5 @@ the run unpriced and stops it, and reaching the cap stops it with the spend and 
 recorded.
 
 The measurements are the input to #981's rule. Removal of `semantic_search` waits for both this
-prose comparison and the 50-instance code run (#860); a summary that shows no improvement in either
-case is the evidence for taking the tool out.
+prose comparison and the SWE-bench code run on the fixed 100-instance sample (grown from #860's
+50); a summary that shows no improvement in either case is the evidence for taking the tool out.

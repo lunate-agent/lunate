@@ -7,6 +7,7 @@ tests exercise the selection, cost and summary rules without Docker or a live mo
 from __future__ import annotations
 
 import json
+import math
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1252,6 +1253,51 @@ def format_token_pair(input_tokens: object, output_tokens: object) -> str:
 
 GATE_REQUIRED_GAIN = 3
 GATE_ALLOWED_LOSS = 1
+MCNEMAR_EXACT_BELOW = 25
+
+
+def mcnemar(gained: int, lost: int) -> dict:
+    """Paired McNemar test over the discordant counts of the instances both arms ran.
+
+    Below 25 discordant pairs the two-sided exact binomial p-value is used; from 25 on the
+    continuity-corrected chi-square approximation with one degree of freedom is used.
+    """
+    b = int(gained)
+    c = int(lost)
+    discordant = b + c
+    if discordant == 0:
+        return {
+            "gained": b,
+            "lost": c,
+            "discordant": 0,
+            "method": "exact",
+            "statistic": None,
+            "pValue": 1.0,
+            "continuityCorrection": False,
+        }
+    if discordant < MCNEMAR_EXACT_BELOW:
+        tail = sum(math.comb(discordant, k) for k in range(min(b, c) + 1))
+        p_value = min(1.0, 2.0 * tail / (2**discordant))
+        return {
+            "gained": b,
+            "lost": c,
+            "discordant": discordant,
+            "method": "exact",
+            "statistic": None,
+            "pValue": p_value,
+            "continuityCorrection": False,
+        }
+    statistic = (abs(b - c) - 1) ** 2 / discordant
+    p_value = math.erfc(math.sqrt(statistic / 2.0))
+    return {
+        "gained": b,
+        "lost": c,
+        "discordant": discordant,
+        "method": "chi-square",
+        "statistic": statistic,
+        "pValue": p_value,
+        "continuityCorrection": True,
+    }
 
 
 def print_overlay_gate(arms: list[dict]) -> dict | None:
@@ -1296,6 +1342,14 @@ def print_overlay_gate(arms: list[dict]) -> dict | None:
             if row_infrastructure_failure(row) is not None
         ]
         shared = sorted(set(on_rows) & set(off_rows))
+        omitted = [
+            {"arm": on_name, "instanceId": instance}
+            for instance in sorted(set(on_rows) - set(off_rows))
+        ] + [
+            {"arm": off_name, "instanceId": instance}
+            for instance in sorted(set(off_rows) - set(on_rows))
+        ]
+        omitted_ids = sorted({item["instanceId"] for item in omitted})
         if missing:
             # A set that lost instances to the host has no verdict to give: name the missing
             # instances instead of reporting a delta (#1205).
@@ -1319,6 +1373,7 @@ def print_overlay_gate(arms: list[dict]) -> dict | None:
             and not off_arm.get("failed")
             and bool(shared)
             and not missing
+            and not omitted
         )
         passed = None
         if complete:
@@ -1331,12 +1386,17 @@ def print_overlay_gate(arms: list[dict]) -> dict | None:
                 "offArm": off_name,
                 "onResolved": on_arm["resolved"],
                 "offResolved": off_arm["resolved"],
+                "sharedInstances": len(shared),
                 "gained": gained,
                 "lost": lost,
+                "discordant": {"gained": len(gained), "lost": len(lost)},
+                "mcnemar": None if missing else mcnemar(len(gained), len(lost)),
                 "infrastructureFailures": missing,
                 "missingInstances": sorted(
                     {item["instanceId"] for item in missing if item["instanceId"]}
                 ),
+                "omittedInstances": omitted_ids,
+                "omitted": omitted,
                 "verdict": (
                     ("passes" if passed else "fails") if passed is not None else "incomplete"
                 ),
@@ -1580,6 +1640,14 @@ def phase_section(arms: list[dict]) -> list[str]:
     return lines
 
 
+def format_p_value(value: object) -> str:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return "unknown"
+    if value >= 0.0001:
+        return f"{value:.4f}"
+    return f"{value:.4g}"
+
+
 def gate_section(summary: dict) -> list[str]:
     """ADR-0048 decision 6's verdict, beside the reference line the comparison is read against."""
     gate = summary.get("gate")
@@ -1614,16 +1682,23 @@ def gate_section(summary: dict) -> list[str]:
         ]
     lines += [
         "",
-        "| Model | On arm | Off arm | On resolved | Off resolved | Gained | Lost | Verdict |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Model | On arm | Off arm | On resolved | Off resolved | Gained | Lost | McNemar p "
+        "| Verdict |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for pair in gate["pairs"]:
+        result = pair.get("mcnemar")
+        mcnemar_cell = "—"
+        if result:
+            method = "exact" if result["method"] == "exact" else "chi-square"
+            mcnemar_cell = f"{format_p_value(result['pValue'])} ({method})"
         lines.append(
             f"| `{pair['model']}` | {pair['onArm']} | {pair['offArm']} | {pair['onResolved']} "
             f"| {pair['offResolved']} | {len(pair['gained'])} | {len(pair['lost'])} "
-            f"| {pair['verdict']} |"
+            f"| {mcnemar_cell} | {pair['verdict']} |"
         )
     for pair in gate["pairs"]:
+        result = pair.get("mcnemar")
         missing = pair.get("infrastructureFailures") or []
         if missing:
             names = ", ".join(
@@ -1648,6 +1723,27 @@ def gate_section(summary: dict) -> list[str]:
         if details:
             lines.append("")
             lines.append(f"{pair['onArm']} — " + ". ".join(details) + ".")
+        if result:
+            shared = pair.get("sharedInstances", len(pair["gained"]) + len(pair["lost"]))
+            method = "exact" if result["method"] == "exact" else "chi-square"
+            result_text = (
+                f"{pair['onArm']} — McNemar over {shared} shared instances "
+                f"({result['gained']} gained, {result['lost']} lost): "
+                f"p = {format_p_value(result['pValue'])} ({method})"
+            )
+            if result.get("statistic") is not None:
+                result_text += f", statistic = {result['statistic']:.4f}"
+            lines.append("")
+            lines.append(result_text + ".")
+        omitted = pair.get("omitted") or []
+        if omitted:
+            names = ", ".join(
+                f"`{item['instanceId']}` (only {item['arm']})" for item in omitted
+            )
+            lines.append("")
+            lines.append(
+                f"Omitted from {pair['onArm']} against {pair['offArm']}: {names}."
+            )
     if gate.get("passed") is None:
         lines += [
             "",
