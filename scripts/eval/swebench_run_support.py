@@ -32,7 +32,7 @@ SINGLE_MODEL_TIERS = ("budget", "frontier")
 DECISION_TIER = "decision"
 TIERS = (*SINGLE_MODEL_TIERS, DECISION_TIER)
 DECISION_LAYERS = ("on", "off")
-ARM_TOOLS = ("lunate", "mini-swe-agent")
+ARM_TOOLS = ("lunate", "mini-swe-agent", "freehand")
 SEMANTIC_SEARCH_STATES = ("on", "off")
 REPOSITORY = Path(__file__).resolve().parents[2]
 PRESETS = REPOSITORY / "src" / "Lunate.Ai" / "providers.json"
@@ -109,7 +109,7 @@ def load_definition(path: Path) -> dict:
         if tool not in ARM_TOOLS:
             raise ValueError(
                 f"arm '{arm_id(model)}' names tool '{tool}', which the harness does not run; "
-                "use 'lunate' or 'mini-swe-agent'"
+                "use 'lunate', 'mini-swe-agent' or 'freehand'"
             )
         if model.get("tier") == DECISION_TIER:
             # mini-swe-agent has no decision layer, so a decision arm has exactly one tool.
@@ -129,7 +129,7 @@ def load_definition(path: Path) -> dict:
     validate_provider_balance(definition)
     validate_reference(definition)
     for model in models:
-        if arm_tool(model) == "mini-swe-agent" and arm_chat_model(model) not in lunate_models:
+        if arm_tool(model) != "lunate" and arm_chat_model(model) not in lunate_models:
             raise ValueError(
                 f"baseline arm '{arm_id(model)}' names model '{arm_chat_model(model)}', "
                 "which no lunate arm runs"
@@ -1459,7 +1459,7 @@ def render_markdown(summary: dict) -> str:
         # so both read from the same row as its numbers; `none` and `all tools` are the deliberate
         # unframed and unrestricted states, never a missing field. A mini-swe-agent arm carries its
         # own shipped template and tool set, so it records neither of Lunate's values.
-        baseline_arm = arm.get("tool") == "mini-swe-agent"
+        baseline_arm = arm.get("tool") in ("mini-swe-agent", "freehand")
         if arm.get("framing"):
             framing = f"`{arm['framing']}`"
         else:

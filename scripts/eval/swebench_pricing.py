@@ -193,6 +193,22 @@ def price_records(definition: dict, models: list[dict] | None = None) -> list[di
     records: list[dict] = []
     selected = (definition.get("models") or []) if models is None else models
     for model in selected:
+        if arm_tool(model) == "freehand":
+            # FreeHand reports its own spend in meta.json's cost_usd, so no API-price table entry
+            # is needed for the arm; the record still names the model and where its price comes
+            # from so the pre-flight accepts it.
+            records.append(
+                {
+                    "arm": arm_id(model),
+                    "tool": "freehand",
+                    "role": "baseline",
+                    "model": arm_chat_model(model),
+                    "alias": None,
+                    "pricedBy": "meta.json",
+                    "pricing": None,
+                }
+            )
+            continue
         if arm_tool(model) == "mini-swe-agent":
             alias = baseline_alias(definition, model)
             rates = declared_pricing(model, f"baseline arm '{arm_id(model)}'") or registry_price(
