@@ -3368,7 +3368,12 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
         script = root / "stale-docker"
         script.write_text(
             "#!/usr/bin/env python3\n"
+            "import json\n"
             "import sys\n"
+            "from pathlib import Path\n"
+            "Path(str(Path(__file__)) + '.calls').open('a', encoding='utf-8').write(\n"
+            "    json.dumps(sys.argv[1:]) + '\\n'\n"
+            ")\n"
             "stale = " + repr(stale) + "\n"
             "if sys.argv[1:3] == ['container', 'inspect']:\n"
             "    name = sys.argv[-1]\n"
@@ -3472,6 +3477,163 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
 
         self.assertEqual(0, code, errors)
         self.assertEqual(instances, calls)
+
+    def on_run(self, root: Path, instances: list[str]) -> Path:
+        config = self.write_run(root, instances)
+        definition = json.loads(config.read_text(encoding="utf-8"))
+        definition["models"] = [
+            {
+                "arm": "semantic-search-on",
+                "tool": "lunate",
+                "tier": "budget",
+                "id": "opencode-go/deepseek-v4.1-flash",
+                "credential": "KEY",
+                "semanticSearch": "on",
+                "embeddings": {
+                    "id": "openrouter/openai/text-embedding-3-small",
+                    "credential": "OPENROUTER_API_KEY",
+                },
+            },
+            {
+                "arm": "framed-minimal",
+                "tool": "lunate",
+                "tier": "budget",
+                "id": "opencode-go/deepseek-v4.1-flash",
+                "credential": "KEY",
+                "semanticSearch": "off",
+            },
+            {
+                "arm": "freehand-budget",
+                "tool": "freehand",
+                "tier": "budget",
+                "id": "opencode-go/deepseek-v4.1-flash",
+                "credential": "KEY",
+            },
+        ]
+        config.write_text(json.dumps(definition), encoding="utf-8")
+        return config
+
+    def test_preflight_and_run_names_are_distinct_after_truncation(self) -> None:
+        from swebench_containers import run_container_name
+        from swebench_execution import (
+            CONTAINER_NAME_LIMIT,
+            container_name,
+            preflight_container_name,
+        )
+        from swebench_run_support import semantic_search_enabled
+
+        instances = ["astropy__astropy-12907", "pylint-dev__pylint-6528"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.on_run(root, instances)
+            models = json.loads(config.read_text(encoding="utf-8"))["models"]
+
+        names: list[str] = []
+        run_names: list[str] = []
+        preflight_names: list[str] = []
+        for model in models:
+            arm = arm_id(model)
+            tool = arm_tool(model)
+            for instance_id in instances:
+                run_name = run_container_name(instance_id, arm, tool)
+                names.append(run_name)
+                run_names.append(run_name)
+                if tool == "lunate" and semantic_search_enabled(model):
+                    preflight = preflight_container_name(
+                        instance_id, f"{arm}-{safe(instance_id)}"
+                    )
+                    names.append(preflight)
+                    preflight_names.append(preflight)
+                    self.assertNotEqual(
+                        container_name(instance_id, f"{arm}-{safe(instance_id)}"),
+                        preflight,
+                    )
+
+        self.assertTrue(all(len(name) <= CONTAINER_NAME_LIMIT for name in names))
+        self.assertEqual(len(run_names), len(set(run_names)))
+        self.assertEqual(len(preflight_names), len(set(preflight_names)))
+        self.assertTrue(set(run_names).isdisjoint(preflight_names))
+
+    def test_a_stale_container_under_a_preflight_name_is_reported_and_left_untouched(self) -> None:
+        from swebench_execution import preflight_container_name
+
+        instances = ["astropy__astropy-12907", "pylint-dev__pylint-6528"]
+        arm = "semantic-search-on"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.on_run(root, instances)
+            (root / "lunate").write_bytes(b"x")
+            preflight_name = preflight_container_name(
+                instances[0], f"{arm}-{safe(instances[0])}"
+            )
+            docker = self.fake_docker(root, {preflight_name: "other-live-run-id"})
+            calls: list[str] = []
+
+            code, errors, collector = self.run_with(root, config, docker, calls)
+            record = json.loads(
+                (
+                    root
+                    / "work"
+                    / "run-1"
+                    / "preflight"
+                    / "containers"
+                    / "containers.json"
+                ).read_text(encoding="utf-8")
+            )
+            invoked = [
+                json.loads(line)
+                for line in Path(str(docker) + ".calls")
+                .read_text(encoding="utf-8")
+                .splitlines()
+                if line
+            ]
+
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        collector.assert_not_called()
+        self.assertIn("stale pre-flight container", errors)
+        self.assertIn(preflight_name, errors)
+        self.assertIn("other-live-run-id", errors)
+        self.assertEqual("preflight", record["stale"][0]["kind"])
+        self.assertEqual(preflight_name, record["stale"][0]["name"])
+        self.assertEqual("other-live-run-id", record["stale"][0]["containerId"])
+        self.assertTrue(all(call[:2] == ["container", "inspect"] for call in invoked))
+
+    def test_a_preflight_run_name_collision_is_refused_before_the_sample(self) -> None:
+        from swebench_execution import container_name
+
+        instances = ["astropy__astropy-12907"]
+        arm = "semantic-search-on"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.on_run(root, instances)
+            (root / "lunate").write_bytes(b"x")
+            run_name = container_name(instances[0], f"{arm}-{safe(instances[0])}")
+            docker = self.fake_docker(root, {})
+            calls: list[str] = []
+
+            with mock.patch(
+                "swebench_containers.preflight_container_name", return_value=run_name
+            ):
+                code, errors, collector = self.run_with(root, config, docker, calls)
+            record = json.loads(
+                (
+                    root
+                    / "work"
+                    / "run-1"
+                    / "preflight"
+                    / "containers"
+                    / "containers.json"
+                ).read_text(encoding="utf-8")
+            )
+
+        self.assertEqual(1, code)
+        self.assertEqual([], calls)
+        collector.assert_not_called()
+        self.assertGreaterEqual(errors.count(run_name), 2)
+        self.assertIn("collides with", errors)
+        self.assertEqual(run_name, record["collisions"][0]["name"])
+        self.assertIn(run_name, record["failure"])
 
 
 class SwebenchRunShortSampleTests(unittest.TestCase):

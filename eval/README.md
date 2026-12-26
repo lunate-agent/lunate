@@ -122,12 +122,12 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 | `<instance-id>/collector-exit-code` | The patch collector's exit code; a nonzero value is a collector failure, not an empty patch. |
 | `<instance-id>/official-report.json` | The official per-instance report, when produced. |
 | `lunate-home/` | `settings.json` and `providers.json`, plus an optional `models.json`, copied from `--lunate-home` when that flag is passed. |
-| `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, and the Docker log; no trajectory or patch. |
+| `preflight/<instance-id>/` | The `--preflight` probe script, each probe's output, log and Lunate exit code, the Docker log, and `preflight-container.json` recording the pre-flight container name, its recorded container id and whether this invocation owned it; no trajectory or patch. |
 | `preflight/collector/` | The run's collector preflight: `preflight.json` (the sample and the versions that passed), the adapter's `collector-preflight.json`, and per image the pull log and, for an executed version, the collector source, its log, exit code and the diff it wrote. |
 | `preflight/balance/` | The run's provider balance pre-flight: `balance.json` with one record per provider — the endpoint, what remained, the reset time, and `checked: false` with the reason when no endpoint or credential was available. |
 | `preflight/endpoint/` | The run's local-endpoint pre-flight: `endpoint.json` with each local arm's endpoint and whether it answered before the first instance, and the infrastructure-failure reason when it did not. |
 | `preflight/pricing/` | The run's price pre-flight: `pricing.json` with one record per model the definition names — its arm, its role, its model id, the baseline alias it runs as, the lane rates and where they came from (`definition`, `catalog` or `registry`; no record is written for a model the pre-flight refused). |
-| `preflight/containers/` | The run's container-name pre-flight: `containers.json` naming each Lunate arm and instance, the container name it will use, the container id when a stale container already holds that name, and `stale` for each hit. |
+| `preflight/containers/` | The run's container-name pre-flight: `containers.json` naming each arm and instance, its run or pre-flight container name, the container id when a stale container already holds that name, `stale` for each hit, and the collision records and failure when a pre-flight name would equal a run name after truncation. |
 
 Credentials are environment-only. The adapter forwards each selected variable with `docker run -e
 NAME` so the value never appears in the adapter's process arguments or in `run.json`; after the run
@@ -257,6 +257,13 @@ session, a missing tool, a call that never happens, the tool's own error (includ
 `HTTP 400`) or an empty result stops the orchestrator before any instance row, naming the arm and the
 failure. A binding probe that composed its tool set and then ended by its limit still advances to the
 tool-list and search probes; the probes are not instance rows.
+
+The pre-flight container's name carries a `lunate-preflight-` prefix, distinct from the sample
+containers' `lunate-swebench-` prefix within the truncated portion the engine keeps, so it cannot
+equal a live run's container name after truncation. The pre-flight never removes or kills a
+container by name: it inspects its own name first, leaves any existing container untouched and
+reports its name and container id, starts its own container with a recorded container id, and kills
+only that recorded id if the probes time out.
 
 `--arm all` runs every arm the definition names — the pinned definition's three Lunate arms, and no
 baseline arm — on the one pinned sample:
@@ -494,12 +501,16 @@ that spend. Run `1044-frontier-baseline` started with `$2.46` left of a `$60` ba
 on `HTTP 402` refusals and wrote a completed summary: 14 instances with 0 steps and `exit 1`, all of
 them the same wall. Two checks close that gap, and neither is a product change.
 
-**Before the first instance**, `swebench_run.py` also checks the container name each Lunate arm and
-instance will use against the container engine (`preflight/containers/containers.json`). A container
-already holding that name — a stale container left by an earlier run — stops the run nonzero naming
-the container name, its container id, the arm and the instance, before any sample instance starts or
-any image is pulled for one. A clean host passes and starts the sample. The record lists every
-checked instance and its computed name.
+**Before the first instance**, `swebench_run.py` also checks the container name each arm and
+instance will use — Lunate sample containers, FreeHand sample containers and semantic-search
+pre-flight containers — against the container engine (`preflight/containers/containers.json`). A
+container already holding a name — a stale container left by an earlier run — stops the run nonzero
+naming the container name, its container id, the arm and the instance, before any sample instance
+starts or any image is pulled for one. A pre-flight name that would equal a run name after the
+engine's truncation stops the run before anything starts, with both names in the message; the check
+is report-only and never removes, stops or kills a container. A clean host passes and starts the
+sample. The record lists every checked instance, whether the name is a run or pre-flight name, and
+its computed name.
 
 **Before the first instance**, `swebench_run.py` asks each provider the run's arms spend with for its
 remaining balance or quota, with the arm's own credential by name. The endpoint is data in the run
