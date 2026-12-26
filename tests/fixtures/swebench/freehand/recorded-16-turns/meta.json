@@ -1,0 +1,17 @@
+{
+  "turn": 16,
+  "t0": 1798243200.0,
+  "status": "done",
+  "finish_summary": "done — Fixed the nested CompoundModel separability bug",
+  "model_calls": 16,
+  "input_tokens": 42118,
+  "cached_tokens": 4096,
+  "cache_write_tokens": 0,
+  "output_tokens": 1204,
+  "reasoning_tokens": 0,
+  "cost_usd": 0.0102,
+  "last_context_tokens": 42118,
+  "model_latency_s": 0.0,
+  "cost_known": true,
+  "session_id": "recorded-16-turns"
+}

@@ -373,9 +373,19 @@ infrastructure failure, not an ordinary failed instance; a container killed by a
 `exit-code` file and no patch is the same host loss and is classified `killed` naming the signal.
 A provider rejection recorded in the arm's own `meta.json` or `log/stderr.log` — the opencode-go
 HTTP 400 `MissingSessionID` for a missing `x-opencode-session` header — is a `rejected`
-infrastructure failure naming the provider and its error, not an arm result. The arm's spend is `meta.json`'s `cost_usd` field, so no
-API-price table entry is needed for it and the price pre-flight accepts the arm without a
-registry price.
+infrastructure failure naming the provider and its error, not an arm result.
+
+The harness reads FreeHand's own session meta and `log/stderr.log` into the row it keeps for every
+arm: FreeHand's `turn` count becomes `steps`, its cumulative `input_tokens`/`output_tokens` become
+`inputTokens`/`outputTokens`, and its `cost_usd` becomes `spendUsd` (a positive cost parsed from
+the log is the fallback when meta has none). A field the session cannot report stays null rather
+than zero, and `decisionSteps`, `semanticSearchCalls`, phases and edit-step counts remain FreeHand's
+own zero or null values. A missing or unreadable `meta.json` and a session whose own meta and log
+report zero turns are classified as `no_session` through the shared rule, so a genuinely empty
+FreeHand session is still an infrastructure failure, while a resolved row with its own turns and
+tokens is an arm result and contributes its steps to steps-per-resolved. The arm's spend is
+`meta.json`'s `cost_usd` field, so no API-price table entry is needed for it and the price
+pre-flight accepts the arm without a registry price.
 
 ### The local-model arm
 

@@ -1,0 +1,3 @@
+18:39:52 start: model=gpt-6-luna effort=high api=https://opencode.ai/inference/go/openai/v1
+18:41:07 turn 9 | context 18,432 tokens | total in 18,432 (cached 4,096) out 512 | $0.0032 | 0.6 min elapsed | 2 tool calls | 24 items
+18:41:07 finished: done after 9 turns, $0.0032
