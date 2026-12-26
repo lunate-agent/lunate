@@ -1,0 +1,107 @@
+{
+  "total_count": 6,
+  "jobs": [
+    {
+      "id": "201",
+      "name": "verify (macos-latest, 1/2)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "run_attempt": 1,
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T11:20:00Z",
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": "202",
+      "name": "verify (macos-latest, 2/2)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T11:15:00Z",
+      "runner_id": 222,
+      "runner_name": "GitHub Actions 22",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "203",
+      "name": "perf (macos-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T11:14:00Z",
+      "runner_id": 223,
+      "runner_name": "GitHub Actions 23",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "204",
+      "name": "verify (ubuntu-latest, 1/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "run_attempt": 1,
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T11:10:00Z",
+      "runner_id": 224,
+      "runner_name": "GitHub Actions 24",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "205",
+      "name": "ci-ok",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T11:21:00Z",
+      "runner_id": 225,
+      "runner_name": "GitHub Actions 25",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "206",
+      "name": "red-main-issue",
+      "status": "completed",
+      "conclusion": "failure",
+      "run_attempt": 1,
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T11:22:00Z",
+      "runner_id": 226,
+      "runner_name": "GitHub Actions 26",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    }
+  ]
+}

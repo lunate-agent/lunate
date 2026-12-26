@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Decide whether a release smoke run passed, allowing a capacity-cancelled macOS leg as not run.
+
+`smoke.yml` runs this gate after its smoke matrix. It reads the run's jobs with `filter=all` and uses
+the same pure decision as `ci-ok` (`scripts/ci-issue-triage`): once the three-attempt capacity budget
+is spent, a macOS smoke leg that never acquired a runner (`cancelled`, empty `runner_name`, zero
+steps) counts as **not run** rather than failed, and the gate passes carrying
+`not run (runner capacity)` plus the release-record line `macOS smoke not run: capacity`. A macOS
+leg that ran and failed still fails the gate whatever the retry count, and a cancelled Linux or
+Windows leg still fails, because only the macOS capacity pool is the supply gap.
+
+Usage:
+    smoke-gate --jobs-json <file> --attempt <n> [--attempts-spent <n>]
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import os
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+TRIAGE = SCRIPT_DIR / "ci-issue-triage"
+
+
+def _triage():
+    loader = SourceFileLoader("ci_issue_triage", str(TRIAGE))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def _summary(note: str) -> None:
+    path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+    if not path:
+        return
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(f"### Release smoke: macOS not run (runner capacity)\n\n{note}\n")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--jobs-json", required=True)
+    parser.add_argument("--attempt", type=int, required=True)
+    parser.add_argument("--attempts-spent", type=int)
+    args = parser.parse_args(argv)
+    attempts_spent = args.attempts_spent if args.attempts_spent is not None else args.attempt
+
+    triage = _triage()
+    try:
+        records = triage._records(triage._load(args.jobs_json), "jobs")
+    except (OSError, ValueError) as error:
+        print(f"smoke-gate: could not read the run's jobs: {error}", file=sys.stderr)
+        return 1
+    jobs = triage._attempt_jobs(records, args.attempt)
+    not_run = triage.capacity_not_run_jobs(args.jobs_json, attempts_spent, args.attempt)
+    if not_run:
+        names = []
+        for job in not_run:
+            name = str(job.get("name") or "").strip()
+            if name and name not in names:
+                names.append(name)
+        note = f"macOS smoke not run: capacity ({', '.join(names)})"
+        print(f"smoke-gate: {', '.join(names)} not run (runner capacity)")
+        print(note)
+        _summary(note)
+        return 0
+
+    reds = [
+        job
+        for job in jobs
+        if str(job.get("conclusion") or "") in triage.RED and not triage._derived(job)
+    ]
+    if not reds:
+        print("smoke-gate: every smoke leg succeeded")
+        return 0
+    names = ", ".join(
+        str(job.get("name") or "").strip() for job in reds if str(job.get("name") or "").strip()
+    )
+    print(f"smoke-gate: the smoke run did not pass ({names}); no capacity exception applies", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

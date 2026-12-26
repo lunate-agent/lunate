@@ -79,6 +79,33 @@ decide() {
     local ps_required="${PS_REQUIRED:-}" changes="${CHANGES:-}" docs="${DOCS:-}" perf="${PERF:-}"
     local platform="${PLATFORM:-}" fragments="${FRAGMENTS:-}" pull_request="${PR_NUMBER:-}"
     local macos="${MACOS:-}" tree="${TREE:-}"
+    local not_run="" attempts_spent="${CI_OK_ATTEMPTS_SPENT:-${GITHUB_RUN_ATTEMPT:-}}"
+    local _job_id _job_name _names=""
+
+    # Once the three-attempt capacity budget is spent, a macOS leg GitHub never gave a runner to counts
+    # as not run rather than failed: its cancelled needs result is treated as a pass and the note names
+    # it. A macOS leg that ran and failed, or a cancelled Linux/Windows leg, makes the pure decision
+    # return nothing, so the ordinary rules below keep the gate red.
+    if [ -n "${CI_OK_JOBS_JSON:-}" ] && [ -f "${CI_OK_JOBS_JSON}" ]; then
+        local triage_args=(--not-run-json "${CI_OK_JOBS_JSON}")
+        if [ -n "$attempts_spent" ]; then
+            triage_args+=(--attempt "$attempts_spent" --attempts-spent "$attempts_spent")
+        fi
+        not_run="$(python3 "${SCRIPT_DIR}/ci-issue-triage" "${triage_args[@]}")"
+    fi
+    if [ -n "$not_run" ]; then
+        while IFS=$'\t' read -r _job_id _job_name; do
+            [ -n "$_job_name" ] || continue
+            _names="${_names:+${_names}, }${_job_name}"
+        done <<<"$not_run"
+        echo "ci-ok: ${_names} not run (runner capacity)"
+        if [ "$verify" != "success" ] && [ "$verify" != "skipped" ]; then
+            verify="success"
+        fi
+        if [ "$perf" != "success" ] && [ "$perf" != "skipped" ]; then
+            perf="success"
+        fi
+    fi
 
     echo "ci-ok: event=$event draft=$draft plan=$plan profile=$profile macos=$macos verify=$verify verify-powershell=$powershell ps-required=$ps_required changes=$changes verify-docs=$docs perf=$perf platform=$platform tree-checks=$tree changelog=$fragments"
 

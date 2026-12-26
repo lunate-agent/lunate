@@ -355,13 +355,18 @@ before. A genuine failure pays one extra attempt for this and is then filed as b
 A run whose legs never acquired a hosted runner is a runner-capacity red instead, and it is retried
 instead of reported: GitHub cancels a job when no macOS arm64 runner is free, before its first step
 starts, so nothing the repository builds or tests ran. The reporter writes the abandoned legs into the run
-summary and fails, `ci-capacity-retry.yml` reruns that run's failed jobs once when it completes, and the
-attempt the retry budget does not cover says in the same summary that the retry is spent and that a rerun
-is the remedy. No card is ever filed for such a leg, and the summary names it even when another red job
-that ran is filed as its own card. The derived `ci-ok` aggregate and the reporter itself are never named
-as abandoned legs, because they failed only because a leg did not succeed. The two retries are disjoint —
-the flake decision is the capacity decision's complement — so one run is retried by exactly one of them
-and never twice, and `ci-ok` still fails closed on an abandoned leg in every attempt (#923).
+summary and fails, and the scheduled `ci-capacity-retry.yml` reruns that run's failed jobs up to three
+attempts, at least two hours apart — the attempt count is GitHub's `run_attempt` and the gap is measured
+from the prior attempt's completed jobs. The third attempt is the last: the attempt the budget does not
+cover says in the same summary that the retry is spent and that a rerun is the remedy, and no card is ever
+filed for such a leg, even when another red job that ran is filed as its own card. The derived `ci-ok`
+aggregate and the reporter itself are never named as abandoned legs, because they failed only because a
+leg did not succeed. The two retries are disjoint — the flake decision is the capacity decision's
+complement — so one run is handled by exactly one of them. Once the three-attempt capacity budget is
+spent, a macOS leg that never acquired a runner (`cancelled`, empty `runner_name`, zero steps) counts as
+**not run** rather than failed: `ci-ok` and the smoke gate pass carrying the `not run (runner capacity)`
+note, and the release record reads `macOS smoke not run: capacity`. A macOS leg that ran and failed still
+blocks, and a cancelled Linux or Windows leg is still a failure (#923, #1230).
 
 Once a pull request lands, the same cheap checks that need no build run again on the push to `main`:
 `tree-checks.yml` runs ADR numbering, the spec-archive rule, the generated docs regions, the

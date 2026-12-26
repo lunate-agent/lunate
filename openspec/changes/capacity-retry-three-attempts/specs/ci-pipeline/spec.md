@@ -300,7 +300,7 @@ the retry reruns only failed jobs and the reporter has to be one of them to obse
 succeed at the budget with the summary naming the rerun as the remedy. The pipeline SHALL retry a capacity
 red's failed jobs up to three attempts, two hours apart, through a scheduled re-check that reads recent
 completed CI and release-smoke runs and their jobs, because GitHub has no native delayed rerun and a
- two-hour gap cannot be a sleep inside a job. The attempt count SHALL be held in GitHub's `run_attempt` on
+two-hour gap cannot be a sleep inside a job. The attempt count SHALL be held in GitHub's `run_attempt` on
 the run, and a retry SHALL start only after at least two hours since the prior attempt's jobs completed.
 The retry SHALL be limited to a `push` to `main`, the nightly, and release smoke dispatches from the
 events that run the full matrix and that this requirement reports on. The budget SHALL be three attempts:

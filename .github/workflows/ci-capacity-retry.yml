@@ -1,30 +1,31 @@
 name: CI capacity retry
 
-# A leg GitHub never gave a runner is retried, not reported (#923). The push run 43904858046 on `main`
-# went red with `verify (macos-latest, 1/2)` and `perf (macos-latest)` cancelled before a single step
-# started -- their check runs carry GitHub's own "The job was not acquired by Runner of type hosted even
-# after multiple attempts" -- while every job that did get a runner was green. "If it is a runner flake,
-# rerun the run" is what the red-main card asks a session to do by hand; this does it by itself, once.
+# A leg GitHub never gave a runner is retried, not reported (#923). A capacity-cancelled run is retried
+# up to three attempts, two hours apart: GitHub cancels a queued job that no hosted runner acquires in
+# about fifteen minutes, and the macOS arm64 pool is bimodal, so one leg can be cancelled while sibling
+# macOS legs are served (run 51784181530 cancels `verify (macos-latest, 1/2)` while `2/2` and
+# `perf (macos-latest)` run; run 51755591381 cancels `smoke (macos-latest)` while Ubuntu and Windows pass).
 #
-# This cannot be a job in `ci.yml`: GitHub accepts a rerun only for a completed run, and every job of
-# `ci.yml` runs inside the run it would have to rerun. `workflow_run: completed` is the trigger that
-# fires after that, which is why the retry lives in this file instead of in the matrix.
+# GitHub has no delayed rerun and a two-hour gap cannot be a sleep inside a job, so this workflow is a
+# scheduled re-check: every fifteen minutes it scans recent completed CI and Smoke runs, reads each
+# candidate's jobs with `filter=all`, and reruns only a capacity red whose current attempt completed at
+# least two hours ago and has attempts left. The attempt count is held in GitHub's `run_attempt` on the
+# run, not in repository state; the pacing is the `completed_at` of the attempt's jobs. The third attempt
+# is the last: a further capacity cancellation starts no fourth attempt and is left to the no-card note.
 #
-# The retry covers what failed and nothing else (`rerun-failed-jobs`), so the green Ubuntu and Windows
-# work is not paid for twice. That is also why `red-main-issue` fails on the deferral path: a job that
-# succeeded is not rerun, so the reporter has to be one of the failures to see attempt two and say that the
-# retry is spent and a rerun is the remedy. No card is filed for such a leg in either attempt (#922). The
-# decision is `scripts/ci-issue-triage --capacity-json`, the same pure decision the reporter uses, so the
-# two cannot disagree about what a capacity red is.
+# Only capacity-cancelled legs are retried. A leg that ran and failed is the branch's problem and returns
+# `stop` from the same pure decision the reporter uses (`scripts/ci-issue-triage`), never a rerun. The
+# flake retry in `ci-flake-retry.yml` owns every red that is not capacity; the two decisions are disjoint,
+# so one run is handed to exactly one of them.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  schedule:
+    # Every fifteen minutes: a retry is due once the prior attempt's last job completed two hours ago.
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
 
-# One retry per triggering run, never a cancelled one: two runs of this file for the same CI run would
-# ask for the same rerun twice.
+# One scan at a time, never cancelled: a tick that overlaps another could read the same run twice.
 concurrency:
-  group: ci-capacity-retry-${{ github.event.workflow_run.id }}
+  group: ci-capacity-retry
   cancel-in-progress: false
 
 permissions:
@@ -35,61 +36,121 @@ permissions:
 jobs:
   retry:
     name: retry
-    # The events that run the full matrix and that the reporter reports on, a red run only, and the
-    # retry budget: a run at attempt two is not retried again, so a runner shortage costs one extra
-    # attempt and never a loop.
-    if: >-
-      github.event.workflow_run.conclusion == 'failure' &&
-      github.event.workflow_run.run_attempt < 2 &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'schedule') &&
-      github.event.workflow_run.head_branch == 'main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Read the triggering run's jobs
+      - name: Find recent completed CI and smoke runs
+        id: runs
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          gh api --paginate --slurp \
-            "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-            >"${RUNNER_TEMP}/jobs.json"
+          for workflow in ci.yml smoke.yml; do
+            gh api --paginate --slurp \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?per_page=100&status=completed" \
+              >"${RUNNER_TEMP}/runs-${workflow}.json"
+          done
+          python3 - "${RUNNER_TEMP}" >"${RUNNER_TEMP}/candidates.tsv" <<'PY'
+          import json
+          import sys
+          from datetime import datetime, timedelta, timezone
+          from pathlib import Path
 
-      - name: Decide whether this red is a runner-capacity red
-        id: decide
+          root = Path(sys.argv[1])
+          now = datetime.now(timezone.utc)
+          cutoff = now - timedelta(hours=12)
+
+          def parse(value):
+              text = str(value or "").strip()
+              if not text:
+                  return None
+              if text.endswith("Z"):
+                  text = text[:-1] + "+00:00"
+              try:
+                  parsed = datetime.fromisoformat(text)
+              except ValueError:
+                  return None
+              if parsed.tzinfo is None:
+                  parsed = parsed.replace(tzinfo=timezone.utc)
+              return parsed.astimezone(timezone.utc)
+
+          def workflow_runs(path):
+              try:
+                  data = json.loads(path.read_text(encoding="utf-8"))
+              except (OSError, ValueError):
+                  return []
+              pages = data if isinstance(data, list) else [data]
+              runs = []
+              for page in pages:
+                  if isinstance(page, dict):
+                      runs.extend(page.get("workflow_runs") or [])
+              return runs
+
+          for workflow in ("ci.yml", "smoke.yml"):
+              for run in workflow_runs(root / f"runs-{workflow}.json"):
+                  if run.get("status") != "completed" or run.get("conclusion") != "failure":
+                      continue
+                  attempt = run.get("run_attempt")
+                  if isinstance(attempt, bool) or not isinstance(attempt, int):
+                      continue
+                  if attempt < 1 or attempt >= 3:
+                      continue
+                  created = parse(run.get("created_at"))
+                  if created is None or created < cutoff:
+                      continue
+                  event = run.get("event")
+                  if workflow == "ci.yml":
+                      if event not in ("push", "schedule") or run.get("head_branch") != "main":
+                          continue
+                  elif event != "workflow_dispatch":
+                      continue
+                  print(f"{run.get('id')}\t{attempt}\t{run.get('updated_at') or ''}")
+          PY
+          echo "capacity-retry candidates:"
+          cat "${RUNNER_TEMP}/candidates.tsv"
+          count="$(wc -l <"${RUNNER_TEMP}/candidates.tsv" | tr -d '[:space:]')"
+          echo "count=${count}" >>"${GITHUB_OUTPUT}"
+
+      - name: Retry capacity-cancelled runs due after two hours
+        if: steps.runs.outputs.count != '0'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          capacity=""
-          if [ "$(python3 scripts/ci-issue-triage --capacity-json "${RUNNER_TEMP}/jobs.json")" = "capacity" ]; then
-            capacity=true
-            echo "the run's red jobs never acquired a runner: retrying its failed jobs"
-          else
-            echo "the run failed with a job that ran: nothing to retry, the reporter files the card"
-          fi
-          echo "capacity=${capacity}" >>"${GITHUB_OUTPUT}"
+          now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          retried=0
+          while IFS=$'\t' read -r run_id attempt updated; do
+            [ -n "$run_id" ] || continue
+            jobs="${RUNNER_TEMP}/jobs-${run_id}.json"
+            if ! gh api --paginate --slurp \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs?per_page=100&filter=all" \
+              >"$jobs"; then
+              echo "::warning::ci-capacity-retry: could not read jobs for run ${run_id}; skipping"
+              continue
+            fi
+            decision="$(python3 scripts/ci-issue-triage --retry-decision-json "$jobs" --attempts-spent "$attempt")"
+            if [ "$decision" != "retry" ]; then
+              echo "ci-capacity-retry: run ${run_id} at attempt ${attempt}: ${decision}"
+              continue
+            fi
+            due="$(python3 scripts/ci-issue-triage --retry-due-json "$jobs" \
+              --attempts-spent "$attempt" --now "$now" --fallback-time "$updated")"
+            if [ "$due" != "due" ]; then
+              echo "ci-capacity-retry: run ${run_id} at attempt ${attempt}: waiting for the two-hour gap"
+              continue
+            fi
+            gh api -X POST \
+              "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/rerun-failed-jobs"
+            echo "ci-capacity-retry: reran run ${run_id} from attempt ${attempt} after the two-hour gap"
+            retried=$((retried + 1))
+          done <"${RUNNER_TEMP}/candidates.tsv"
           if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
             {
               printf '### Runner capacity retry\n\n'
-              printf 'Run: %s\n\n' "${{ github.event.workflow_run.html_url }}"
-              if [ -n "${capacity}" ]; then
-                printf 'The run'"'"'s red jobs never acquired a hosted runner, so its failed jobs are retried once.\n'
-              else
-                printf 'The run failed in a job that ran, so it is reported rather than retried.\n'
-              fi
+              printf 'Reran %s capacity-cancelled run(s) whose last attempt completed at least two hours ago.\n' "$retried"
             } >>"${GITHUB_STEP_SUMMARY}"
           fi
-
-      - name: Retry the run's failed jobs
-        if: steps.decide.outputs.capacity == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-        run: |
-          set -euo pipefail
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"

@@ -1,0 +1,73 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": "401",
+      "name": "verify (macos-latest, 1/2)",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:00:00Z",
+      "runner_id": 441,
+      "runner_name": "GitHub Actions 41",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "402",
+      "name": "verify (macos-latest, 2/2)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T14:58:00Z",
+      "runner_id": 442,
+      "runner_name": "GitHub Actions 42",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "403",
+      "name": "verify (ubuntu-latest, 1/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T14:50:00Z",
+      "runner_id": 443,
+      "runner_name": "GitHub Actions 43",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "404",
+      "name": "ci-ok",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:01:00Z",
+      "runner_id": 444,
+      "runner_name": "GitHub Actions 44",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    }
+  ]
+}

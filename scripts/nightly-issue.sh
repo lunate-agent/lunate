@@ -7,14 +7,15 @@
 # every job whose conclusion is red, and files one `kind/bug` card per job, or comments on the open card
 # for that job: a week of red runs for the same job is one card with comments, not seven cards.
 #
-# A red run is rerun once before anything is filed (#1072). The reporter files nothing at the run's first
-# attempt: it names the red jobs and the rerun in the run summary and fails, so the run's failed jobs are
-# rerun once by `.github/workflows/ci-flake-retry.yml` (a capacity red by the capacity retry), and the card
-# is filed only at the rerun. Its body names both attempts, the first red and the rerun. A leg the rerun
+# A flake red is rerun once before anything is filed (#1072). The reporter files nothing at a flake red's
+# first attempt: it names the red jobs and the rerun in the run summary and fails, so the run's failed
+# jobs are rerun once by `.github/workflows/ci-flake-retry.yml` (a capacity red by the scheduled capacity
+# retry), and the card is filed only at the rerun. Its body names both attempts, the first red and the rerun. A leg the rerun
 # cleared files no card and comments on the open card for that leg when one exists. The two retries are
-# disjoint -- the flake decision is the capacity decision's complement -- so one run is retried once. A
-# runner flake or an infrastructure hiccup passes the rerun far more often than a change fixes it, and
-# #1069 is the case: `perf (macos-latest)` failed the startup budget at 376 ms on a busy pool.
+# disjoint -- the flake decision is the capacity decision's complement -- so one run is owned by one
+# retry: the flake retry reruns once, while the capacity retry makes up to three attempts two hours
+# apart. A runner flake or an infrastructure hiccup passes the rerun far more often than a change fixes
+# it, and #1069 is the case: `perf (macos-latest)` failed the startup budget at 376 ms on a busy pool.
 #
 # A job that never started files nothing. GitHub concludes a job it never acquired a hosted runner for as
 # `cancelled`, with `runner_id: 0` and an empty step list, and no change in this repository can fix that:
@@ -52,19 +53,21 @@
 # started is not filed here and is not commented on (#922). The reporter names the abandoned leg in the
 # run's job summary -- also in an ordinary red, where another job that ran is filed as its own card, so a
 # run never loses sight of a leg it did not file. A capacity red fails, so that
-# `.github/workflows/ci-capacity-retry.yml` reruns the run's failed
-# jobs -- a succeeded job is not rerun, which is why this job has to be one of the failures. The attempt
-# the retry budget does not cover says so in the same summary and exits clean, with the rerun as the
-# remedy. `ci-ok` does not need this job, so the gate's verdict is unchanged either way.
+# scheduled `.github/workflows/ci-capacity-retry.yml` reruns the run's failed
+# jobs two hours later -- a succeeded job is not rerun, which is why this job has to be one of the
+# failures. The capacity budget is three attempts two hours apart; the attempt the budget does not cover
+# says so in the same summary and exits clean, with the rerun as the remedy. `ci-ok` does not need this job, so the gate's
+# verdict is unchanged either way.
 #
 # Usage:
 #   nightly-issue.sh --jobs-json <file> --repo <owner/name> --run-url <url> [--commit <sha>] [--event <name>] [--attempt <n>]
 #   nightly-issue.sh --self-test
 #
-# `--attempt` defaults to `GITHUB_RUN_ATTEMPT` (then 1) and is the run's attempt number: below the retry
-# budget every red defers to its retry and fails; at it the rerun's outcome decides — a card for a red that
-# persists, a comment for a leg the rerun cleared, and for a capacity red the summary saying the retry is
-# spent and a rerun is the remedy.
+# `--attempt` defaults to `GITHUB_RUN_ATTEMPT` (then 1) and is the run's attempt number: below the flake
+# retry budget every flake red defers and fails, below the three-attempt capacity budget every capacity red
+# defers and fails; at the budget the rerun's outcome decides — a card for a red that persists, a comment
+# for a leg the rerun cleared, and for a capacity red the summary saying the retry is spent and a rerun is
+# the remedy.
 #
 # `--self-test` stubs `gh` on PATH and asserts create/comment/no-op, the milestone, the area label, the
 # capacity deferral, the flake deferral and the leg a rerun cleared, for synthetic runs.
@@ -77,10 +80,11 @@ TRIAGE="${SCRIPT_DIR}/ci-issue-triage"
 
 LABEL_KIND="kind/bug"
 TITLE_PREFIX="CI failed: "
-# One retry of a red run: below this attempt the reporter defers to the retry, and at it the rerun's
-# outcome decides what is filed. The capacity retry and the flake retry share the budget, so a red run is
-# retried at most once however it is classified.
+# One retry of a flake red: below this attempt the reporter defers to the flake retry, and at it the
+# rerun's outcome decides what is filed. A capacity red has its own budget of three attempts, two hours
+# apart, so the two retries remain disjoint while the capacity pool gets the longer grace.
 RETRY_BUDGET=2
+CAPACITY_RETRY_BUDGET=3
 
 usage() {
     echo "usage: nightly-issue.sh --jobs-json <file> --repo <owner/name> --run-url <url> [--commit <sha>] [--event <name>] [--attempt <n>]" >&2
@@ -396,12 +400,13 @@ report_flaked() {
 
 # A capacity red is named in the run, never in an issue (#922, #923). The abandoned legs never ran, so
 # there is no step to triage and no change in this repository acquires a hosted runner. The reporter
-# writes the legs into the run's job summary, calls nothing else, and fails while the retry budget is
-# unspent: `.github/workflows/ci-capacity-retry.yml` reruns only the run's failed jobs, so this job has to
-# be one of the failures to be here for the retry's outcome. At the budget the same summary says the retry
-# is spent and the rerun is the remedy, and the reporter exits clean: failing again would only turn a
-# runner shortage into a red reporting step. The derived `ci-ok` and this reporter are never named: they
-# failed because a leg did not succeed, not because they were abandoned.
+# writes the legs into the run's job summary, calls nothing else, and fails while the three-attempt
+# capacity budget is unspent: `.github/workflows/ci-capacity-retry.yml` reruns only the run's failed jobs
+# two hours later, so this job has to be one of the failures to be here for the retry's outcome. At the
+# budget the same summary says the retry is spent and the rerun is the remedy, and the reporter exits
+# clean: failing again would only turn a runner shortage into a red reporting step. The derived `ci-ok`
+# and this reporter are never named: they failed because a leg did not succeed, not because they were
+# abandoned.
 defer_capacity_red() {
     local jobs_json="$1" run_url="$2" attempt="$3"
     local abandoned job_id job
@@ -416,15 +421,15 @@ defer_capacity_red() {
             printf 'GitHub cancelled these legs before their first step because it never acquired a hosted runner for them, so nothing the repository builds or tests ran:\n\n'
             abandoned_lines "$abandoned"
             printf '\n'
-            if [ "$attempt" -lt "$RETRY_BUDGET" ]; then
-                printf 'The run is retried once (`.github/workflows/ci-capacity-retry.yml`); rerun it if it is still red afterwards.\n\n'
+            if [ "$attempt" -lt "$CAPACITY_RETRY_BUDGET" ]; then
+                printf 'The run is retried up to three attempts, two hours apart (`.github/workflows/ci-capacity-retry.yml`); rerun it if it is still red afterwards.\n\n'
             else
                 printf 'The retry is spent, so the remedy is a rerun: this red is a runner shortage, not a code failure, and no card is filed for it.\n\n'
             fi
             printf 'Run: %s\n' "$run_url"
         } >>"$GITHUB_STEP_SUMMARY"
     fi
-    if [ "$attempt" -lt "$RETRY_BUDGET" ]; then
+    if [ "$attempt" -lt "$CAPACITY_RETRY_BUDGET" ]; then
         echo "nightly-issue: deferring to the capacity retry: ${run_url}" >&2
         return 1
     fi
