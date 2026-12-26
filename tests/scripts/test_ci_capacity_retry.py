@@ -375,6 +375,76 @@ class GateTests(unittest.TestCase):
         Path(summary.name).unlink()
         return result, body
 
+    def run_smoke_gate_jobs(
+        self, jobs: list[dict], attempt: str
+    ) -> tuple[subprocess.CompletedProcess[str], str]:
+        path = jobs_document(jobs)
+        try:
+            return self.run_smoke_gate(path, attempt)
+        finally:
+            path.unlink()
+
+    def test_smoke_gate_passes_when_every_smoke_leg_succeeded(self) -> None:
+        jobs = [
+            {
+                "id": str(index),
+                "name": name,
+                "status": "completed",
+                "conclusion": "success",
+                "runner_name": f"GitHub Actions {index}",
+                "runner_id": index,
+                "steps": [{"name": "Run", "conclusion": "success", "status": "completed"}],
+            }
+            for index, name in enumerate(
+                (
+                    "smoke (ubuntu-latest)",
+                    "smoke (macos-latest)",
+                    "smoke (windows-latest)",
+                ),
+                start=1,
+            )
+        ]
+
+        result, summary = self.run_smoke_gate_jobs(jobs, "1")
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertIn("every smoke leg succeeded", result.stdout)
+        self.assertNotIn("macOS smoke not run: capacity", summary)
+
+    def test_smoke_gate_fails_a_skipped_smoke_leg(self) -> None:
+        result, summary = self.run_smoke_gate(
+            FIXTURES / "smoke-skipped-leg" / "jobs.json", "4"
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("smoke (ubuntu-latest)", result.stderr)
+        self.assertNotIn("macOS smoke not run: capacity", summary)
+
+    def test_smoke_gate_fails_a_missing_smoke_leg(self) -> None:
+        result, summary = self.run_smoke_gate(
+            FIXTURES / "smoke-missing-leg" / "jobs.json", "4"
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("smoke (windows-latest)", result.stderr)
+        self.assertNotIn("macOS smoke not run: capacity", summary)
+
+    def test_smoke_gate_fails_a_capacity_leg_beside_a_skipped_leg(self) -> None:
+        data = json.loads(
+            (FIXTURES / "smoke-macos-never-acquired" / "jobs.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        for job in data["jobs"]:
+            if job["name"] == "smoke (ubuntu-latest)":
+                job["conclusion"] = "skipped"
+
+        result, summary = self.run_smoke_gate_jobs(data["jobs"], "4")
+
+        self.assertEqual(1, result.returncode)
+        self.assertNotIn("not run (runner capacity)", result.stdout + result.stderr)
+        self.assertNotIn("macOS smoke not run: capacity", summary)
+
     def test_smoke_gate_passes_a_never_acquired_macos_job_with_the_capacity_note(self) -> None:
         result, summary = self.run_smoke_gate(
             FIXTURES / "smoke-macos-never-acquired" / "jobs.json", "4"

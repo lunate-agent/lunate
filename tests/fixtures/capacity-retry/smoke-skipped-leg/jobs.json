@@ -1,0 +1,58 @@
+{
+  "jobs": [
+    {
+      "id": "901",
+      "name": "smoke (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "skipped",
+      "runner_name": "",
+      "runner_id": 0,
+      "steps": []
+    },
+    {
+      "id": "902",
+      "name": "smoke (macos-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 92",
+      "runner_id": 992,
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "903",
+      "name": "smoke (windows-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "runner_name": "GitHub Actions 93",
+      "runner_id": 993,
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "904",
+      "name": "smoke-gate",
+      "status": "completed",
+      "conclusion": "failure",
+      "runner_name": "GitHub Actions 94",
+      "runner_id": 994,
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    }
+  ]
+}
