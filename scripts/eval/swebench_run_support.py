@@ -36,6 +36,8 @@ TIERS = (*SINGLE_MODEL_TIERS, DECISION_TIER)
 DECISION_LAYERS = ("on", "off")
 ARM_TOOLS = ("lunate", "mini-swe-agent", "freehand")
 SEMANTIC_SEARCH_STATES = ("on", "off")
+PROMPT_CLASSES = ("frontier", "standard", "small")
+DEFAULT_STEP_CEILING = 50
 LOCAL_API_FAMILIES = ("openai-chat", "openai-responses", "anthropic-messages", "google")
 REPOSITORY = Path(__file__).resolve().parents[2]
 PRESETS = REPOSITORY / "src" / "Lunate.Ai" / "providers.json"
@@ -59,6 +61,43 @@ SEARCH_PREFLIGHT_PROMPT = (
 )
 SEARCH_PREFLIGHT_MAX_TIME = "120"
 SEARCH_PREFLIGHT_MAX_STEPS = "4"
+
+
+def definition_limits(definition: dict) -> dict:
+    """The shared limits a definition states, with older keys as fallbacks.
+
+    ``limits`` is the one place a new definition states the step ceiling, cost cap, wall limit
+    and instance timeout. Existing definitions kept the timeout at the top level and the
+    baseline's step/cost limits under ``baseline``, so those still resolve the same way.
+    """
+    limits = definition.get("limits") or {}
+    baseline = definition.get("baseline") or {}
+    max_steps = limits.get("maxSteps")
+    if max_steps is None:
+        max_steps = baseline.get("stepLimit", DEFAULT_STEP_CEILING)
+    max_cost = limits.get("maxCostUsd")
+    max_time = limits.get("maxTimeSeconds")
+    instance_timeout = limits.get(
+        "instanceTimeoutSeconds", definition.get("instanceTimeoutSeconds")
+    )
+    return {
+        "maxSteps": int(max_steps),
+        "maxCostUsd": float(max_cost) if max_cost is not None else None,
+        "maxTimeSeconds": max_time,
+        "instanceTimeoutSeconds": instance_timeout,
+    }
+
+
+def arm_limits(definition: dict, model: dict) -> dict:
+    """The effective limits one arm resolves: shared limits, with legacy baseline overrides."""
+    limits = definition_limits(definition)
+    baseline = definition.get("baseline") or {}
+    if limits["maxCostUsd"] is None and baseline.get("costLimitUsd") is not None:
+        limits["maxCostUsd"] = float(baseline["costLimitUsd"])
+    if arm_tool(model) in ("mini-swe-agent", "freehand"):
+        if baseline.get("costLimitUsd") is not None:
+            limits["maxCostUsd"] = float(baseline["costLimitUsd"])
+    return limits
 
 
 def evidence_path(run_dir: Path, work_root: Path) -> str:
@@ -87,8 +126,30 @@ def load_definition(path: Path) -> dict:
     if not definition.get("dataset") or not definition.get("split"):
         raise ValueError("run.json must record the dataset name and split")
     limits = definition.get("limits") or {}
-    if not isinstance(limits.get("maxCostUsd"), (int, float)) or limits["maxCostUsd"] <= 0:
+    if not isinstance(limits.get("maxCostUsd"), (int, float)) or isinstance(
+        limits.get("maxCostUsd"), bool
+    ) or limits["maxCostUsd"] <= 0:
         raise ValueError("run.json must record a positive maxCostUsd")
+    max_steps = limits.get("maxSteps")
+    if max_steps is not None and (
+        isinstance(max_steps, bool) or not isinstance(max_steps, int) or max_steps <= 0
+    ):
+        raise ValueError("run.json's 'limits.maxSteps' must be a positive integer")
+    for field in ("maxTimeSeconds", "instanceTimeoutSeconds"):
+        value = limits.get(field)
+        if value is not None and (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or value <= 0
+        ):
+            raise ValueError(f"run.json's 'limits.{field}' must be a positive number")
+    timeout = definition.get("instanceTimeoutSeconds")
+    if timeout is not None and (
+        isinstance(timeout, bool)
+        or not isinstance(timeout, (int, float))
+        or timeout <= 0
+    ):
+        raise ValueError("run.json's 'instanceTimeoutSeconds' must be a positive number")
     if not definition.get("instancesFile"):
         raise ValueError("run.json must name the instancesFile")
     if not models:
@@ -126,6 +187,7 @@ def load_definition(path: Path) -> dict:
         validate_semantic_search(model, tool)
         validate_framing_and_tools(model, tool)
         validate_print_overlay(model, tool)
+        validate_prompt_class(model, tool)
     lunate_models = {arm_chat_model(model) for model in models if arm_tool(model) == "lunate"}
     if not lunate_models:
         raise ValueError("run.json must name at least one lunate arm")
@@ -330,6 +392,28 @@ def validate_print_overlay(model: dict, tool: str) -> None:
         )
 
 
+def validate_prompt_class(model: dict, tool: str) -> None:
+    """A prompt class is Lunate's profile setting; a baseline tool has no class layer."""
+    value = model.get("promptClass")
+    if value is None:
+        return
+    if tool != "lunate":
+        raise ValueError(
+            f"arm '{arm_id(model)}' names promptClass on a '{tool}' arm; it is Lunate's "
+            "profile setting"
+        )
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(
+            f"arm '{arm_id(model)}' names an empty promptClass; use "
+            + ", ".join(PROMPT_CLASSES)
+        )
+    if value not in PROMPT_CLASSES:
+        raise ValueError(
+            f"arm '{arm_id(model)}' names promptClass '{value}'; use one of "
+            + ", ".join(PROMPT_CLASSES)
+        )
+
+
 def validate_decision_arm(model: dict) -> None:
     """The third Lunate arm names two models, a layer value and why it exists."""
     for role in ("main", "decision"):
@@ -374,6 +458,12 @@ def semantic_search_enabled(model: dict) -> bool:
 def arm_print_overlay(model: dict) -> bool:
     """Whether the arm turns the product's `printOverlay` settings row on in its prepared home."""
     return model.get("printOverlay") is True
+
+
+def arm_prompt_class(model: dict) -> str | None:
+    """The prompt class an arm's prepared home sets, or None when the arm carries none."""
+    value = model.get("promptClass")
+    return value if isinstance(value, str) and value else None
 
 
 def arm_framing(model: dict) -> str | None:
@@ -531,6 +621,46 @@ def print_overlay_home_files(model: dict) -> dict[str, dict]:
     if not arm_print_overlay(model):
         raise ValueError("only a print-overlay arm carries a prepared home")
     return {"settings.json": {"schemaVersion": 2, "printOverlay": True}}
+
+
+def prompt_class_home_files(
+    model: dict, presets: dict[str, dict] | None = None
+) -> dict[str, dict]:
+    """The prepared home that selects an arm's prompt class through its chat profile.
+
+    The class is the product's own profile setting (``profiles.<id>.promptClass``), not a harness
+    flag or prompt hint. The home binds ``usages.chat`` to that profile and names the arm's model
+    over the provider preset's endpoints, with its credential as an ``env:`` reference.
+    """
+    prompt_class_value = arm_prompt_class(model)
+    if prompt_class_value is None:
+        raise ValueError("only a prompt-class arm carries a prepared home")
+    chat = arm_chat_model(model)
+    kind = provider_preset(chat)
+    presets = load_presets() if presets is None else presets
+    preset = presets.get(kind)
+    if preset is None:
+        raise ValueError(f"model '{chat}' names provider '{kind}', which is not a preset")
+    entry: dict = {
+        "name": f"bench-{kind}",
+        "kind": kind,
+        "credentialReference": f"env:{arm_credential_for(model, 'chat')}",
+    }
+    entry.update(preset_entry_fields(preset))
+    return {
+        "settings.json": {
+            "schemaVersion": 2,
+            "profiles": {
+                "bench-chat": {
+                    "provider": entry["name"],
+                    "model": chat,
+                    "promptClass": prompt_class_value,
+                }
+            },
+            "usages": {"chat": "bench-chat"},
+        },
+        "providers.json": {"schemaVersion": 1, "providers": [entry]},
+    }
 
 
 def semantic_search_preflight_command(lunate: list[str], model: dict) -> list[str]:
