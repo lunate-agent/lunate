@@ -26,7 +26,8 @@ lunate -p -- "--not-a-flag"
 The marker does not supply a prompt by itself: `lunate -p --` with nothing after it is the usual
 missing-prompt usage error.
 
-`--json` writes every event of the run as one JSON line instead of the answer;
+`--json` writes every event of the run as one JSON line instead of the answer, each carrying an
+ISO-8601 UTC `timestamp` on the session record's clock and in non-decreasing order;
 [the JSON event stream](json-events.md) owns that shape. With `--json`, a warning raised while the
 run is composed — before its first event — is written to stderr and to the stream as a `warning`
 line, so a script that keeps only stdout still records what a person would have read. A missing

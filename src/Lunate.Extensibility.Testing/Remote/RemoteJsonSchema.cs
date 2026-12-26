@@ -113,6 +113,11 @@ public static class RemoteJsonSchema
             {
                 ["type"] = new JsonObject { ["type"] = "string", ["enum"] = kinds },
                 ["runId"] = new JsonObject { ["type"] = "string" },
+                ["timestamp"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["description"] = "ISO-8601 UTC event timestamp (7 fractional digits, Z)",
+                },
                 ["sessionId"] = new JsonObject
                 {
                     ["type"] = new JsonArray { "string", "null" },
@@ -123,7 +128,7 @@ public static class RemoteJsonSchema
                 },
                 ["source"] = new JsonObject { ["type"] = "string" },
             },
-            ["required"] = new JsonArray { "type", "runId" },
+            ["required"] = new JsonArray { "type", "runId", "timestamp" },
         };
     }
 

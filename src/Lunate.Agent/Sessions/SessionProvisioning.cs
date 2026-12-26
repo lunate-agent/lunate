@@ -19,7 +19,11 @@ internal static class SessionProvisioning
     /// it to its id-named file and reloads it. A provisional file that never reached its final name
     /// is removed, so a failed creation leaves nothing in the sessions directory.
     /// </summary>
-    internal static Session Create(string directory, Func<string, Session> create)
+    internal static Session Create(
+        string directory,
+        Func<string, Session> create,
+        TimeProvider? timeProvider = null
+    )
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentNullException.ThrowIfNull(create);
@@ -33,7 +37,7 @@ internal static class SessionProvisioning
             string path = Path.Combine(directory, SessionPaths.SessionFileName(created.SessionId));
             File.Move(provisional, path);
             renamed = true;
-            return Session.Load(path);
+            return Session.Load(path, timeProvider ?? TimeProvider.System);
         }
         finally
         {

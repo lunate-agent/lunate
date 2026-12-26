@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -114,6 +115,11 @@ public static class RemoteEventJson
         }
 
         var line = new JsonObject { ["type"] = type, ["runId"] = agentEvent.RunId };
+        if (agentEvent.Timestamp is { } timestamp)
+        {
+            line["timestamp"] = timestamp.UtcDateTime.ToString("O", CultureInfo.InvariantCulture);
+        }
+
         if (agentEvent.SessionId is not null)
         {
             line["sessionId"] = agentEvent.SessionId;

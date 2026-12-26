@@ -221,7 +221,7 @@ public sealed partial class AgentHarness
                 RunSizes.Record(_options.Session, _runSizes);
             }
 
-            var channel = new AgentEventChannel(_options.Session?.SessionId);
+            var channel = new AgentEventChannel(_options.Session?.SessionId, _timeProvider);
             _subagentRunner = new SubagentRunner(this, channel, runId, _treeState!, SpawnDepth);
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
             using ITimer? timeLimitTimer = _options.MaxTime is { } maxTime

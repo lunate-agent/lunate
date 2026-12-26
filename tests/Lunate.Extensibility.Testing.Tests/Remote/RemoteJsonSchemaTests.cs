@@ -55,8 +55,9 @@ public sealed class RemoteJsonSchemaTests
             RemoteEventJson.Kinds.Count,
             notification["properties"]!["type"]!["enum"]!.AsArray().Count
         );
+        Assert.NotNull(notification["properties"]!["timestamp"]);
         Assert.Equal(
-            ["type", "runId"],
+            ["type", "runId", "timestamp"],
             notification["required"]!.AsArray().Select(value => value!.GetValue<string>())
         );
         Assert.Equal(

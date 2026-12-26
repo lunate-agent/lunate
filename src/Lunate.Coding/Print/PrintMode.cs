@@ -103,7 +103,8 @@ internal static class PrintMode
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(errors);
-        var startupWarnings = new PrintStartupWarnings(options.Json ? output : null);
+        TimeProvider clock = options.TimeProvider ?? TimeProvider.System;
+        var startupWarnings = new PrintStartupWarnings(options.Json ? output : null, clock);
         var interaction = new PrintUserInteraction(errors, startupWarnings);
 
         // The one flag that removes the panel says so before anything runs: with no panel there is
@@ -766,6 +767,7 @@ internal static class PrintMode
             return (null, null);
         }
 
+        TimeProvider clock = options.TimeProvider ?? TimeProvider.System;
         string directory = options.SessionDirectory
             ?? HarnessFactory.DefaultSessionDirectory(workspace);
         if (launch.SessionId is { } sessionId)
@@ -775,12 +777,17 @@ internal static class PrintMode
             string path = SessionSelection.IdPath(directory, sessionId);
             if (File.Exists(path))
             {
-                return LoadSession(path, sessionId);
+                return LoadSession(path, sessionId, clock);
             }
 
             try
             {
-                Session created = HarnessFactory.CreateSession(directory, workspace, sessionId);
+                Session created = HarnessFactory.CreateSession(
+                    directory,
+                    workspace,
+                    sessionId,
+                    clock
+                );
                 SystemPrompt.Record(created, launch);
                 return (created, null);
             }
@@ -797,7 +804,11 @@ internal static class PrintMode
 
         if (launch.Session is null && !launch.Continue)
         {
-            Session created = HarnessFactory.CreateSession(directory, workspace);
+            Session created = HarnessFactory.CreateSession(
+                directory,
+                workspace,
+                timeProvider: clock
+            );
             SystemPrompt.Record(created, launch);
             return (created, null);
         }
@@ -811,15 +822,19 @@ internal static class PrintMode
             return (null, error);
         }
 
-        return LoadSession(choice.Path!, choice.Label);
+        return LoadSession(choice.Path!, choice.Label, clock);
     }
 
     /// <summary>Loads a resolved session file; a failure names the input.</summary>
-    private static (Session? Session, string? Error) LoadSession(string path, string label)
+    private static (Session? Session, string? Error) LoadSession(
+        string path,
+        string label,
+        TimeProvider clock
+    )
     {
         try
         {
-            return (Session.Load(path), null);
+            return (Session.Load(path, clock), null);
         }
         catch (Exception exception)
             when (exception is IOException or InvalidDataException or UnauthorizedAccessException)

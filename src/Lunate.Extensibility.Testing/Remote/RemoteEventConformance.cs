@@ -16,6 +16,16 @@ public sealed record RemoteEventSample(string Name, AgentEvent Event);
 /// </summary>
 public static class RemoteEventConformance
 {
+    private static readonly DateTimeOffset SampleTimestamp = new(
+        2026,
+        10,
+        7,
+        8,
+        0,
+        0,
+        TimeSpan.Zero
+    );
+
     public static IReadOnlyList<RemoteEventSample> Samples { get; } = BuildSamples();
 
     /// <summary>The concrete event types the inventory does not cover; empty when complete.</summary>
@@ -92,7 +102,7 @@ public static class RemoteEventConformance
             Source = "ext/node-remote",
         };
 
-        return
+        List<RemoteEventSample> samples =
         [
             new("RunStarted", new RunStarted("run_1")),
             new("RunFinished", new RunFinished("run_1", "stop")),
@@ -146,5 +156,11 @@ public static class RemoteEventConformance
             ),
             new("ChildRunText", childText),
         ];
+        return [.. samples.Select(sample => sample with { Event = Stamp(sample.Event) })];
     }
+
+    private static AgentEvent Stamp(AgentEvent agentEvent) =>
+        agentEvent.Value is AgentEventBase record
+            ? (AgentEvent)(record with { Timestamp = SampleTimestamp })
+            : agentEvent;
 }
