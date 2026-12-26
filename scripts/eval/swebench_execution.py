@@ -109,12 +109,28 @@ def ensure_image(args, image: str, run_dir: Path) -> None:
         )
 
 
+CONTAINER_NAME_LIMIT = 63
+
+
 def container_name(instance_id: str, run_id: str) -> str:
     safe = "".join(
         character if character.isalnum() or character in "_.-" else "_" for character in instance_id
     )
     name = f"lunate-swebench-{safe}-{run_id}"
-    return name[:63]
+    return name[:CONTAINER_NAME_LIMIT]
+
+
+def preflight_container_name(instance_id: str, run_id: str) -> str:
+    """The semantic-search pre-flight container name, distinct after truncation.
+
+    The prefix differs from ``container_name``'s within the retained portion, so no truncation of
+    a pre-flight name can equal a truncated sample container name whatever the instance or run id.
+    """
+    safe = "".join(
+        character if character.isalnum() or character in "_.-" else "_" for character in instance_id
+    )
+    name = f"lunate-preflight-{safe}-{run_id}"
+    return name[:CONTAINER_NAME_LIMIT]
 
 
 def load_framing(path: Path) -> str:

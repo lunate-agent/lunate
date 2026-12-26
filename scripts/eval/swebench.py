@@ -228,6 +228,9 @@ def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
     own error or empty result is passed through so an HTTP 400 or #1081's chunk failure is visible
     before spend.
     """
+    conflict = result.get("containerConflict")
+    if conflict:
+        return str(conflict)
     probes = result.get("probes") or {}
     binding = probes.get("binding") or {}
     binding_log = read_probe_text(preflight_dir, str(binding.get("logPath", "")))
