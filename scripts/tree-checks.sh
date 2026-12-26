@@ -69,7 +69,7 @@ if git diff --quiet "$base" -- CHANGELOG.md; then
     echo "CHANGELOG.md is unchanged against ${base}: not a release, fragments stay open"
 else
     version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props | head -n 1)"
-    python3 scripts/changelog-assemble --check --tag "v${version}"
+    python3 scripts/changelog-assemble --check --strict --tag "v${version}"
 fi
 
 step "docs links and navigation"

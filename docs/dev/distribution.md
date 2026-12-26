@@ -120,7 +120,7 @@ title it `chore(release): <version>`), then do the whole changelog edit in one r
 
 ```sh
 python3 scripts/changelog-assemble --release <version>   # --date YYYY-MM-DD overrides today in UTC
-python3 scripts/changelog-assemble --check
+python3 scripts/changelog-assemble --check --strict
 ```
 
 `--release` folds every `changes/<pr-number>.md` under its heading in ascending pull-request order,
@@ -137,9 +137,11 @@ non-blank line outside any `###` heading in the unreleased section, or a second 
 and prints the line that carries each one, because each of those loses or misplaces an entry. A
 fragment's relative link is rewritten for the root, because a fragment is written from `changes/`; a
 link that leaves the repository from there is refused, naming the fragment, the link and the path it
-resolves to. The Release workflow runs `--check --tag <tag>` on the tag, so a
-fragment that merged after this pull request fails the tag by name instead of shipping unassembled
-notes, and so does a `CHANGELOG.md` whose first heading below `## [Unreleased]` is not the tag's
+resolves to. A pull request runs `--check` without `--strict`, which validates its open fragments
+without requiring `CHANGELOG.md` to match them. The Release workflow runs
+`--check --strict --tag <tag>` on the tag, so a fragment that merged after this pull request fails
+the tag by name instead of shipping unassembled notes, and so does a `CHANGELOG.md` whose first
+heading below `## [Unreleased]` is not the tag's
 `## [<version>] - <YYYY-MM-DD>` or a `Directory.Build.props` whose `<Version>` is not the tag's
 version.
 

@@ -73,7 +73,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
         text = without_comments(WORKFLOW.read_text(encoding="utf-8"))
         block = step_block(text, CHANGELOG_STEP)
 
-        self.assertIn('--check --tag "${GITHUB_REF_NAME}"', block)
+        self.assertIn('--check --strict --tag "${GITHUB_REF_NAME}"', block)
         self.assertIn("if: startsWith(github.ref, 'refs/tags/')", block)
         self.assertNotIn("continue-on-error", block)
         self.assertNotIn("|| true", block)

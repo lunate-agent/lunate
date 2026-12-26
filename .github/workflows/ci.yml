@@ -265,9 +265,10 @@ jobs:
   # The changelog rule: a pull request writes its release-note line in changes/<number>.md and never
   # edits CHANGELOG.md; only the release pull request (branch release/<version> or a title starting
   # chore(release)) assembles it. This runs whatever profile was chosen, because a prose pull request
-  # is exactly the one that used to edit the changelog. When the diff includes CHANGELOG.md -- the
-  # release pull request -- the same job runs the assembler's --check, so the assembly the release
-  # commits is verified by the run that uses it.
+  # is exactly the one that used to edit the changelog. A fragment change runs the assembler's
+  # non-strict --check, which validates open fragments; when the diff includes CHANGELOG.md -- the
+  # release pull request -- the same job runs --check --strict, so the assembly the release commits
+  # is verified by the run that uses it.
   changelog:
     name: changelog
     if: github.event_name == 'pull_request' && github.event.pull_request.draft == false
@@ -303,6 +304,8 @@ jobs:
           python3 scripts/changelog-guard --paths-file changed.txt \
             --pull-request "${PR_NUMBER}" --branch "${HEAD_REF}" --title "${TITLE}"
           if grep -qE '(^|[[:space:]])CHANGELOG\.md$' changed.txt; then
+            python3 scripts/changelog-assemble --check --strict
+          elif grep -qE 'changes/[0-9]+\.md$' changed.txt; then
             python3 scripts/changelog-assemble --check
           fi
 
