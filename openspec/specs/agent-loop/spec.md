@@ -34,12 +34,22 @@ The agent loop contract: one run as an event stream (`AgentHarness.RunAsync`), t
 - **THEN** it fails with an actionable error naming the sequential-runs rule
 
 ### Requirement: Turn semantics
-A turn SHALL: append the user message and emit `RunStarted`; build the request from the optional system prompt, the history and the registry's tool declarations; stream text as events; treat function calls as complete (the factory pipeline's accumulator; the harness expects a pipeline-wrapped client); append the assistant message; with no calls, emit `RunFinished` with the mapped stop reason. With calls, each call SHALL emit `ToolCallStart`, `ToolCallArgs` (the complete arguments JSON, or the repaired arguments JSON when malformed arguments were repaired, or the raw argument text when repair failed), `ToolCallEnd`, then either execute the tool and emit `ToolCallResult` or, for arguments that cannot be repaired, emit an error `ToolCallResult` — appending the tool message in both cases — and the loop SHALL continue until a model answer has no calls or the run's step ceiling is reached. The step ceiling SHALL resolve from the `maxSteps` setting (a positive integer, default 50), overridden for the invocation by `--max-steps <n>`; a value that is not a positive integer SHALL be refused at launch, and the harness SHALL refuse a step ceiling below 1 at construction. Transient provider failures SHALL retry up to the configured limit with backoff, emitting `Retrying` per attempt, before the turn fails; only attempts that emitted no events retry. Provider usage reports SHALL emit `UsageUpdated`. When a session is attached to the harness options, every message the loop appends to the history SHALL also be appended to the session — the user message, each assistant message with model and usage when known, and each tool result including repaired synthetic ones; a resumed session SHALL seed the history before the run.
+A turn SHALL: append the user message and emit `RunStarted`; build the request from the optional system prompt, the history and the registry's tool declarations; stream text as events; treat function calls as complete (the factory pipeline's accumulator; the harness expects a pipeline-wrapped client); append the assistant message; with no calls, emit `RunFinished` with the mapped stop reason. With calls, each call SHALL emit `ToolCallStart` and `ToolCallArgs` (the complete arguments JSON, or the repaired arguments JSON when malformed arguments were repaired, or the raw argument text when repair failed) before the tool runs, then after the tool has executed — or the call has been denied, refused as unknown, repaired into an error, or cancelled — emit `ToolCallEnd` and then `ToolCallResult`, or for arguments that cannot be repaired emit `ToolCallEnd` and the error `ToolCallResult` — appending the tool message in both cases — and the loop SHALL continue until a model answer has no calls or the run's step ceiling is reached. The step ceiling SHALL resolve from the `maxSteps` setting (a positive integer, default 50), overridden for the invocation by `--max-steps <n>`; a value that is not a positive integer SHALL be refused at launch, and the harness SHALL refuse a step ceiling below 1 at construction. Transient provider failures SHALL retry up to the configured limit with backoff, emitting `Retrying` per attempt, before the turn fails; only attempts that emitted no events retry. Provider usage reports SHALL emit `UsageUpdated`. When a session is attached to the harness options, every message the loop appends to the history SHALL also be appended to the session — the user message, each assistant message with model and usage when known, and each tool result including repaired synthetic ones; a resumed session SHALL seed the history before the run.
 
 #### Scenario: One tool call then a final answer
 - **GIVEN** a scripted provider that calls a tool once and then answers
 - **WHEN** the run executes
 - **THEN** the tool events bracket the execution, the tool message enters the history, and the run ends with `RunFinished(stop)`
+
+#### Scenario: A tool call's end follows its execution
+- **GIVEN** a scripted tool that emits a progress event while running
+- **WHEN** the run executes
+- **THEN** `ToolCallStart` and `ToolCallArgs` precede the body, the body's progress event precedes `ToolCallEnd`, and `ToolCallEnd` precedes `ToolCallResult`
+
+#### Scenario: A cancelled or refused call still emits its end before its result
+- **GIVEN** a tool call that is denied, unknown, malformed or cancelled
+- **WHEN** the loop finishes that call
+- **THEN** the call emits `ToolCallEnd` before its synthetic or error `ToolCallResult`
 
 #### Scenario: Step limit ends the run
 - **GIVEN** a provider that keeps calling tools
@@ -635,12 +645,12 @@ declares `Concurrency = Sequential` SHALL keep the whole batch serial. A batch c
 tool — `write`, `edit`, `bash`, a mutating extension or MCP tool — SHALL stay serial and in the turn's
 call order.
 
-For a concurrent batch the loop SHALL emit `ToolCallStart`, `ToolCallArgs` and `ToolCallEnd` for
-every call in the turn's call order before the bodies run, and SHALL emit each `ToolCallResult` in
-that same call order after the bodies complete, so the event stream is deterministic and every result
-carries its own call id. Events emitted by a batched tool body SHALL be attributed to that call and
-replayed before its result, in call order. History and session messages SHALL be appended in the same
-call order.
+For a concurrent batch the loop SHALL emit `ToolCallStart` and `ToolCallArgs` for every call in the
+turn's call order before the bodies run, and after the bodies complete SHALL emit each call's
+`ToolCallEnd` and `ToolCallResult` in that same call order, so the event stream is deterministic and
+every result carries its own call id. Events emitted by a batched tool body SHALL be attributed to
+that call and replayed before that call's `ToolCallEnd` and result, in call order. History and session
+messages SHALL be appended in the same call order.
 
 Approval SHALL remain per call. A declined call SHALL become its own error result and SHALL NOT
 cancel or decline its siblings. A failing, malformed or unknown call SHALL become its own error result;
@@ -659,8 +669,14 @@ whole batch and still leave a valid event stream and history.
 
 - **GIVEN** a turn with several read-only calls
 - **WHEN** the same run is repeated
-- **THEN** the calls' start/args/end events appear in call order, the results appear in the same call
-  order with their own ids, and the event sequence validator reports no violation
+- **THEN** the calls' start/args events appear in call order before the bodies, their end and result
+  events appear in the same call order after the bodies, and the event sequence validator reports no
+  violation
+
+#### Scenario: A batched call's end comes after its body
+- **GIVEN** a batched read-only call whose body emits a progress event
+- **WHEN** the batch completes
+- **THEN** the call's progress event precedes its `ToolCallEnd`, and its `ToolCallEnd` precedes its `ToolCallResult`
 
 #### Scenario: Approval stays per call and a decline is isolated
 

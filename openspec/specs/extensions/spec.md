@@ -2289,13 +2289,13 @@ way for an observer to change a run.
 
 The observable event stream SHALL reach an out-of-process extension over the wire as a declared
 projection, never as a second event model. The projection SHALL be the same JSON object one
-`--json` line carries — `type`, `runId`, `sessionId` when present, `parentRunId` on a child run,
-`source` when it is not `core`, and the event's own fields — sent host → child as an `event/<kind>`
-notification whose params are that object, where `<kind>` is the `--json` type name. The host SHALL
-price a `usage_updated` record from the session catalog, so the params carry the same optional
-numeric `costUsd` the `--json` line carries and omit it for an unpriced record, never `0`. Event
-notifications SHALL never be awaited, never be answered and never carry a result: an observer has no
-opinion and no place on the run's path.
+`--json` line carries — `type`, `runId`, `timestamp`, `sessionId` when present, `parentRunId` on a
+child run, `source` when it is not `core`, and the event's own fields — sent host → child as an
+`event/<kind>` notification whose params are that object, where `<kind>` is the `--json` type name.
+The host SHALL price a `usage_updated` record from the session catalog, so the params carry the same
+optional numeric `costUsd` the `--json` line carries and omit it for an unpriced record, never `0`.
+Event notifications SHALL never be awaited, never be answered and never carry a result: an observer
+has no opinion and no place on the run's path.
 
 The handshake SHALL negotiate the projection in both directions: the `initialize` request SHALL
 carry the manifest's `events` watch list, and the result SHALL carry the event kinds the child
@@ -2326,7 +2326,15 @@ a wire round-trip.
   protocol 3
 - **WHEN** a session runs one turn through the host
 - **THEN** the child receives `event/run_started` through `event/run_finished` in emission order,
-  each carrying the `--json` line object with its run id, and has changed nothing about the run
+  each carrying the `--json` line object with its run id and timestamp, and has changed nothing
+  about the run
+
+#### Scenario: A remote event carries the same timestamp as the JSON line
+
+- **GIVEN** an event emitted on a session with a remote extension watching its kind
+- **WHEN** the notification is projected and sent
+- **THEN** its params carry the event's ISO-8601 UTC `timestamp`, identical to what `--json` would
+  write for the same event
 
 #### Scenario: A version-2 child still loads, and names protocol 3 when events are declared
 
