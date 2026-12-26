@@ -81,7 +81,7 @@ The event stream SHALL obey: a run begins with exactly one `RunStarted`; exactly
 - **THEN** each violation is reported with the offending event
 
 ### Requirement: Event identity and source
-Every `AgentEvent` SHALL carry optional `SessionId`, `ParentRunId` and `Source` (default `"core"`) as init properties on the base record, and the four tool events SHALL carry an optional `ParentToolCallId`. The event channel SHALL stamp `SessionId` on every event of a run that has a session attached. Nested call ids SHALL read `"<parent>/<n>"` with `n` a per-run counter, culture-invariant.
+Every `AgentEvent` SHALL carry optional `SessionId`, `ParentRunId`, `Timestamp` and `Source` (default `"core"`) as init properties on the base record, and the four tool events SHALL carry an optional `ParentToolCallId`. The event channel SHALL stamp `SessionId` on every event of a run that has a session attached. The event channel SHALL also stamp `Timestamp` on every event it emits, from the run's `TimeProvider` converted to UTC, and SHALL keep the timestamps it emits non-decreasing even if the clock steps backwards or buffered events are replayed. Nested call ids SHALL read `"<parent>/<n>"` with `n` a per-run counter, culture-invariant.
 
 #### Scenario: A session-attached run stamps every event
 - **GIVEN** a harness run with a session attached
@@ -92,6 +92,16 @@ Every `AgentEvent` SHALL carry optional `SessionId`, `ParentRunId` and `Source` 
 - **GIVEN** a nested tool call executed through `ToolContext.ExecuteToolAsync`
 - **WHEN** its tool events are emitted
 - **THEN** they carry the nested call id (`<parent>/<n>`) and the parent call id
+
+#### Scenario: Every emitted event carries a non-decreasing UTC timestamp
+- **GIVEN** a harness run emitting events on an injected clock
+- **WHEN** the events are read
+- **THEN** every event carries a non-null UTC timestamp and no event's timestamp is earlier than the event before it
+
+#### Scenario: A backwards clock step does not move a later event earlier
+- **GIVEN** an event channel whose clock returns an earlier instant after a later one
+- **WHEN** two events are emitted in order
+- **THEN** the second event's timestamp is not earlier than the first event's timestamp
 
 ### Requirement: Tool progress events
 A `ToolProgressUpdate` event SHALL carry run id, call id and message, and SHALL be emitted when a tool reports progress through `ToolContext.Progress`.
@@ -127,13 +137,14 @@ assembly outside `Lunate.Contracts` SHALL be able to declare an event kind, and 
 `AgentEvent` that does not cover the set and carries no `_` arm SHALL fail the build (`CS8509` is an
 error in this repository).
 
-The stamped state the channel writes — `SessionId`, `ParentRunId` and `Source` — SHALL stay on the
-`AgentEventBase` record the cases derive from, because a union declaration may not carry instance
-state; the union SHALL expose it, and its `Kind`, as properties so reading an event does not change.
-The event JSON and ACP projections SHALL be unchanged, and the event's record equality SHALL be
-preserved. Adding an event kind SHALL be a contract change: it moves the API version and carries a
-version note for extension authors, because a consumer's exhaustive switch is what makes the set
-useful. [`adr/0043-contract-unions.md`](../../../adr/0043-contract-unions.md) records the shape and
+The stamped state the channel writes — `SessionId`, `ParentRunId`, `Timestamp` and `Source` — SHALL
+stay on the `AgentEventBase` record the cases derive from, because a union declaration may not carry
+instance state; the union SHALL expose it, and its `Kind`, as properties so reading an event does not
+change. The event JSON projection SHALL add the stamped `timestamp` field and otherwise stay
+unchanged, the ACP projection SHALL be unchanged, and the event's record equality SHALL be preserved.
+Adding an event kind SHALL be a contract change: it moves the API version and carries a version note
+for extension authors, because a consumer's exhaustive switch is what makes the set useful.
+[`adr/0043-contract-unions.md`](../../../adr/0043-contract-unions.md) records the shape and
 supersedes [`adr/0042-contract-closed-sets.md`](../../../adr/0042-contract-closed-sets.md).
 
 #### Scenario: The event roots are unions over the contract's kinds
@@ -158,8 +169,8 @@ supersedes [`adr/0042-contract-closed-sets.md`](../../../adr/0042-contract-close
 
 #### Scenario: Reading an event is unchanged
 
-- **GIVEN** an event the channel stamped a session id onto
-- **WHEN** a consumer reads `RunId`, `SessionId`, `ParentRunId`, `Source` or `Kind`
+- **GIVEN** an event the channel stamped a session id and timestamp onto
+- **WHEN** a consumer reads `RunId`, `SessionId`, `ParentRunId`, `Source`, `Timestamp` or `Kind`
 - **THEN** it sees the record's values, and two equal records compare equal
 
 ### Requirement: Todo update event

@@ -170,7 +170,7 @@ public sealed class AgentToolExecutionTests
         int callEnd = events.FindIndex(agentEvent => agentEvent is ToolCallEnd);
         int toolEvent = events.FindIndex(agentEvent => agentEvent is UsageUpdated);
         int toolResult = events.FindIndex(agentEvent => agentEvent is ToolCallResult);
-        Assert.True(callEnd < toolEvent && toolEvent < toolResult);
+        Assert.True(toolEvent < callEnd && callEnd < toolResult);
     }
 
     [Fact]
@@ -209,9 +209,16 @@ public sealed class AgentToolExecutionTests
         int previous = -1;
         foreach (AgentEvent agentEvent in expected)
         {
-            int index = events.FindIndex(previous + 1, candidate => candidate.Equals(agentEvent));
+            int index = events.FindIndex(previous + 1, candidate =>
+                WithoutTimestamp(candidate).Equals(agentEvent)
+            );
             Assert.True(index >= 0, $"Event {agentEvent} was not found after index {previous}.");
             previous = index;
         }
     }
+
+    private static AgentEvent WithoutTimestamp(AgentEvent agentEvent) =>
+        agentEvent.Value is AgentEventBase record
+            ? (AgentEvent)(record with { Timestamp = null })
+            : agentEvent;
 }

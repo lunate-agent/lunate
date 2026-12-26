@@ -447,13 +447,14 @@ public sealed class PrintEventJsonTests
     {
         var agentEvent = new RunFinished("run_1", StopReasons.Stop)
         {
+            Timestamp = new DateTimeOffset(2026, 10, 7, 10, 0, 0, TimeSpan.FromHours(2)),
             SessionId = "s_1",
             ParentRunId = "run_0",
             Source = "ext/foo",
         };
 
         Assert.Equal(
-            """{"type":"run_finished","runId":"run_1","sessionId":"s_1","parentRunId":"run_0","source":"ext/foo","stopReason":"stop"}""",
+            """{"type":"run_finished","runId":"run_1","timestamp":"2026-10-07T08:00:00.0000000Z","sessionId":"s_1","parentRunId":"run_0","source":"ext/foo","stopReason":"stop"}""",
             PrintEventJson.Serialize(agentEvent)
         );
     }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lunate.Agent;
@@ -31,12 +32,18 @@ internal static class PrintEventJson
 
     /// <summary>
     /// The one stream line that is not a run event: a startup warning print mode also writes to
-    /// stderr, as <c>{"type":"warning","message":"…"}</c>. It carries no <c>runId</c> because no
-    /// run has started, and it stays outside the event vocabulary on purpose, so the closed
-    /// <see cref="AgentEvent"/> set and the extension event kinds are untouched.
+    /// stderr, as <c>{"type":"warning","timestamp":"…","message":"…"}</c>. It carries no
+    /// <c>runId</c> because no run has started, and it stays outside the event vocabulary on
+    /// purpose, so the closed <see cref="AgentEvent"/> set and the extension event kinds are
+    /// untouched.
     /// </summary>
-    internal static string SerializeStartupWarning(string message) =>
-        new JsonObject { ["type"] = "warning", ["message"] = message }.ToJsonString(Options);
+    internal static string SerializeStartupWarning(string message, DateTimeOffset timestamp) =>
+        new JsonObject
+        {
+            ["type"] = "warning",
+            ["timestamp"] = timestamp.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+            ["message"] = message,
+        }.ToJsonString(Options);
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {

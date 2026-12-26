@@ -11,6 +11,7 @@ Lunate.Agent.AgentEvent.SessionId.get -> string?
 Lunate.Agent.AgentEvent.SessionId.init -> void
 Lunate.Agent.AgentEvent.Source.get -> string!
 Lunate.Agent.AgentEvent.Source.init -> void
+Lunate.Agent.AgentEvent.Timestamp.get -> System.DateTimeOffset?
 Lunate.Agent.ApprovalRequested
 Lunate.Agent.ApprovalRequested.ApprovalRequested(string! RunId, string! CallId, string! ToolName, string! Args) -> void
 Lunate.Agent.ApprovalRequested.Args.get -> string!
@@ -79,6 +80,7 @@ Lunate.Agent.ExtensionEvent
 Lunate.Agent.ExtensionEvent.Deconstruct(out string! RunId) -> void
 Lunate.Agent.ExtensionEvent.ExtensionEvent(Lunate.Agent.ExtensionEvent! original) -> void
 Lunate.Agent.ExtensionEvent.ExtensionEvent(string! RunId) -> void
+Lunate.Agent.ExtensionEvent.Timestamp.get -> System.DateTimeOffset?
 Lunate.Agent.FileChangeEvent
 Lunate.Agent.FileChangeEvent.<Clone>$() -> Lunate.Agent.FileChangeEvent!
 Lunate.Agent.FileChangeEvent.AbsolutePath.get -> string!
@@ -958,6 +960,8 @@ Lunate.Agent.AgentEventBase.SessionId.get -> string?
 Lunate.Agent.AgentEventBase.SessionId.init -> void
 Lunate.Agent.AgentEventBase.Source.get -> string!
 Lunate.Agent.AgentEventBase.Source.init -> void
+Lunate.Agent.AgentEventBase.Timestamp.get -> System.DateTimeOffset?
+Lunate.Agent.AgentEventBase.Timestamp.init -> void
 Lunate.Agent.AgentEventExtensions
 Lunate.Agent.ExtensionEvent.ExtensionEvent() -> void
 Lunate.Agent.ExtensionEvent.ExtensionEvent(Lunate.Agent.ApprovalRequested! value) -> void

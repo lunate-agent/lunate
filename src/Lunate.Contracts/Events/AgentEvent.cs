@@ -21,6 +21,12 @@ public abstract record AgentEventBase(string RunId)
 
     /// <summary>The emitter: <c>"core"</c> for built-in events, an extension id for extension events.</summary>
     public string Source { get; init; } = "core";
+
+    /// <summary>
+    /// When the event was emitted, stamped centrally by the event channel on the run's clock in
+    /// UTC. Null on a manually constructed record; every emitted run event carries it.
+    /// </summary>
+    public DateTimeOffset? Timestamp { get; init; }
 }
 
 /// <summary>
@@ -306,6 +312,9 @@ public union AgentEvent(
     /// <summary>The emitter: <c>"core"</c> for built-in events, an extension id otherwise.</summary>
     public string Source => (Value as AgentEventBase)?.Source ?? "core";
 
+    /// <summary>When the event was emitted, in UTC; null on a manually constructed record.</summary>
+    public DateTimeOffset? Timestamp => (Value as AgentEventBase)?.Timestamp;
+
     /// <summary>The concrete event record's type, for a log line or a diagnostic.</summary>
     public Type Kind => Value?.GetType() ?? typeof(AgentEvent);
 
@@ -396,6 +405,9 @@ public union ExtensionEvent(
 
     /// <summary>The emitter: an extension id for these events.</summary>
     public string Source => (Value as ExtensionEventBase)?.Source ?? "core";
+
+    /// <summary>When the event was emitted, in UTC; null on a manually constructed record.</summary>
+    public DateTimeOffset? Timestamp => (Value as ExtensionEventBase)?.Timestamp;
 
     /// <summary>The concrete event record's type.</summary>
     public Type Kind => Value?.GetType() ?? typeof(ExtensionEvent);

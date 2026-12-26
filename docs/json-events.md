@@ -1,8 +1,8 @@
 # Read the `--json` event stream
 
 This page answers what `lunate -p --json` writes, and the short answer is one JSON object per line for
-every event of the run, in arrival order: a stamped envelope (`type`, `runId`, `sessionId`,
-`parentRunId`, `source`) plus the fields of that event type.
+every event of the run, in arrival order: a stamped envelope (`type`, `runId`, `timestamp`,
+`sessionId`, `parentRunId`, `source`) plus the fields of that event type.
 
 ## Stream one line per event
 
@@ -22,26 +22,30 @@ The `type` names of the run's events are also the vocabulary an extension declar
 object over the wire as an `event/<type>` notification; see
 [the remote wire](extensions-remote.md#events).
 
-Every run event carries `type` and `runId`; `sessionId` is present when the run has a session,
-`parentRunId` on a child run's events, and `source` only when it is not `core`. The one line that is
-not a run event — the startup `warning` below — carries `type` and `message` and no run id. A consumer scopes
-events by `runId` and never assumes one run per stream: a child run's events keep their own ids.
+Every run event carries `type`, `runId` and `timestamp`; `sessionId` is present when the run has a
+session, `parentRunId` on a child run's events, and `source` only when it is not `core`. `timestamp`
+is ISO-8601 UTC (`2026-11-10T09:00:00.0000000Z`, seven fractional digits), stamped on
+the same clock as the session record and non-decreasing within the emitted stream, so a trajectory
+is comparable with the session record without a conversion. The one line that is not a run event —
+the startup `warning` below — carries `type`, `timestamp` and `message` and no run id. A consumer
+scopes events by `runId` and never assumes one run per stream: a child run's events keep their own
+ids.
 
 Two example lines, the run's start and its finish:
 
 ```json
-{"type":"run_started","runId":"run_1","sessionId":"s_20261110-090000-ab12"}
-{"type":"run_finished","runId":"run_1","sessionId":"s_20261110-090000-ab12","stopReason":"stop"}
+{"type":"run_started","runId":"run_1","timestamp":"2026-11-10T09:00:00.0000000Z","sessionId":"s_20261110-090000-ab12"}
+{"type":"run_finished","runId":"run_1","timestamp":"2026-11-10T09:00:05.0000000Z","sessionId":"s_20261110-090000-ab12","stopReason":"stop"}
 ```
 
 Diagnostics do not travel in the stream: they stay on stderr, exactly as in [print mode](print.md).
 The one exception is a **startup warning** — a warning print mode emits while it composes the run,
 before the first event. It is written to stderr like every other notice and, with `--json`, also to
-the stream as one `{"type":"warning","message":"…"}` line, so an adapter that keeps only stdout still
-records what a person would have read in the terminal.
+the stream as one `{"type":"warning","timestamp":"…","message":"…"}` line, so an adapter that keeps
+only stdout still records what a person would have read in the terminal.
 
 ```json
-{"type":"warning","message":"semantic_search is enabled in 'tools.extra' but …"}
+{"type":"warning","timestamp":"2026-11-10T09:00:00.0000000Z","message":"semantic_search is enabled in 'tools.extra' but …"}
 ```
 
 That line is a host notice, not a run event: it appears before `run_started` and carries no `runId`,
@@ -51,7 +55,7 @@ does every informational or error notice.
 
 | `type` | Fields | Meaning |
 | --- | --- | --- |
-| `warning` | `message` | a startup warning, written before `run_started`; a host notice, not a run event |
+| `warning` | `timestamp`, `message` | a startup warning, written before `run_started`; a host notice, not a run event |
 
 ## Know the event types
 
@@ -91,6 +95,9 @@ arrival order, like every other event.
 | `tool_output_spill_failed` | `message` |
 | `todo_updated` | `items` (each with `text` and `status`: `pending`, `in_progress` or `done`) |
 
+`tool_call_start` and `tool_call_args` are emitted before the tool runs, `tool_call_end` after the
+tool body has executed (or been refused, refused as unknown, failed to parse, or cancelled) and
+before `tool_call_result`, so a call's duration is the difference between their timestamps.
 `tool_call_result` carries the tool's detail record as a JSON element in `details` — for an edit, the
 path, the line range, the match tier and the diff. A nested call id reads `<parent>/<n>`, so a
 subagent's tool calls are distinguishable from the parent's. `todo_updated` carries the complete list

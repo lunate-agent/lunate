@@ -8,8 +8,9 @@ namespace Lunate.Coding;
 /// and carries no run id. Closing the sink keeps a notice emitted during the run on stderr only,
 /// because the event it concerns is already in the stream.
 /// </summary>
-internal sealed class PrintStartupWarnings(TextWriter? stream)
+internal sealed class PrintStartupWarnings(TextWriter? stream, TimeProvider? timeProvider = null)
 {
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private bool _open = true;
 
     /// <summary>Writes the one warning line for a warning notice, while the run has not started.</summary>
@@ -21,7 +22,12 @@ internal sealed class PrintStartupWarnings(TextWriter? stream)
         }
 
         // One JSON object per line, canonically '\n'-terminated, like every other stream line.
-        stream.Write(PrintEventJson.SerializeStartupWarning(notice.Message));
+        stream.Write(
+            PrintEventJson.SerializeStartupWarning(
+                notice.Message,
+                _timeProvider.GetUtcNow().ToUniversalTime()
+            )
+        );
         stream.Write('\n');
     }
 

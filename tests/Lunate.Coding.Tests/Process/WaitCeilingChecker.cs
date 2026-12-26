@@ -117,6 +117,13 @@ internal static class WaitCeilingChecker
             Signal.Duration,
             "the turn duration and threshold are the gate's inputs, not a wait"
         ),
+        // The stepped clock's increment, the agreement tolerance and the minimum call span are
+        // inputs to and assertions about the trajectory, not bounds on a wait.
+        new(
+            "PrintEventTimestampTests.cs",
+            Signal.Duration,
+            "the stepped clock, tolerance and minimum call span are trajectory inputs and assertions"
+        ),
     ];
 
     /// <summary>The violations, as <c>path:line: detail</c>, in file order.</summary>

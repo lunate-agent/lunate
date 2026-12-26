@@ -62,6 +62,7 @@ Lunate.Agent.AgentEvent.SessionId.get -> string? (forwarded, contained in Lunate
 Lunate.Agent.AgentEvent.SessionId.init -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentEvent.Source.get -> string! (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentEvent.Source.init -> void (forwarded, contained in Lunate.Contracts)
+Lunate.Agent.AgentEvent.Timestamp.get -> System.DateTimeOffset? (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentExtensionEntry
 Lunate.Agent.AgentExtensionEntry.<Clone>$() -> Lunate.Agent.AgentExtensionEntry!
 Lunate.Agent.AgentExtensionEntry.AgentExtensionEntry(string! ExtensionId, string! Type, System.Text.Json.JsonElement Payload) -> void
@@ -456,6 +457,7 @@ Lunate.Agent.ExtensionEvent (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ExtensionEvent.Deconstruct(out string! RunId) -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ExtensionEvent.ExtensionEvent(Lunate.Agent.ExtensionEvent! original) -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.ExtensionEvent.ExtensionEvent(string! RunId) -> void (forwarded, contained in Lunate.Contracts)
+Lunate.Agent.ExtensionEvent.Timestamp.get -> System.DateTimeOffset? (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.FileChangeEvent (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.FileChangeEvent.<Clone>$() -> Lunate.Agent.FileChangeEvent! (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.FileChangeEvent.AbsolutePath.get -> string! (forwarded, contained in Lunate.Contracts)
@@ -1885,6 +1887,8 @@ Lunate.Agent.AgentEventBase.SessionId.get -> string? (forwarded, contained in Lu
 Lunate.Agent.AgentEventBase.SessionId.init -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentEventBase.Source.get -> string! (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentEventBase.Source.init -> void (forwarded, contained in Lunate.Contracts)
+Lunate.Agent.AgentEventBase.Timestamp.get -> System.DateTimeOffset? (forwarded, contained in Lunate.Contracts)
+Lunate.Agent.AgentEventBase.Timestamp.init -> void (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentEventExtensions (forwarded, contained in Lunate.Contracts)
 Lunate.Agent.AgentHarness.RunAsync(Lunate.Agent.UserInput! userInput, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Lunate.Agent.AgentEvent>!
 Lunate.Agent.AgentHarness.RunAsync(string! userInput, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<Lunate.Agent.AgentEvent>!

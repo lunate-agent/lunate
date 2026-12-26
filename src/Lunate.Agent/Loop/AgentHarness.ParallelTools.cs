@@ -83,7 +83,6 @@ public sealed partial class AgentHarness
             channel.Emit(new ToolCallStart(runId, callId, toolName));
             ToolArgumentRead arguments = callArguments[index];
             channel.Emit(new ToolCallArgs(runId, callId, arguments.Json));
-            channel.Emit(new ToolCallEnd(runId, callId));
             entries[index] = new ParallelCall(
                 call,
                 callId,
@@ -201,6 +200,7 @@ public sealed partial class AgentHarness
                     continue;
                 }
 
+                channel.Emit(new ToolCallEnd(runId, entry.CallId));
                 channel.Emit(
                     new ToolCallResult(
                         runId,
@@ -287,6 +287,7 @@ public sealed partial class AgentHarness
             channel.Emit(buffered);
         }
 
+        channel.Emit(new ToolCallEnd(runId, entry.CallId));
         if (_options.Session is { } session && entry.NestedCalls is { Count: > 0 } nestedCalls)
         {
             session.AppendNestedCalls(entry.CallId, nestedCalls);

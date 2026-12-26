@@ -26,10 +26,11 @@ public sealed class AgentEventChannelTests
 
         Assert.Collection(
             received,
-            agentEvent => Assert.Equal(started, agentEvent),
-            agentEvent => Assert.Equal(text, agentEvent),
-            agentEvent => Assert.Equal(finished, agentEvent)
+            agentEvent => Assert.Equal(started, WithoutTimestamp(agentEvent)),
+            agentEvent => Assert.Equal(text, WithoutTimestamp(agentEvent)),
+            agentEvent => Assert.Equal(finished, WithoutTimestamp(agentEvent))
         );
+        Assert.All(received, agentEvent => Assert.NotNull(agentEvent.Timestamp));
     }
 
     [Fact]
@@ -78,4 +79,9 @@ public sealed class AgentEventChannelTests
 
         Assert.Empty(received);
     }
+
+    private static AgentEvent WithoutTimestamp(AgentEvent agentEvent) =>
+        agentEvent.Value is AgentEventBase record
+            ? (AgentEvent)(record with { Timestamp = null })
+            : agentEvent;
 }
