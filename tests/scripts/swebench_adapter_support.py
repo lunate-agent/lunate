@@ -163,19 +163,23 @@ if trajectory is None:
 (mount / "preflight-search-exit-code").write_text(
     os.environ.get("FAKE_PREFLIGHT_SEARCH_EXIT", "0"), encoding="utf-8"
 )
-(mount / "exit-code").write_text(os.environ.get("FAKE_EXIT", "0"), encoding="utf-8")
+if os.environ.get("FAKE_EXIT_FILE") != "missing":
+    (mount / "exit-code").write_text(os.environ.get("FAKE_EXIT", "0"), encoding="utf-8")
 (mount / "collector.log").write_text(
     os.environ.get("FAKE_COLLECTOR_LOG", ""), encoding="utf-8"
 )
 collector_exits = json.loads(os.environ.get("FAKE_COLLECTOR_EXITS", "{{}}"))
-(mount / "collector-exit-code").write_text(
-    collector_exits.get(image, os.environ.get("FAKE_COLLECTOR_EXIT", "0")), encoding="utf-8"
-)
-(mount / "patch.diff").write_text(
-    "diff --git a/answer.txt b/answer.txt\\nnew file mode 100644\\n"
-    "--- /dev/null\\n+++ b/answer.txt\\n@@ -0,0 +1 @@\\n+42\\n",
-    encoding="utf-8",
-)
+if os.environ.get("FAKE_COLLECTOR_EXIT_FILE") != "missing":
+    (mount / "collector-exit-code").write_text(
+        collector_exits.get(image, os.environ.get("FAKE_COLLECTOR_EXIT", "0")),
+        encoding="utf-8",
+    )
+if os.environ.get("FAKE_PATCH_MISSING") != "1":
+    (mount / "patch.diff").write_text(
+        "diff --git a/answer.txt b/answer.txt\\nnew file mode 100644\\n"
+        "--- /dev/null\\n+++ b/answer.txt\\n@@ -0,0 +1 @@\\n+42\\n",
+        encoding="utf-8",
+    )
 sys.exit(int(os.environ.get("FAKE_DOCKER_EXIT", "0")))
 '''
 

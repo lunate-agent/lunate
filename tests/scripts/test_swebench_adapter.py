@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from swebench_adapter_support import SECRET, AdapterTestCase
+from swebench_adapter_support import SECRET, AdapterTestCase, REPOSITORY_ROOT
 
 
 class SwebenchAdapterRunTests(AdapterTestCase):
@@ -742,6 +742,114 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertEqual("no_session", row["infraFailure"]["kind"])
         self.assertIn("no session", row["failure"])
         self.assertFalse(row["hasTrajectory"])
+
+    def test_a_signal_killed_run_is_an_infrastructure_failure_naming_the_signal(self) -> None:
+        trajectory = (
+            REPOSITORY_ROOT / "tests" / "fixtures" / "swebench" / "infra" / "killed-mid-run.jsonl"
+        ).read_text(encoding="utf-8")
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-killed",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_DOCKER_EXIT="137",
+                FAKE_EXIT_FILE="missing",
+                FAKE_PATCH_MISSING="1",
+                FAKE_COLLECTOR_EXIT_FILE="missing",
+                FAKE_TRAJECTORY=trajectory,
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn("SIGKILL", result.stderr)
+        run = json.loads((self.run_root("run-killed") / "run.json").read_text())
+        row = run["instances"][0]
+        self.assertEqual(137, row["exitCode"])
+        self.assertFalse(row["hasExitCodeFile"])
+        self.assertFalse(row["hasPatch"])
+        self.assertEqual("killed", row["infraFailure"]["kind"])
+        self.assertEqual("SIGKILL", row["infraFailure"]["signal"])
+        self.assertEqual(9, row["infraFailure"]["signalNumber"])
+        self.assertIn("SIGKILL", row["infraFailure"]["message"])
+        self.assertIn("SIGKILL", row["failure"])
+        self.assertNotEqual("exit 137", row["failure"])
+
+    def test_a_recorded_terminal_event_is_not_signal_killed(self) -> None:
+        trajectory = "\n".join(
+            json.dumps(event)
+            for event in (
+                {"type": "run_started", "runId": "run_1"},
+                {"type": "run_finished", "stopReason": "stop"},
+            )
+        ) + "\n"
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-terminal-event",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_DOCKER_EXIT="137",
+                FAKE_EXIT_FILE="missing",
+                FAKE_PATCH_MISSING="1",
+                FAKE_COLLECTOR_EXIT_FILE="missing",
+                FAKE_TRAJECTORY=trajectory,
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertNotIn("SIGKILL", result.stderr)
+        run = json.loads((self.run_root("run-terminal-event") / "run.json").read_text())
+        row = run["instances"][0]
+        self.assertEqual(137, row["exitCode"])
+        self.assertFalse(row["hasExitCodeFile"])
+        self.assertFalse(row["hasPatch"])
+        self.assertIsNone(row["infraFailure"])
+
+    def test_a_written_exit_code_file_is_not_signal_killed_even_when_failing(self) -> None:
+        trajectory = (
+            REPOSITORY_ROOT / "tests" / "fixtures" / "swebench" / "infra" / "killed-mid-run.jsonl"
+        ).read_text(encoding="utf-8")
+        for exit_code in ("1", "137"):
+            with self.subTest(exit_code=exit_code):
+                result = self.run_adapter(
+                    *self.base_arguments(
+                        "--dry-run",
+                        "--instance",
+                        "alpha__one-1",
+                        "--run-id",
+                        f"run-wrote-{exit_code}",
+                        "--env",
+                        "FAKE_API_KEY",
+                    ),
+                    environment=self.adapter_environment(
+                        FAKE_DOCKER_EXIT=exit_code,
+                        FAKE_EXIT=exit_code,
+                        FAKE_PATCH_MISSING="1",
+                        FAKE_TRAJECTORY=trajectory,
+                    ),
+                )
+
+                self.assertEqual(1, result.returncode)
+                run = json.loads(
+                    (self.run_root(f"run-wrote-{exit_code}") / "run.json").read_text()
+                )
+                row = run["instances"][0]
+                self.assertTrue(row["hasExitCodeFile"])
+                self.assertEqual(int(exit_code), row["exitCode"])
+                self.assertIsNone(row["infraFailure"])
 
     def test_a_started_session_without_a_model_call_is_not_no_session(self) -> None:
         trajectory = json.dumps({"type": "run_started", "runId": "run_1"}) + "\n"

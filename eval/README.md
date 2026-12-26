@@ -108,7 +108,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, the shared step ceiling `maxSteps`, forwarded environment variable *names*, per-instance exit code, relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, an `infraFailure` when the instance hit a provider billing/auth wall or ended with no session (`kind: "no_session"`), official evaluation command and exit code, redaction count, and the selection's own provider `infraFailure`. |
+| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, the shared step ceiling `maxSteps`, forwarded environment variable *names*, per-instance exit code and whether its `exit-code` file was written (`hasExitCodeFile`), relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, an `infraFailure` when the instance hit a provider billing/auth wall, ended with no session (`kind: "no_session"`) or was killed mid-run by a signal (`kind: "killed"`, naming the signal), official evaluation command and exit code, redaction count, and the selection's own provider `infraFailure`. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -369,10 +369,11 @@ the run host is needed.
 The per-instance result is read from `.state/meta.json`. A `done` status (the model replied
 without a tool call) is a completed run; `max_turns`, `max_cost_usd`, `context_full` and `error`
 are failures with the reason preserved. A missing or unreadable `meta.json` is a `no_session`
-infrastructure failure, not an ordinary failed instance. A provider rejection recorded in the
-arm's own `meta.json` or `log/stderr.log` — the opencode-go HTTP 400 `MissingSessionID` for a
-missing `x-opencode-session` header — is a `rejected` infrastructure failure naming the provider
-and its error, not an arm result. The arm's spend is `meta.json`'s `cost_usd` field, so no
+infrastructure failure, not an ordinary failed instance; a container killed by a signal with no
+`exit-code` file and no patch is the same host loss and is classified `killed` naming the signal.
+A provider rejection recorded in the arm's own `meta.json` or `log/stderr.log` — the opencode-go
+HTTP 400 `MissingSessionID` for a missing `x-opencode-session` header — is a `rejected`
+infrastructure failure naming the provider and its error, not an arm result. The arm's spend is `meta.json`'s `cost_usd` field, so no
 API-price table entry is needed for it and the price pre-flight accepts the arm without a
 registry price.
 
@@ -548,7 +549,17 @@ summary fallback and the baseline arm), so a recorded terminal event or a comple
 never no-session. The adapter and orchestrator record it on its row, the arm summary counts it
 apart from `resolved` and `unresolved` in `infrastructureFailureCount` and names it in
 `infrastructureFailures`, it is excluded from the arm's resolved count, and `summary.md` names it.
-A recorded rate limit or budget stop keeps its existing classification. A run holding an infrastructure failure reports `complete: false` and
+An instance whose run exited by signal (`128 + signal`, such as 137 for SIGKILL, or any
+signal) with no `exit-code` file and no patch is an infrastructure failure with kind `killed`,
+naming the signal both by its number and its conventional name (`SIGKILL` for 9); the adapter,
+orchestrator, baseline and FreeHand paths all use one signal classifier, and the adapter records
+`hasExitCodeFile` on its instance record. A written `exit-code` file means the arm answered, even
+when the code is a failure or signal-shaped, and a patch means it answered too. The signal rule
+runs before no-session so a killed container names the signal, while a zero-step instance that
+never started and had no signal exit remains `no_session` (#1205). Its row and
+`infrastructureFailures` entry carry `kind: "killed"`, `signal` and `signalNumber`, and
+`summary.md` names the signal. A recorded rate limit or budget stop keeps its existing
+classification. A run holding an infrastructure failure reports `complete: false` and
 `failed: true`, prints that it is incomplete, and exits nonzero, so a host-side hold is not
 released as finished while the set is incomplete. The paired print-overlay gate refuses a set that
 holds an infrastructure failure: its verdict is `incomplete`, no gain or loss is reported, and the

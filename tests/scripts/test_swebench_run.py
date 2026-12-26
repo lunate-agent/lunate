@@ -42,6 +42,7 @@ from swebench_run_support import (  # noqa: E402
     provider_preset,
     record_spend,
     render_markdown,
+    row_infrastructure_failure,
     same_build,
     semantic_search_enabled,
     semantic_search_home_files,
@@ -1307,6 +1308,13 @@ class SwebenchRunBaselineSpendTests(unittest.TestCase):
 
         self.assertEqual("no_session", row["infraFailure"]["kind"])
         self.assertIn("no session", row["failure"])
+
+    def test_a_signal_killed_baseline_run_is_killed_not_no_session(self) -> None:
+        row = self.run_zero_call_baseline(exit_status=None, returncode=137, write_trajectory=False)
+
+        self.assertEqual("killed", row["infraFailure"]["kind"])
+        self.assertEqual("SIGKILL", row["infraFailure"]["signal"])
+        self.assertIn("SIGKILL", row["failure"])
 
 
 class SwebenchRunBaselineCountTests(unittest.TestCase):
@@ -3796,6 +3804,59 @@ class SwebenchRunShortSampleTests(unittest.TestCase):
         self.assertIn("The run is incomplete", markdown)
         self.assertIn("beta__two-2", markdown)
 
+    def test_a_signal_killed_row_marks_the_run_incomplete_and_exits_nonzero(self) -> None:
+        instances = ["alpha__one-1"]
+
+        def lunate(definition, instance_id, model, work_root, remaining):
+            return {
+                "instanceId": instance_id,
+                "exitCode": 137,
+                "hasExitCodeFile": False,
+                "hasPatch": False,
+                "resolved": False,
+                "spendUsd": 0.0,
+                "steps": 1,
+                "seconds": 10.0,
+                "failure": "infrastructure failure: arm killed by signal 9 (SIGKILL)",
+                "infraFailure": {
+                    "kind": "killed",
+                    "signal": "SIGKILL",
+                    "signalNumber": 9,
+                    "exitCode": 137,
+                    "status": None,
+                    "message": "arm killed by signal 9 (SIGKILL) before writing an exit-code file or a patch",
+                    "source": "exit",
+                },
+            }
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = self.write_run(root, instances)
+
+            result = self.run_with(
+                root,
+                config,
+                lunate,
+                lambda *arguments, **kwargs: self.row("alpha__one-1", 0.1),
+            )
+
+            summary = json.loads((root / "summary.json").read_text(encoding="utf-8"))
+            markdown = (root / "summary.md").read_text(encoding="utf-8")
+
+        self.assertEqual(1, result)
+        self.assertTrue(summary["failed"])
+        self.assertFalse(summary["complete"])
+        failure = next(
+            item
+            for item in summary["infrastructureFailures"]
+            if item["instanceId"] == "alpha__one-1" and item["arm"] == "lunate"
+        )
+        self.assertEqual("killed", failure["kind"])
+        self.assertEqual("SIGKILL", failure["signal"])
+        self.assertIn("SIGKILL", failure["message"])
+        self.assertIn("The run is incomplete", markdown)
+        self.assertIn("SIGKILL", markdown)
+
     def test_a_complete_run_exits_zero_and_records_no_failed_arm(self) -> None:
         instances = ["alpha__one-1", "beta__two-2", "gamma__three-3"]
 
@@ -4910,6 +4971,207 @@ output = Path(value("--output-dir")) / value("--run-id")
             encoding="utf-8",
         )
         return run_dir
+
+
+class SwebenchRunSignalKilledTests(unittest.TestCase):
+    """An arm killed mid-run by a signal is infrastructure, not an unresolved arm result (#1242)."""
+
+    MODEL = "opencode-go/deepseek-v4.1-flash"
+    TRAJECTORY = (
+        REPOSITORY / "tests" / "fixtures" / "swebench" / "infra" / "killed-mid-run.jsonl"
+    ).read_text(encoding="utf-8")
+
+    def model(self, arm: str | None = None) -> dict:
+        model = {"tier": "budget", "id": self.MODEL, "credential": "OPENCODE_GO_API_KEY"}
+        if arm is not None:
+            model["arm"] = arm
+        return model
+
+    def write_instance(
+        self,
+        instance_id: str,
+        *,
+        exit_code: int = 137,
+        trajectory: str | None = None,
+        exit_file: str | None = None,
+        has_exit_flag: bool | None = None,
+        has_patch: bool = False,
+    ) -> Path:
+        root = Path(tempfile.mkdtemp(prefix="lunate-swebench-killed-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        run_dir = root / "lunate" / f"budget-{instance_id}"
+        (run_dir / instance_id).mkdir(parents=True, exist_ok=True)
+        (run_dir / instance_id / "trajectory.jsonl").write_text(
+            self.TRAJECTORY if trajectory is None else trajectory, encoding="utf-8"
+        )
+        instance = {
+            "instanceId": instance_id,
+            "exitCode": exit_code,
+            "hasPatch": has_patch,
+        }
+        if has_exit_flag is not None:
+            instance["hasExitCodeFile"] = has_exit_flag
+        (run_dir / "run.json").write_text(
+            json.dumps({"instances": [instance]}), encoding="utf-8"
+        )
+        if exit_file is not None:
+            (run_dir / instance_id / "exit-code").write_text(exit_file, encoding="utf-8")
+        return run_dir
+
+    def row(self, instance_id: str, resolved: bool, failure: str | None) -> dict:
+        return {
+            "instanceId": instance_id,
+            "resolved": resolved,
+            "spendUsd": 0.1,
+            "steps": 4,
+            "seconds": 10.0,
+            "failure": failure,
+        }
+
+    def test_framed_minimal_and_off_fresh_signal_kills_are_counted_apart_from_unresolved(self) -> None:
+        arms: list[dict] = []
+        killed_ids: dict[str, str] = {}
+        for arm_name, killed_id in (
+            ("framed-minimal", "framed__one-1"),
+            ("off-fresh", "off__two-2"),
+        ):
+            killed_ids[arm_name] = killed_id
+            run_dir = self.write_instance(killed_id)
+            killed_row = swebench_run.read_lunate_row(
+                {}, killed_id, self.model(arm_name), run_dir.parents[1], run_dir, 137
+            )
+            self.assertEqual("killed", killed_row["infraFailure"]["kind"])
+            self.assertEqual("SIGKILL", killed_row["infraFailure"]["signal"])
+            self.assertEqual(9, killed_row["infraFailure"]["signalNumber"])
+            self.assertIn("SIGKILL", killed_row["infraFailure"]["message"])
+            self.assertIn("SIGKILL", killed_row["failure"])
+            self.assertNotEqual("exit 137", killed_row["failure"])
+            self.assertFalse(killed_row["hasExitCodeFile"])
+
+            rows = [
+                self.row(f"resolved-{arm_name}", True, None),
+                self.row(f"unresolved-{arm_name}", False, "unresolved"),
+                killed_row,
+            ]
+            arm = summarize_arm("lunate", "budget", self.MODEL, rows)
+            arm["armId"] = arm_name
+            arm["tool"] = "lunate"
+            self.assertEqual(1, arm["resolved"])
+            self.assertEqual(1, arm["unresolved"])
+            self.assertEqual(1, arm["infrastructureFailureCount"])
+            self.assertEqual(3, arm["attempted"])
+            self.assertEqual(
+                [killed_id], [item["instanceId"] for item in arm["infrastructureFailures"]]
+            )
+            failure = arm["infrastructureFailures"][0]
+            self.assertEqual("killed", failure["kind"])
+            self.assertEqual("SIGKILL", failure["signal"])
+            arms.append(arm)
+
+        markdown = render_markdown(
+            {
+                "runId": "smoke-m1-base",
+                "dataset": "SWE-bench/SWE-bench_Verified",
+                "split": "test",
+                "total": 6,
+                "maxCostUsd": 3.0,
+                "totalSpendUsd": 0.6,
+                "capReached": False,
+                "failed": True,
+                "arms": arms,
+            }
+        )
+        for arm_name, killed_id in killed_ids.items():
+            self.assertIn(arm_name, markdown)
+            self.assertIn(killed_id, markdown)
+        self.assertIn("killed SIGKILL", markdown)
+        self.assertIn("The run is incomplete", markdown)
+
+    def test_an_exit_code_file_is_not_signal_killed_even_when_failing(self) -> None:
+        for exit_code in (1, 137):
+            with self.subTest(exit_code=exit_code):
+                run_dir = self.write_instance(
+                    "alpha__one-1",
+                    exit_code=exit_code,
+                    exit_file=f"{exit_code}\n",
+                )
+                row = swebench_run.read_lunate_row(
+                    {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, exit_code
+                )
+                arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+                self.assertTrue(row["hasExitCodeFile"])
+                self.assertEqual(exit_code, row["exitCode"])
+                self.assertIsNone(row["infraFailure"])
+                self.assertEqual(0, arm["infrastructureFailureCount"])
+                self.assertEqual(0, arm["resolved"])
+                self.assertEqual(1, arm["unresolved"])
+
+    def test_a_signal_exit_with_a_patch_is_not_signal_killed(self) -> None:
+        run_dir = self.write_instance("alpha__one-1", exit_code=137, has_patch=True)
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 137
+        )
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertTrue(row["hasPatch"])
+        self.assertIsNone(row["infraFailure"])
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
+
+    def test_a_recorded_terminal_event_is_not_signal_killed(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1",
+            exit_code=137,
+            trajectory=json.dumps({"type": "run_finished", "stopReason": "stop"}) + "\n",
+        )
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 137
+        )
+        summary_row = {
+            "instanceId": "beta__two-2",
+            "exitCode": 137,
+            "hasExitCodeFile": False,
+            "hasPatch": False,
+            "steps": 3,
+            "terminalEvent": "run_finished",
+            "failure": "exit 137",
+        }
+
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row, summary_row])
+
+        self.assertEqual("run_finished", row["terminalEvent"])
+        self.assertIsNone(row["infraFailure"])
+        self.assertEqual("exit 137", row["failure"])
+        self.assertIsNone(row_infrastructure_failure(summary_row))
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(2, arm["unresolved"])
+
+    def test_the_zero_step_no_session_rule_still_holds_beside_a_signal_kill(self) -> None:
+        zero_dir = self.write_instance("zero__one-1", exit_code=2, trajectory="")
+        zero_row = swebench_run.read_lunate_row(
+            {}, "zero__one-1", self.model(), zero_dir.parents[1], zero_dir, 2
+        )
+        killed_dir = self.write_instance("killed__two-2", exit_code=137)
+        killed_row = swebench_run.read_lunate_row(
+            {}, "killed__two-2", self.model(), killed_dir.parents[1], killed_dir, 137
+        )
+
+        arm = summarize_arm("lunate", "budget", self.MODEL, [zero_row, killed_row])
+
+        self.assertEqual("no_session", zero_row["infraFailure"]["kind"])
+        self.assertEqual("killed", killed_row["infraFailure"]["kind"])
+        self.assertEqual("SIGKILL", killed_row["infraFailure"]["signal"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+        self.assertEqual(2, arm["infrastructureFailureCount"])
+        self.assertEqual(
+            {"zero__one-1": "no_session", "killed__two-2": "killed"},
+            {item["instanceId"]: item["kind"] for item in arm["infrastructureFailures"]},
+        )
 
 
 class SwebenchRunPricePreflightTests(unittest.TestCase):
