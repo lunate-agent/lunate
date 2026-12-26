@@ -1,9 +1,13 @@
 """FreeHand as a second SWE-bench baseline arm: config, container, patch and statuses."""
 
+import http.server
+import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
+import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,9 +36,15 @@ COMMIT = "e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c"
 def make_source(root: Path) -> Path:
     source = root / "FreeHand"
     runtime = source / "src" / "freehand" / "runtime"
-    runtime.mkdir(parents=True)
+    runtime.mkdir(parents=True, exist_ok=True)
+    fixture = (
+        REPOSITORY / "tests" / "fixtures" / "swebench" / "freehand" / "providers.py"
+    )
     (runtime / "run.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
     (runtime / "agent.py").write_text("# freehand runtime\n", encoding="utf-8")
+    (runtime / "providers.py").write_text(
+        fixture.read_text(encoding="utf-8"), encoding="utf-8"
+    )
     (source / "src" / "freehand" / "prompt.md").write_text("freehand prompt\n", encoding="utf-8")
     return source
 
@@ -71,7 +81,9 @@ def freehand_definition(root: Path, *, source: Path | None = None) -> dict:
     }
 
 
-def fake_run_command(meta: object, patch: str = "diff --git a/x b/x\n"):
+def fake_run_command(
+    meta: object, patch: str = "diff --git a/x b/x\n", stderr_log: str | None = None
+):
     """A fake container engine and official harness for one FreeHand instance."""
 
     def run(command, *, cwd, env, log, timeout=None):
@@ -86,6 +98,10 @@ def fake_run_command(meta: object, patch: str = "diff --git a/x b/x\n"):
                 state = run_dir / "session" / ".state"
                 state.mkdir(parents=True, exist_ok=True)
                 (state / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+            if stderr_log is not None:
+                log_dir = run_dir / "session" / "log"
+                log_dir.mkdir(parents=True, exist_ok=True)
+                (log_dir / "stderr.log").write_text(stderr_log, encoding="utf-8")
             if patch is not None:
                 (run_dir / "patch.diff").write_text(patch, encoding="utf-8")
             (run_dir / "collector-exit-code").write_text("0\n", encoding="utf-8")
@@ -108,6 +124,52 @@ def fake_run_command(meta: object, patch: str = "diff --git a/x b/x\n"):
         return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
 
     return run
+
+
+class HeaderCaptureServer:
+    """A local HTTP endpoint recording each POST request's headers."""
+
+    def __init__(self) -> None:
+        self.headers: list[dict[str, str]] = []
+        stub = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                stub.headers.append(
+                    {key.lower(): value for key, value in self.headers.items()}
+                )
+                payload = b'{"ok": true}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *arguments: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    def __enter__(self) -> str:
+        self.thread.start()
+        return f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __exit__(self, *exception: object) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(5)
+
+
+def load_staged_providers(path: Path) -> types.ModuleType:
+    spec = importlib.util.spec_from_file_location(f"staged_providers_{id(path)}", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class SwebenchFreeHandConfigTests(unittest.TestCase):
@@ -242,6 +304,101 @@ class SwebenchFreeHandStopReasonTests(unittest.TestCase):
             self.assertEqual(status, row["exitStatus"])
             self.assertIn(status, row["failure"])
             self.assertIsNone(row["infraFailure"])
+
+
+class SwebenchFreeHandSessionHeaderTests(unittest.TestCase):
+    def stage(self, root: Path, run_id: str, instance_id: str) -> tuple[Path, dict]:
+        definition = freehand_definition(root)
+        definition["_run_id"] = run_id
+        model = definition["models"][0]
+        session = root / f"session-{run_id}-{safe(instance_id)}"
+        swebench_freehand.stage_freehand_session(
+            definition, model, instance_id, session, root / "work", 10.0
+        )
+        config = json.loads((session / "config.json").read_text(encoding="utf-8"))
+        return session, config
+
+    def test_the_staged_request_carries_the_run_derived_session_header(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first, first_config = self.stage(root, "run-1", "alpha__one-1")
+            second, second_config = self.stage(root, "run-2", "alpha__one-1")
+            source = root / "FreeHand" / "src" / "freehand" / "runtime" / "providers.py"
+            self.assertNotIn("request_headers", source.read_text(encoding="utf-8"))
+
+            definition = freehand_definition(root)
+            definition["_run_id"] = "run-1"
+            first_header = first_config["request_headers"]["x-opencode-session"]
+            second_header = second_config["request_headers"]["x-opencode-session"]
+            self.assertEqual(
+                swebench_freehand.freehand_session_id(
+                    definition, definition["models"][0], "alpha__one-1"
+                ),
+                first_header,
+            )
+            self.assertIn("run-1", first_header)
+            self.assertIn("alpha__one-1", first_header)
+            self.assertIn("run-2", second_header)
+            self.assertNotEqual(first_header, second_header)
+
+            capture = HeaderCaptureServer()
+            with capture as url:
+                for session, config in ((first, first_config), (second, second_config)):
+                    providers = load_staged_providers(session / "src" / "providers.py")
+                    providers._post(
+                        types.SimpleNamespace(cfg=config),
+                        url + "/chat/completions",
+                        {"Content-Type": "application/json"},
+                        {"model": config["model"], "messages": []},
+                        lambda response: response,
+                    )
+                sent = [request["x-opencode-session"] for request in capture.headers]
+            self.assertEqual([first_header, second_header], sent)
+
+
+class SwebenchFreeHandProviderRejectionTests(unittest.TestCase):
+    def test_a_missing_session_400_is_a_rejected_infrastructure_failure(self) -> None:
+        failure_log = (
+            REPOSITORY
+            / "tests"
+            / "fixtures"
+            / "swebench"
+            / "infra"
+            / "freehand-missing-session.log"
+        ).read_text(encoding="utf-8")
+        meta = {
+            "status": "error",
+            "turns": 1,
+            "cost_usd": 0.0,
+            "finish_summary": (
+                "opencode.ai answered HTTP 400: Request is missing x-opencode-session "
+                "and cannot be routed efficiently."
+            ),
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            with mock.patch.object(
+                swebench_freehand,
+                "run_command",
+                side_effect=fake_run_command(meta, stderr_log=failure_log),
+            ):
+                row = swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, root / "work", 10.0
+                )
+
+        self.assertIsNotNone(row["infraFailure"])
+        self.assertEqual("rejected", row["infraFailure"]["kind"])
+        self.assertEqual(400, row["infraFailure"]["status"])
+        self.assertIn("MissingSessionID", row["infraFailure"]["message"])
+        self.assertIn("opencode.ai", row["infraFailure"]["message"])
+        self.assertIn("provider rejected error", row["failure"])
+        self.assertFalse(row["completed"])
+        arm = summarize_arm("freehand", "budget", MODEL, [row])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
 
 
 class SwebenchFreeHandContainerTests(unittest.TestCase):

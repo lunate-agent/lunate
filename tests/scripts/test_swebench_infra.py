@@ -78,6 +78,16 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
             )
         )
 
+    def test_a_missing_session_400_is_a_rejected_failure(self) -> None:
+        failure = classify_infra_failure(
+            'Run failed: HTTP 400: {"type":"error","error":{"type":"MissingSessionID",'
+            '"message":"Request is missing x-opencode-session and cannot be routed efficiently."}}'
+        )
+
+        self.assertEqual("rejected", failure["kind"])
+        self.assertEqual(400, failure["status"])
+        self.assertIn("MissingSessionID", failure["message"])
+
 
     def test_an_empty_trajectory_is_a_no_session_failure(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
