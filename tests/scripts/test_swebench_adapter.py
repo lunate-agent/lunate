@@ -781,6 +781,43 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertIn("SIGKILL", row["failure"])
         self.assertNotEqual("exit 137", row["failure"])
 
+    def test_a_recorded_terminal_event_is_not_signal_killed(self) -> None:
+        trajectory = "\n".join(
+            json.dumps(event)
+            for event in (
+                {"type": "run_started", "runId": "run_1"},
+                {"type": "run_finished", "stopReason": "stop"},
+            )
+        ) + "\n"
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-terminal-event",
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_DOCKER_EXIT="137",
+                FAKE_EXIT_FILE="missing",
+                FAKE_PATCH_MISSING="1",
+                FAKE_COLLECTOR_EXIT_FILE="missing",
+                FAKE_TRAJECTORY=trajectory,
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertNotIn("SIGKILL", result.stderr)
+        run = json.loads((self.run_root("run-terminal-event") / "run.json").read_text())
+        row = run["instances"][0]
+        self.assertEqual(137, row["exitCode"])
+        self.assertFalse(row["hasExitCodeFile"])
+        self.assertFalse(row["hasPatch"])
+        self.assertIsNone(row["infraFailure"])
+
     def test_a_written_exit_code_file_is_not_signal_killed_even_when_failing(self) -> None:
         trajectory = (
             REPOSITORY_ROOT / "tests" / "fixtures" / "swebench" / "infra" / "killed-mid-run.jsonl"

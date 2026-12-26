@@ -204,6 +204,23 @@ class SwebenchSignalKilledClassificationTests(unittest.TestCase):
                     )
                 )
 
+    def test_a_recorded_terminal_event_keeps_precedence_over_the_signal_rule(self) -> None:
+        for terminal_event in (
+            "run_error",
+            "run_finished",
+            "time_limit_reached",
+            "cost_limit_reached",
+        ):
+            with self.subTest(terminal_event=terminal_event):
+                self.assertIsNone(
+                    signal_failure(
+                        exit_code=137,
+                        exit_file_present=False,
+                        has_patch=False,
+                        terminal_event=terminal_event,
+                    )
+                )
+
     def test_a_mid_run_trajectory_is_not_no_session_and_its_signal_names_the_kill(self) -> None:
         trajectory = FIXTURES / "killed-mid-run.jsonl"
 

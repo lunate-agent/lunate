@@ -1333,6 +1333,7 @@ def row_infrastructure_failure(row: dict) -> dict | None:
         exit_code=row.get("exitCode"),
         exit_file_present=row.get("hasExitCodeFile") is True,
         has_patch=bool(row.get("hasPatch")),
+        terminal_event=row.get("terminalEvent"),
         source="summary",
     )
     if killed is not None:

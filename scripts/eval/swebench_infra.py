@@ -155,15 +155,19 @@ def signal_failure(
     exit_code: object,
     exit_file_present: object = False,
     has_patch: object = False,
+    terminal_event: object = None,
     source: str = "exit",
 ) -> dict | None:
     """A run killed by a signal before writing exit-code or a patch, or None.
 
     An arm killed mid-run leaves a signal exit (128 + signal, e.g. 137 for SIGKILL), no
-    ``exit-code`` file and no patch: the run script never answered. A written ``exit-code`` file
-    or a patch means the arm answered, even if the code in the file is a failure or itself
-    signal-shaped (#1242).
+    ``exit-code`` file and no patch: the run script never answered. A recorded terminal event
+    means the run itself classified its end, so it keeps that classification and is never a
+    signal kill (#1205, #1242). A written ``exit-code`` file or a patch means the arm answered,
+    even if the code in the file is a failure or itself signal-shaped (#1242).
     """
+    if terminal_event in TERMINAL_EVENTS:
+        return None
     number = signal_number(exit_code)
     if number is None or exit_file_present or has_patch:
         return None

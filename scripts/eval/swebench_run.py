@@ -630,6 +630,7 @@ def read_lunate_row(
             exit_code=exit_code,
             exit_file_present=exit_file_present,
             has_patch=has_patch,
+            terminal_event=totals.get("terminalEvent"),
             source="exit",
         )
     if infra is None:

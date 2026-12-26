@@ -231,6 +231,7 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     patch_present = patch.is_file() and patch.stat().st_size > 0
     trajectory = run_dir / "trajectory.jsonl"
     collector_exit = _read_int(run_dir / "collector-exit-code")
+    session_evidence = trajectory_no_session_evidence(trajectory)
     # A provider billing/auth wall is not the agent's result: it is the run's infrastructure. The
     # orchestrator stops the whole run on this classification, so the adapter records it with the
     # rest of the instance's evidence (#1131).
@@ -239,17 +240,19 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     )
     if infra_failure is None:
         # A signal exit with no exit-code file and no patch is a container killed while the arm
-        # was still working, not an arm result: name the signal (#1242).
+        # was still working, not an arm result: name the signal (#1242). A recorded terminal event
+        # keeps its own classification (#1205).
         infra_failure = signal_failure(
             exit_code=lunate_exit,
             exit_file_present=exit_file_present,
             has_patch=patch_present,
+            terminal_event=session_evidence.get("terminal_event"),
             source="exit",
         )
     if infra_failure is None:
         # No trajectory or no run_started/usage at all is a session that never began, not an arm
         # result: classify it as infrastructure so the summary counts it apart (#1205).
-        infra_failure = no_session_failure(**trajectory_no_session_evidence(trajectory))
+        infra_failure = no_session_failure(**session_evidence)
     # The build's own version string carries the commit it was published from, so a run's numbers
     # can be traced to the tool that produced them (#1166). `--version` prints the version first and
     # the resolved home after it, so the build is the first line; a binary that prints nothing

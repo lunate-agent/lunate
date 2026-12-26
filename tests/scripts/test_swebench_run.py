@@ -42,6 +42,7 @@ from swebench_run_support import (  # noqa: E402
     provider_preset,
     record_spend,
     render_markdown,
+    row_infrastructure_failure,
     same_build,
     semantic_search_enabled,
     semantic_search_home_files,
@@ -5119,6 +5120,35 @@ class SwebenchRunSignalKilledTests(unittest.TestCase):
         self.assertEqual(0, arm["infrastructureFailureCount"])
         self.assertEqual(0, arm["resolved"])
         self.assertEqual(1, arm["unresolved"])
+
+    def test_a_recorded_terminal_event_is_not_signal_killed(self) -> None:
+        run_dir = self.write_instance(
+            "alpha__one-1",
+            exit_code=137,
+            trajectory=json.dumps({"type": "run_finished", "stopReason": "stop"}) + "\n",
+        )
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 137
+        )
+        summary_row = {
+            "instanceId": "beta__two-2",
+            "exitCode": 137,
+            "hasExitCodeFile": False,
+            "hasPatch": False,
+            "steps": 3,
+            "terminalEvent": "run_finished",
+            "failure": "exit 137",
+        }
+
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row, summary_row])
+
+        self.assertEqual("run_finished", row["terminalEvent"])
+        self.assertIsNone(row["infraFailure"])
+        self.assertEqual("exit 137", row["failure"])
+        self.assertIsNone(row_infrastructure_failure(summary_row))
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(2, arm["unresolved"])
 
     def test_the_zero_step_no_session_rule_still_holds_beside_a_signal_kill(self) -> None:
         zero_dir = self.write_instance("zero__one-1", exit_code=2, trajectory="")
