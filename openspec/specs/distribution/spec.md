@@ -132,7 +132,7 @@ The release SHALL publish one extension as a real NuGet package beside the tool:
 
 The repository SHALL provide a `smoke.yml` workflow, dispatched with a release tag, that verifies that tag's *published* artifacts on ubuntu, macos and windows: both documented installers install the archive, the installed binary reports that version and starts, and the extension package the same tag published is installed by id from the feed a user reads, listed by `lunate packages`, verified with `--verify`, discovered by `lunate extensions` as pending trust, and uninstalled with neither content nor record left behind. The workflow SHALL keep the install in a state root outside the checkout, SHALL run keyless, and SHALL fail by name when the tag published no such package version. Before it installs the package, the workflow SHALL wait for the feed to list that version — polling the flatcontainer index, the package content and the registration resource under one budget of about ten minutes — and SHALL install once, against a feed it has just seen serve the version. When the budget runs out it SHALL fail naming the version it waited for and the state of each resource, rather than retrying a fixed number of times.
 
-The workflow SHALL carry a smoke gate that judges the smoke matrix from the run's jobs document. It SHALL pass when every smoke leg succeeded, and once the three-attempt capacity budget is spent it SHALL treat a macOS smoke leg that never acquired a runner — conclusion `cancelled`, `runner_name` empty, zero steps executed — as **not run** rather than failed, printing the `not run (runner capacity)` note and recording `macOS smoke not run: capacity` in the run's summary for the release record. A macOS smoke leg that ran and failed SHALL still fail the gate, and a cancelled Linux or Windows smoke leg SHALL still fail it.
+The workflow SHALL carry a smoke gate that judges the smoke matrix from the run's jobs document. It SHALL pass when every smoke leg succeeded, and once the three retries are spent (attempt four) it SHALL treat a macOS smoke leg that never acquired a runner — conclusion `cancelled`, `runner_name` empty, zero steps executed — as **not run** rather than failed, printing the `not run (runner capacity)` note and recording `macOS smoke not run: capacity` in the run's summary for the release record. A macOS smoke leg that ran and failed SHALL still fail the gate, and a cancelled Linux or Windows smoke leg SHALL still fail it.
 
 #### Scenario: A published tag passes the smoke
 
@@ -172,7 +172,7 @@ The workflow SHALL carry a smoke gate that judges the smoke matrix from the run'
 
 #### Scenario: A never-acquired macOS smoke leg is not run after the capacity budget
 
-- **GIVEN** a completed smoke run at its third attempt whose only red job is `smoke (macos-latest)` concluded `cancelled` with `runner_name` empty and zero steps, while Ubuntu and Windows passed
+- **GIVEN** a completed smoke run at its fourth attempt whose only red job is `smoke (macos-latest)` concluded `cancelled` with `runner_name` empty and zero steps, while Ubuntu and Windows passed
 - **WHEN** the smoke gate runs
 - **THEN** it passes, carries the `not run (runner capacity)` note, and records `macOS smoke not run: capacity` in the run summary
 
@@ -184,7 +184,7 @@ The workflow SHALL carry a smoke gate that judges the smoke matrix from the run'
 
 #### Scenario: A cancelled Linux or Windows smoke leg still fails the gate
 
-- **GIVEN** a smoke run at its third attempt whose `smoke (windows-latest)` or `smoke (ubuntu-latest)` job concluded `cancelled` with an empty runner name and zero steps
+- **GIVEN** a smoke run at its fourth attempt whose `smoke (windows-latest)` or `smoke (ubuntu-latest)` job concluded `cancelled` with an empty runner name and zero steps
 - **WHEN** the smoke gate runs
 - **THEN** the gate fails, because only macOS capacity legs are treated as not run
 

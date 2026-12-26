@@ -522,8 +522,8 @@ require was skipped, so renaming, adding, or removing a matrix leg cannot silent
 coverage. The repository ruleset SHALL require the aggregate check for `main` — a one-time maintainer
 configuration outside the workflow's control. The aggregate SHALL report a result on every pull
 request: the workflow SHALL NOT apply path filters to pull-request events. A required job that is
-skipped or cancelled SHALL NOT count as success, except that once the three-attempt capacity budget
-is spent a macOS leg that never acquired a runner SHALL count as **not run** rather than failed: the
+skipped or cancelled SHALL NOT count as success, except that once the three retries are spent (attempt four)
+a macOS leg that never acquired a runner SHALL count as **not run** rather than failed: the
 aggregate SHALL pass and carry the `not run (runner capacity)` note. A macOS leg that ran and failed
 SHALL still fail whatever the retry count, and a cancelled Linux or Windows leg SHALL still fail. A
 job that ran although the event and profile did not require it SHALL fail the aggregate, and a run
@@ -738,7 +738,7 @@ NOT feed a push's verdict, because a shared runner varies by a few percent.
 
 #### Scenario: A never-acquired macOS leg passes the aggregate after the capacity budget
 
-- **GIVEN** a completed third-attempt run whose only red job is `verify (macos-latest, 1/2)` concluded `cancelled` with `runner_name` empty and zero steps, while every other required job succeeded
+- **GIVEN** a completed fourth-attempt run whose only red job is `verify (macos-latest, 1/2)` concluded `cancelled` with `runner_name` empty and zero steps, while every other required job succeeded
 - **WHEN** the aggregate check runs
 - **THEN** it passes and carries the `not run (runner capacity)` note
 
@@ -750,14 +750,14 @@ NOT feed a push's verdict, because a shared runner varies by a few percent.
 
 #### Scenario: A cancelled non-macOS leg still fails the aggregate
 
-- **GIVEN** a third-attempt run whose `verify (windows-latest, 2/4)` or `verify (ubuntu-latest, 2/4)` job concluded `cancelled` with an empty runner name and zero steps
+- **GIVEN** a fourth-attempt run whose `verify (windows-latest, 2/4)` or `verify (ubuntu-latest, 2/4)` job concluded `cancelled` with an empty runner name and zero steps
 - **WHEN** the aggregate check runs
 - **THEN** it fails, because only a never-acquired macOS leg counts as not run
 
 #### Scenario: A never-acquired macOS leg stays red before the capacity budget is spent
 
 - **GIVEN** an early-attempt run whose only red job is a macOS leg that never acquired a runner
-- **WHEN** the aggregate check runs before the third attempt
+- **WHEN** the aggregate check runs before the three retries are spent (attempts one to three)
 - **THEN** it fails so the scheduled capacity retry can rerun the run
 
 ### Requirement: Fixture restores in the gate are bounded and honest
@@ -908,17 +908,17 @@ The reporter SHALL NOT open a card for a capacity red, in any attempt: it SHALL 
 and what it saw in the run's job summary, SHALL fail while the capacity retry budget is unspent, because
 the retry reruns only failed jobs and the reporter has to be one of them to observe the retry, and SHALL
 succeed at the budget with the summary naming the rerun as the remedy. The pipeline SHALL retry a capacity
-red's failed jobs up to three attempts, two hours apart, through a scheduled re-check that reads recent
+red's failed jobs up to three retries (four attempts in all), two hours apart, through a scheduled re-check that reads recent
 completed CI and release-smoke runs and their jobs, because GitHub has no native delayed rerun and a
 two-hour gap cannot be a sleep inside a job. The attempt count SHALL be held in GitHub's `run_attempt` on
 the run, and a retry SHALL start only after at least two hours since the prior attempt's jobs completed.
 The retry SHALL be limited to a `push` to `main`, the nightly, and release smoke dispatches from the
-events that run the full matrix and that this requirement reports on. The budget SHALL be three attempts:
-the third attempt SHALL be the last, and a run at its third attempt SHALL NOT be retried again, so a runner
-shortage costs at most two extra attempts rather than a loop. A red job that ran SHALL NEVER be retried
+events that run the full matrix and that this requirement reports on. The budget SHALL be three retries after
+the initial run: the fourth attempt SHALL be the last, and a run at its fourth attempt SHALL NOT be
+retried again, so a runner shortage costs at most three extra attempts rather than a loop. A red job that ran SHALL NEVER be retried
 this way, so no failure that executed is retried away.
 
-Once the three-attempt capacity budget is spent, a macOS leg whose job never acquired a runner SHALL count
+Once the three retries are spent (attempt four), a macOS leg whose job never acquired a runner SHALL count
 as **not run**, not failed: `ci-ok` and the release smoke gate SHALL pass, carrying the
 `not run (runner capacity)` note, and the release record SHALL read `macOS smoke not run: capacity` instead
 of `smoke: blocked`. A macOS leg that ran and failed SHALL still block, whatever the retry count, and a
@@ -1008,7 +1008,7 @@ parks on a person.
 
 - **GIVEN** a red `push` run on `main` at its first attempt
 - **WHEN** the reporter and both retry decisions run
-- **THEN** a capacity red is handled only by the capacity retry, a red with a job that ran is handled only by the flake retry, the flake retry reruns no run at its second attempt, and the capacity retry stops at its third attempt
+- **THEN** a capacity red is handled only by the capacity retry, a red with a job that ran is handled only by the flake retry, the flake retry reruns no run at its second attempt, and the capacity retry stops at its fourth attempt
 
 #### Scenario: A job no runner ever acquired files nothing (#922)
 
@@ -1060,9 +1060,9 @@ parks on a person.
 
 #### Scenario: A capacity retry waits two hours and the third attempt is last
 
-- **GIVEN** a capacity red at attempt one or two whose last job completed less than two hours ago, and a capacity red at attempt three
+- **GIVEN** a capacity red at attempt one, two or three whose last job completed less than two hours ago, and a capacity red at attempt four
 - **WHEN** the retry decision and scheduled re-check run
-- **THEN** the early run is not yet retried, the run whose last attempt completed over two hours ago is retried, and the third attempt is never retried again
+- **THEN** the early run is not yet retried, a capacity red at attempt one, two or three whose last attempt completed over two hours ago is retried, and the fourth attempt is never retried again
 
 #### Scenario: A leg that ran is never retried by the capacity retry
 
@@ -1072,13 +1072,13 @@ parks on a person.
 
 #### Scenario: A capacity red that survives the retry names the rerun and files nothing
 
-- **GIVEN** the third attempt of that run in which the same legs were cancelled before any step started
-- **WHEN** the reporter runs at the third attempt
+- **GIVEN** the fourth attempt of that run in which the same legs were cancelled before any step started
+- **WHEN** the reporter runs at the fourth attempt
 - **THEN** it opens and comments on no card, and the run's job summary says the retry is spent and that a rerun is the remedy
 
 #### Scenario: A never-acquired macOS leg counts as not run at the spent budget
 
-- **GIVEN** a third-attempt run whose only red job is a macOS job concluded `cancelled` with `runner_name` empty and zero steps, and a smoke run in the same shape
+- **GIVEN** a fourth-attempt run whose only red job is a macOS job concluded `cancelled` with `runner_name` empty and zero steps, and a smoke run in the same shape
 - **WHEN** `ci-ok` and the smoke gate run
 - **THEN** both pass carrying the `not run (runner capacity)` note and the release record reads `macOS smoke not run: capacity`
 
