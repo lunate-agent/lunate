@@ -359,12 +359,22 @@ launcher; FreeHand is never executed on the host. The patch is collected externa
 `git diff HEAD --binary` of `/testbed` by the same Python 3.6-compatible collector the adapter
 uses, because FreeHand reports no patch of its own.
 
+The pinned FreeHand v0.1.6 runtime has no configurable request headers, and the opencode-go
+OpenAI-compatible endpoint requires `x-opencode-session`. Staging therefore patches the
+per-session copy of `src/providers.py` (never the cached pinned source) so its `_post` request
+builder merges `config.json`'s `request_headers`, and writes `x-opencode-session` with a value
+derived from the run id, arm id and instance id — never a hard-coded constant. No manual step on
+the run host is needed.
+
 The per-instance result is read from `.state/meta.json`. A `done` status (the model replied
 without a tool call) is a completed run; `max_turns`, `max_cost_usd`, `context_full` and `error`
 are failures with the reason preserved. A missing or unreadable `meta.json` is a `no_session`
-infrastructure failure, not an ordinary failed instance. The arm's spend is `meta.json`'s
-`cost_usd` field, so no API-price table entry is needed for it and the price pre-flight accepts
-the arm without a registry price.
+infrastructure failure, not an ordinary failed instance. A provider rejection recorded in the
+arm's own `meta.json` or `log/stderr.log` — the opencode-go HTTP 400 `MissingSessionID` for a
+missing `x-opencode-session` header — is a `rejected` infrastructure failure naming the provider
+and its error, not an arm result. The arm's spend is `meta.json`'s `cost_usd` field, so no
+API-price table entry is needed for it and the price pre-flight accepts the arm without a
+registry price.
 
 ### The local-model arm
 

@@ -12,16 +12,24 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 from swebench_baseline import baseline_counts
 from swebench_execution import PATCH_COLLECTOR, container_name
-from swebench_infra import infra_failure_text, no_session_failure
+from swebench_infra import (
+    PROVIDER_REJECTION,
+    classify_infra_failure,
+    classify_provider_rejection,
+    infra_failure_text,
+    no_session_failure,
+)
 from swebench_process import instance_image, run_command, safe, utc_now
 from swebench_run_support import (
     arm_chat_model,
@@ -39,6 +47,17 @@ FREEHAND_CONFIG = SWEBENCH_DIR / "freehand.json"
 FREEHAND_DONE = "done"
 FREEHAND_FAILURE_STATUSES = ("max_turns", "max_cost_usd", "context_full", "error")
 FREEHAND_SOURCE_URL = "https://codeload.github.com/microsoft/FreeHand/tar.gz/{commit}"
+FREEHAND_SESSION_HEADER = "x-opencode-session"
+FREEHAND_POST_REQUEST = (
+    '    req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), '
+    'method="POST", headers=headers)'
+)
+FREEHAND_REQUEST_HEADER_HOOK = (
+    '    headers = {**(agent.cfg.get("request_headers") or {}), **headers}\n'
+)
+FREEHAND_FAILED_CALL = re.compile(r"model call failed[^:]*:\s*(HTTP\s+\d+:.*)$")
+FREEHAND_PROVIDER = re.compile(r"^([A-Za-z0-9.-]+)\s+answered\s+HTTP\b")
+FREEHAND_START_API = re.compile(r"\bapi=(\S+)")
 
 FREEHAND_CONTAINER_SCRIPT = """\
 set -u
@@ -84,9 +103,53 @@ def wire_model_id(model_id: str) -> str:
     return model_id.split("/", 1)[-1]
 
 
-def freehand_config_for(definition: dict, model: dict, remaining: float) -> dict:
+def freehand_session_id(
+    definition: dict, model: dict, instance_id: str | None = None
+) -> str:
+    """The x-opencode-session value: the run's own identity, never a constant."""
+    parts = [str(definition.get("_run_id") or ""), arm_id(model)]
+    if instance_id:
+        parts.append(str(instance_id))
+    raw = "-".join(part for part in parts if part)
+    return "".join(
+        character if character.isalnum() or character in "-_." else "-"
+        for character in raw
+    )
+
+
+def inject_freehand_request_headers(runtime: Path) -> None:
+    """Make the staged runtime merge config request_headers into every _post request.
+
+    The committed pin stays untouched; only this per-session copy is patched. A pin whose request
+    builder no longer matches fails staging rather than silently sending no session header.
+    """
+    providers = runtime / "providers.py"
+    source = providers.read_text(encoding="utf-8")
+    if FREEHAND_REQUEST_HEADER_HOOK + FREEHAND_POST_REQUEST in source:
+        return
+    if source.count(FREEHAND_POST_REQUEST) != 1:
+        raise RuntimeError(
+            "FreeHand runtime has no unique request builder to inject request headers"
+        )
+    patched = source.replace(
+        FREEHAND_POST_REQUEST,
+        FREEHAND_REQUEST_HEADER_HOOK + FREEHAND_POST_REQUEST,
+        1,
+    )
+    providers.write_text(patched, encoding="utf-8", newline="\n")
+
+
+def freehand_config_for(
+    definition: dict,
+    model: dict,
+    remaining: float,
+    instance_id: str | None = None,
+) -> dict:
     """The per-instance FreeHand config: the committed template plus the arm's model and cap."""
     config = dict(load_freehand_config())
+    config["request_headers"] = {
+        FREEHAND_SESSION_HEADER: freehand_session_id(definition, model, instance_id)
+    }
     config["model"] = wire_model_id(arm_chat_model(model))
     config["workdir"] = "/testbed"
     config["stream"] = False
@@ -238,9 +301,13 @@ def stage_freehand_session(
     shutil.copytree(
         source / "src" / "freehand" / "runtime", session_dir / "src", dirs_exist_ok=True
     )
+    inject_freehand_request_headers(session_dir / "src")
     shutil.copyfile(source / "src" / "freehand" / "prompt.md", session_dir / "prompt.md")
     (session_dir / "config.json").write_text(
-        json.dumps(freehand_config_for(definition, model, remaining), indent=2) + "\n",
+        json.dumps(
+            freehand_config_for(definition, model, remaining, instance_id), indent=2
+        )
+        + "\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -383,6 +450,54 @@ def _read_meta(path: Path) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+def _freehand_provider(summary: object, log_text: str) -> str | None:
+    if isinstance(summary, str):
+        match = FREEHAND_PROVIDER.search(summary.strip())
+        if match:
+            return match.group(1)
+    match = FREEHAND_START_API.search(log_text)
+    if match:
+        host = urlparse(match.group(1)).hostname
+        if host:
+            return host
+    return None
+
+
+def _freehand_failed_call(log_text: str) -> str | None:
+    for line in log_text.splitlines():
+        match = FREEHAND_FAILED_CALL.search(line.strip())
+        if match:
+            return match.group(1)
+    return None
+
+
+def freehand_infra_failure(meta: object, session_dir: Path) -> dict | None:
+    """A provider rejection in FreeHand's own evidence is infrastructure, not an arm result."""
+    summary = meta.get("finish_summary") if isinstance(meta, dict) else None
+    try:
+        log_text = (session_dir / "log" / "stderr.log").read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        log_text = ""
+    lines: list[str] = []
+    if isinstance(summary, str):
+        lines.extend(line.strip() for line in summary.splitlines() if line.strip())
+    lines.extend(line.strip() for line in log_text.splitlines() if line.strip())
+    for line in lines:
+        failure = classify_provider_rejection(line) or classify_infra_failure(line)
+        if failure is None:
+            continue
+        if failure.get("kind") == PROVIDER_REJECTION:
+            provider = _freehand_provider(summary, log_text)
+            error = _freehand_failed_call(log_text) or str(failure["message"])
+            if provider and provider.lower() not in error.lower():
+                error = f"{provider}: {error}"
+            failure = {**failure, "message": error}
+        return {**failure, "source": "freehand"}
+    return None
+
+
 def run_freehand_instance(
     definition: dict, instance_id: str, model: dict, work_root: Path, remaining: float
 ) -> dict:
@@ -466,7 +581,7 @@ def run_freehand_instance(
     finished = utc_now()
     meta = _read_meta(session_dir / ".state" / "meta.json")
     outcome = freehand_outcome(meta)
-    infra_failure = outcome["infraFailure"]
+    infra_failure = outcome["infraFailure"] or freehand_infra_failure(meta, session_dir)
     patch_path = run_dir / "patch.diff"
     collector_exit = _read_int(run_dir / "collector-exit-code")
     has_patch = (
