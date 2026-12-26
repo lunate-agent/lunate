@@ -649,6 +649,30 @@ class ChangelogAssembleTests(unittest.TestCase):
                 f"an assembled link escapes the repository: {target}",
             )
 
+    def test_the_eval_fragments_assemble_under_development(self) -> None:
+        """The eval fragments #1225, #1227 and #1229 are development notes, not additions."""
+        names = ("1225.md", "1227.md", "1229.md")
+        fragments = {}
+        for name in names:
+            path = REPOSITORY_ROOT / "changes" / name
+            self.assertTrue(path.is_file(), f"changes/{name} is missing")
+            fragments[name] = path.read_text(encoding="utf-8")
+            first = next(line for line in fragments[name].splitlines() if line.strip())
+            self.assertEqual("### Development", first.strip(), f"changes/{name}")
+        root = self.tree(fragments, changelog="# Changelog\n\n## [Unreleased]\n")
+
+        written = run(root, "--write")
+        checked = run(root, "--check")
+
+        self.assertEqual(0, written.returncode, written.stderr)
+        self.assertEqual(0, checked.returncode, checked.stderr)
+        text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        for heading in ("### Added", "### Changed", "### Fixed"):
+            self.assertNotIn(heading, text)
+        development = body_of(text, "### Development")
+        for reference in ("(#1225)", "(#1227)", "(#1229)"):
+            self.assertIn(reference, development)
+
     def test_the_repository_tree_assembles(self) -> None:
         """The fragments this repository actually carries are grammatical and assemble."""
         root = self.tree({})
