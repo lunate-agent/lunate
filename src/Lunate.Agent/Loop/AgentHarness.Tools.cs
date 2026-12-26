@@ -36,7 +36,6 @@ public sealed partial class AgentHarness
         channel.Emit(new ToolCallStart(runId, callId, toolName));
 
         channel.Emit(new ToolCallArgs(runId, callId, arguments.Json));
-        channel.Emit(new ToolCallEnd(runId, callId));
 
         ToolResult result;
         try
@@ -47,10 +46,12 @@ public sealed partial class AgentHarness
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            channel.Emit(new ToolCallEnd(runId, callId));
             AppendSyntheticResult(runId, call, channel, cancelled: true);
             throw;
         }
 
+        channel.Emit(new ToolCallEnd(runId, callId));
         toolActivity?.SetTag(AgentTelemetry.ToolIsErrorAttribute, result.IsError);
         RecordObservation(callId, result.IsError);
         string output = AdmitToolOutput(runId, callId, toolName, arguments.Args, result, channel);
@@ -416,7 +417,6 @@ public sealed partial class AgentHarness
                 ParentToolCallId = parentCallId,
             }
         );
-        channel.Emit(new ToolCallEnd(runId, nestedCallId) { ParentToolCallId = parentCallId });
 
         long started = Stopwatch.GetTimestamp();
         ToolResult result;
@@ -435,6 +435,7 @@ public sealed partial class AgentHarness
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            channel.Emit(new ToolCallEnd(runId, nestedCallId) { ParentToolCallId = parentCallId });
             channel.Emit(
                 new ToolCallResult(
                     runId,
@@ -449,6 +450,7 @@ public sealed partial class AgentHarness
             throw;
         }
 
+        channel.Emit(new ToolCallEnd(runId, nestedCallId) { ParentToolCallId = parentCallId });
         string output = AdmitToolOutput(runId, nestedCallId, toolName, args, result, channel);
         channel.Emit(
             new ToolCallResult(runId, nestedCallId, output, result.IsError, result.Details)

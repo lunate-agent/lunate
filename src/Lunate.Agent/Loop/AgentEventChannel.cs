@@ -8,11 +8,15 @@ namespace Lunate.Agent;
 /// fragments) and the harness reads continuously, while a bounded channel plus the synchronous
 /// <see cref="IAgentEvents.Emit"/> would need a sync-over-async wait that risks deadlocking.
 /// </summary>
-internal sealed class AgentEventChannel(string? sessionId = null) : IAgentEvents
+internal sealed class AgentEventChannel(string? sessionId = null, TimeProvider? timeProvider = null)
+    : IAgentEvents
 {
     private readonly Channel<AgentEvent> _channel = Channel.CreateUnbounded<AgentEvent>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false }
     );
+    private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+    private readonly object _stampGate = new();
+    private DateTimeOffset _lastTimestamp = DateTimeOffset.MinValue;
 
     public void Emit(AgentEvent agentEvent) => _channel.Writer.TryWrite(Stamp(agentEvent));
 
@@ -39,15 +43,34 @@ internal sealed class AgentEventChannel(string? sessionId = null) : IAgentEvents
     ) => _channel.Reader.ReadAllAsync(cancellationToken);
 
     /// <summary>
-    /// Stamps the session onto an event that does not carry one. The stamp goes through the record
-    /// base, because a union has no state of its own; the conversion back to the union is the one
-    /// place an event is re-wrapped.
+    /// Stamps the session and the emission timestamp onto every event. The stamp goes through the
+    /// record base, because a union has no state of its own; the conversion back to the union is
+    /// the one place an event is re-wrapped. The timestamp is UTC and never moves backwards on
+    /// this channel, even when a clock steps back or a buffered event is replayed.
     /// </summary>
-    private AgentEvent Stamp(AgentEvent agentEvent) =>
-        sessionId is not null && agentEvent.Value is AgentEventBase { SessionId: null } record
-            ? record with
+    private AgentEvent Stamp(AgentEvent agentEvent)
+    {
+        if (agentEvent.Value is not AgentEventBase record)
+        {
+            return agentEvent;
+        }
+
+        DateTimeOffset timestamp = NextTimestamp();
+        return record with { SessionId = record.SessionId ?? sessionId, Timestamp = timestamp };
+    }
+
+    private DateTimeOffset NextTimestamp()
+    {
+        lock (_stampGate)
+        {
+            DateTimeOffset now = _timeProvider.GetUtcNow().ToUniversalTime();
+            if (now < _lastTimestamp)
             {
-                SessionId = sessionId,
+                now = _lastTimestamp;
             }
-            : agentEvent;
+
+            _lastTimestamp = now;
+            return now;
+        }
+    }
 }

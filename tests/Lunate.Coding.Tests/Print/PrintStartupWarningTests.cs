@@ -87,14 +87,19 @@ public sealed class PrintStartupWarningTests
     }
 
     [Fact]
-    public void A_warning_line_carries_only_the_type_and_the_message()
+    public void A_warning_line_carries_the_type_timestamp_and_message()
     {
-        string line = PrintEventJson.SerializeStartupWarning("a \"quoted\" message");
+        var timestamp = new DateTimeOffset(2026, 12, 26, 10, 11, 12, TimeSpan.Zero);
+        string line = PrintEventJson.SerializeStartupWarning("a \"quoted\" message", timestamp);
 
         Assert.DoesNotContain('\n', line);
         using JsonDocument document = JsonDocument.Parse(line);
-        Assert.Equal(2, document.RootElement.EnumerateObject().Count());
+        Assert.Equal(3, document.RootElement.EnumerateObject().Count());
         Assert.Equal("warning", document.RootElement.GetProperty("type").GetString());
+        Assert.Equal(
+            "2026-12-26T10:11:12.0000000Z",
+            document.RootElement.GetProperty("timestamp").GetString()
+        );
         Assert.Equal(
             "a \"quoted\" message",
             document.RootElement.GetProperty("message").GetString()

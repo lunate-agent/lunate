@@ -614,6 +614,29 @@ class SwebenchAdapterRunTests(AdapterTestCase):
         self.assertEqual(12.5, run["maxCostUsd"])
         self.assertEqual(600, run["maxTimeSeconds"])
 
+    def test_the_step_ceiling_reaches_the_agent(self) -> None:
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--dry-run",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                "run-steps",
+                "--env",
+                "FAKE_API_KEY",
+                "--max-steps",
+                "50",
+            )
+        )
+
+        self.assertEqual(0, result.returncode, result.stderr)
+        arguments = json.loads(self.docker_args.read_text())
+        self.assertIn("LUNATE_MAX_STEPS=50", arguments)
+        script = (self.run_root("run-steps") / "alpha__one-1" / "run.sh").read_text()
+        self.assertIn('--max-steps "$LUNATE_MAX_STEPS"', script)
+        run = json.loads((self.run_root("run-steps") / "run.json").read_text())
+        self.assertEqual(50, run["maxSteps"])
+
     def test_the_official_harness_receives_the_worker_count(self) -> None:
         result = self.run_adapter(
             *self.base_arguments(

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from swebench_adapter_support import (
     ADAPTER,
@@ -13,6 +14,9 @@ from swebench_adapter_support import (
     AdapterTestCase,
     load_adapter_module,
 )
+
+sys.path.insert(0, str(REPOSITORY_ROOT / "scripts" / "eval"))
+from swebench_execution import container_name, preflight_container_name  # noqa: E402
 
 
 POST_36_SUBPROCESS_KEYWORDS = ("capture_output", "text")
@@ -365,6 +369,166 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         self.assertNotIn("--extra-tools", script)
         self.assertNotIn("--tools read", script)
         self.assertIn("--tools __semantic_search_preflight_probe__", script)
+
+    def test_a_preflight_name_that_collides_with_the_run_name_is_refused(self) -> None:
+        import swebench_preflight
+
+        instance_id = "alpha__one-1"
+        run_id = "run-preflight-collision"
+        run_name = container_name(instance_id, run_id)
+        run_dir = self.output / run_id / "preflight" / instance_id
+        args = mock.Mock(
+            docker=str(self.docker),
+            lunate_bin=str(self.lunate),
+            model="example/model",
+            keep=True,
+            timeout=5,
+            run_id=run_id,
+        )
+        with mock.patch.object(
+            swebench_preflight, "preflight_container_name", return_value=run_name
+        ):
+            result = swebench_preflight.run_preflight(
+                args, {"instance_id": instance_id}, run_dir, {}
+            )
+
+        self.assertIn(run_name, result["containerConflict"])
+        self.assertIn("collides with", result["containerConflict"])
+        report = json.loads((run_dir / "preflight-container.json").read_text(encoding="utf-8"))
+        self.assertFalse(report["owned"])
+        self.assertEqual(run_name, report["name"])
+        self.assertEqual(run_name, report["runContainerName"])
+
+    def test_a_preflight_container_owned_by_another_run_is_left_untouched(self) -> None:
+        home = self.on_home()
+        run_id = "run-preflight-live"
+        name = preflight_container_name("alpha__one-1", run_id)
+        calls = self.tmp / "docker-calls.jsonl"
+
+        result = self.run_adapter(
+            *self.base_arguments(
+                "--preflight",
+                "--instance",
+                "alpha__one-1",
+                "--run-id",
+                run_id,
+                "--lunate-home",
+                str(home),
+                "--env",
+                "FAKE_API_KEY",
+            ),
+            environment=self.adapter_environment(
+                FAKE_DOCKER_CONTAINERS=json.dumps({name: "other-live-id"}),
+                FAKE_DOCKER_CALLS=str(calls),
+            ),
+        )
+
+        self.assertEqual(1, result.returncode)
+        self.assertIn(name, result.stderr)
+        self.assertIn("other-live-id", result.stderr)
+        self.assertIn("left untouched", result.stderr)
+        entries = [
+            json.loads(line)
+            for line in calls.read_text(encoding="utf-8").splitlines()
+            if line
+        ]
+        self.assertEqual([], [entry for entry in entries if entry["kind"] in ("kill", "rm")])
+        report = json.loads(
+            (
+                self.run_root(run_id)
+                / "preflight"
+                / "alpha__one-1"
+                / "preflight-container.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertFalse(report["owned"])
+        self.assertEqual(name, report["name"])
+        self.assertEqual("other-live-id", report["containerId"])
+
+    def test_a_timed_out_preflight_kills_only_its_created_container_id(self) -> None:
+        home = self.on_home()
+        calls = self.tmp / "timeout-calls.jsonl"
+        script = self.tmp / "timeout-docker"
+        script.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json\n"
+            "import os\n"
+            "import sys\n"
+            "import time\n"
+            "from pathlib import Path\n"
+            "args = sys.argv[1:]\n"
+            "calls = Path(os.environ['FAKE_DOCKER_CALLS'])\n"
+            "def record(kind, arg=''):\n"
+            "    with calls.open('a', encoding='utf-8') as handle:\n"
+            "        handle.write(json.dumps({'kind': kind, 'args': args, 'arg': arg}) + '\\n')\n"
+            "if args[:1] == ['version']:\n"
+            "    print('25.0.0')\n"
+            "    sys.exit(0)\n"
+            "if args[:2] == ['image', 'inspect']:\n"
+            "    sys.exit(0)\n"
+            "if args[:2] == ['container', 'inspect']:\n"
+            "    print('No such container: ' + args[-1], file=sys.stderr)\n"
+            "    sys.exit(1)\n"
+            "if args[:1] == ['run']:\n"
+            "    record('run')\n"
+            "    Path(args[args.index('--cidfile') + 1]).write_text(\n"
+            "        'created-container-id\\n', encoding='utf-8'\n"
+            "    )\n"
+            "    time.sleep(5)\n"
+            "    sys.exit(0)\n"
+            "if args[:1] == ['kill']:\n"
+            "    record('kill', args[-1])\n"
+            "    sys.exit(0)\n"
+            "if args[:2] == ['rm', '-f']:\n"
+            "    record('rm', args[-1])\n"
+            "    sys.exit(0)\n"
+            "record('other')\n"
+            "sys.exit(64)\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        arguments = self.base_arguments(
+            "--preflight",
+            "--instance",
+            "alpha__one-1",
+            "--run-id",
+            "run-preflight-timeout",
+            "--lunate-home",
+            str(home),
+            "--env",
+            "FAKE_API_KEY",
+            "--timeout",
+            "1",
+        )
+        arguments[arguments.index("--docker") + 1] = str(script)
+
+        result = self.run_adapter(
+            *arguments,
+            environment=self.adapter_environment(FAKE_DOCKER_CALLS=str(calls)),
+        )
+
+        self.assertEqual(1, result.returncode, result.stderr)
+        entries = [
+            json.loads(line)
+            for line in calls.read_text(encoding="utf-8").splitlines()
+            if line
+        ]
+        kills = [entry for entry in entries if entry["kind"] == "kill"]
+        self.assertEqual(["created-container-id"], [entry["arg"] for entry in kills])
+        self.assertEqual([], [entry for entry in entries if entry["kind"] == "rm"])
+        name = preflight_container_name("alpha__one-1", "run-preflight-timeout")
+        self.assertNotIn(name, [entry["arg"] for entry in kills])
+        report = json.loads(
+            (
+                self.run_root("run-preflight-timeout")
+                / "preflight"
+                / "alpha__one-1"
+                / "preflight-container.json"
+            ).read_text(encoding="utf-8")
+        )
+        self.assertTrue(report["owned"])
+        self.assertEqual(name, report["name"])
+        self.assertEqual("created-container-id", report["containerId"])
 
     def test_a_tool_list_without_semantic_search_fails_before_the_sample(self) -> None:
         home = self.on_home()

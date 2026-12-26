@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Lunate.Ai;
 using Spectre.Console.Testing;
 
@@ -500,11 +501,10 @@ public sealed class CliTests
 
         Assert.Equal(0, exitCode);
         // The yolo warning is a startup warning: it opens the stream, before the run's events.
-        Assert.StartsWith(
-            """{"type":"warning","message":"--yolo""",
-            output.ToString(),
-            StringComparison.Ordinal
-        );
+        using JsonDocument warning = JsonDocument.Parse(output.ToString().Split('\n')[0]);
+        Assert.Equal("warning", warning.RootElement.GetProperty("type").GetString());
+        Assert.True(warning.RootElement.TryGetProperty("timestamp", out _));
+        Assert.Equal(PrintMode.YoloWarning, warning.RootElement.GetProperty("message").GetString());
         Assert.Contains(
             """{"type":"run_started","runId":""",
             output.ToString(),
@@ -629,11 +629,10 @@ public sealed class CliTests
 
         Assert.Equal(0, exitCode);
         // The yolo warning is a startup warning: it opens the stream, before the run's events.
-        Assert.StartsWith(
-            """{"type":"warning","message":"--yolo""",
-            output.ToString(),
-            StringComparison.Ordinal
-        );
+        using JsonDocument warning = JsonDocument.Parse(output.ToString().Split('\n')[0]);
+        Assert.Equal("warning", warning.RootElement.GetProperty("type").GetString());
+        Assert.True(warning.RootElement.TryGetProperty("timestamp", out _));
+        Assert.Equal(PrintMode.YoloWarning, warning.RootElement.GetProperty("message").GetString());
         Assert.Contains(
             """{"type":"run_started","runId":""",
             output.ToString(),

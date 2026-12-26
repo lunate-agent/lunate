@@ -197,14 +197,15 @@ params are exactly the JSON object one `--json` line carries, with `<kind>` nami
 
 ```json
 {"jsonrpc":"2.0","method":"event/run_started",
- "params":{"type":"run_started","runId":"run_1","sessionId":"s_20261110-090000-ab12"}}
+ "params":{"type":"run_started","runId":"run_1","timestamp":"2026-11-10T09:00:00.0000000Z","sessionId":"s_20261110-090000-ab12"}}
 {"jsonrpc":"2.0","method":"event/tool_call_result",
- "params":{"type":"tool_call_result","runId":"run_1","callId":"call_1","output":"wrote a.cs","isError":false}}
+ "params":{"type":"tool_call_result","runId":"run_1","timestamp":"2026-11-10T09:00:01.0000000Z","callId":"call_1","output":"wrote a.cs","isError":false}}
 ```
 
 The shape is the one [`docs/json-events.md`](json-events.md) documents — there is no second event
-model and no per-kind wire DTO. `type` and `runId` are always present; `sessionId` when the run has
-a session, `parentRunId` on a child run's events, `source` when it is not `core`. The host prices a
+model and no per-kind wire DTO. `type`, `runId` and `timestamp` are always present; `sessionId` when
+the run has a session, `parentRunId` on a child run's events, `source` when it is not `core`. The
+`timestamp` is the same ISO-8601 UTC stamp the `--json` line carries. The host prices a
 `usage_updated` record from the session catalog, so `event/usage_updated` carries the same numeric
 `costUsd` the `--json` line carries (and omits it for an unpriced record); the child never has to
 compute a price, and the wire package never needs the catalog.

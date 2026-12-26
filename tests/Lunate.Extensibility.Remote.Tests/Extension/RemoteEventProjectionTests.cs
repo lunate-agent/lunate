@@ -23,7 +23,11 @@ public sealed class RemoteEventProjectionTests
         Harness harness = Harness.Create(events: ["*"]);
         await harness.Extension.EnsureStartedAsync(Ct);
 
-        var started = new RunStarted("run_1") { SessionId = "s_1" };
+        var started = new RunStarted("run_1")
+        {
+            SessionId = "s_1",
+            Timestamp = new DateTimeOffset(2026, 10, 7, 8, 0, 0, TimeSpan.Zero),
+        };
         harness.Context.Stream.Publish(started);
         harness.Context.Stream.Publish(new RunFinished("run_1", "stop"));
 
@@ -48,6 +52,10 @@ public sealed class RemoteEventProjectionTests
         // The line, not a second model: the same stamped fields `--json` writes.
         Assert.Equal("run_started", received.Parameters!.Value.GetProperty("type").GetString());
         Assert.Equal("s_1", received.Parameters!.Value.GetProperty("sessionId").GetString());
+        Assert.Equal(
+            "2026-10-07T08:00:00.0000000Z",
+            received.Parameters!.Value.GetProperty("timestamp").GetString()
+        );
     }
 
     [Fact]

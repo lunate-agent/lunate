@@ -53,6 +53,16 @@ public sealed class AgentEventIdentityTests
         Assert.Equal("core", started.Source);
         Assert.Null(started.ParentRunId);
         Assert.Null(started.SessionId);
+        Assert.Null(started.Timestamp);
+    }
+
+    [Fact]
+    public void The_union_exposes_the_stamped_timestamp()
+    {
+        var timestamp = new DateTimeOffset(2026, 10, 7, 8, 0, 0, TimeSpan.Zero);
+        AgentEvent started = new RunStarted("run_1") { Timestamp = timestamp };
+
+        Assert.Equal(timestamp, started.Timestamp);
     }
 
     [Fact]
@@ -103,6 +113,93 @@ public sealed class AgentEventIdentityTests
 
         Assert.Equal("session_1", received[0].SessionId);
         Assert.Equal("session_2", received[1].SessionId);
+        Assert.All(received, agentEvent => Assert.NotNull(agentEvent.Timestamp));
+    }
+
+    [Fact]
+    public async Task The_channel_stamps_a_utc_timestamp_and_never_moves_backwards()
+    {
+        var clock = new MutableClock(
+            new DateTimeOffset(2026, 10, 7, 10, 0, 0, TimeSpan.FromHours(2))
+        );
+        var channel = new AgentEventChannel("session_1", clock);
+        channel.Emit(new RunStarted("run_1"));
+        clock.Set(new DateTimeOffset(2026, 10, 7, 9, 0, 0, TimeSpan.FromHours(2)));
+        channel.Emit(new RunFinished("run_1", StopReasons.Stop));
+        channel.Complete();
+
+        List<AgentEvent> received = [];
+        await foreach (
+            AgentEvent agentEvent in channel.ReadAllAsync(TestContext.Current.CancellationToken)
+        )
+        {
+            received.Add(agentEvent);
+        }
+
+        DateTimeOffset expected = new DateTimeOffset(2026, 10, 7, 8, 0, 0, TimeSpan.Zero);
+        Assert.Equal(expected, received[0].Timestamp);
+        Assert.Equal(expected, received[1].Timestamp);
+        Assert.Equal(TimeSpan.Zero, received[0].Timestamp!.Value.Offset);
+    }
+
+    [Fact]
+    public async Task Every_emitted_event_carries_a_non_decreasing_utc_timestamp()
+    {
+        var clock = new MutableClock(Start);
+        var client = new ScriptedChatClient().Enqueue(LoopScripts.Text("Done"), LoopScripts.Stop());
+        var harness = new AgentHarness(
+            client,
+            new ToolRegistry(),
+            new AgentHarnessOptions { TimeProvider = clock }
+        );
+
+        List<AgentEvent> events = await Run(harness);
+
+        Assert.NotEmpty(events);
+        DateTimeOffset previous = DateTimeOffset.MinValue;
+        foreach (AgentEvent agentEvent in events)
+        {
+            DateTimeOffset timestamp = agentEvent.Timestamp
+                ?? throw new InvalidOperationException($"{agentEvent.Kind.Name} has no timestamp.");
+            Assert.Equal(TimeSpan.Zero, timestamp.Offset);
+            Assert.True(timestamp >= previous, $"{agentEvent.Kind.Name} moved backwards");
+            previous = timestamp;
+        }
+    }
+
+    [Fact]
+    public async Task A_tool_calls_end_timestamp_follows_its_execution()
+    {
+        var clock = new MutableClock(Start);
+        ScriptedTool tool = ReadTool("contents");
+        tool.OnExecute = (_, _) =>
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            return new ToolResult("contents", IsError: false);
+        };
+        var client = new ScriptedChatClient()
+            .Enqueue(
+                LoopScripts.Call("call_1", "read", LoopScripts.Args(("path", "a.txt"))),
+                LoopScripts.ToolCalls()
+            )
+            .Enqueue(LoopScripts.Text("Done"), LoopScripts.Stop());
+        var harness = new AgentHarness(
+            client,
+            Registry(tool),
+            new AgentHarnessOptions { TimeProvider = clock }
+        );
+
+        List<AgentEvent> events = await Run(harness);
+
+        ToolCallStart start = Assert.Single(events.OfType<ToolCallStart>());
+        ToolCallEnd end = Assert.Single(events.OfType<ToolCallEnd>());
+        ToolCallResult result = Assert.Single(events.OfType<ToolCallResult>());
+        Assert.NotNull(start.Timestamp);
+        Assert.NotNull(end.Timestamp);
+        Assert.NotNull(result.Timestamp);
+        Assert.True(end.Timestamp > start.Timestamp);
+        Assert.True(end.Timestamp - start.Timestamp >= TimeSpan.FromSeconds(2));
+        Assert.True(result.Timestamp >= end.Timestamp);
     }
 
     [Fact]
@@ -134,4 +231,34 @@ public sealed class AgentEventIdentityTests
             RunFinished => "finished",
             _ => null,
         };
+
+    private sealed class MutableClock(DateTimeOffset now) : TimeProvider
+    {
+        private readonly object _gate = new();
+        private DateTimeOffset _now = now;
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            lock (_gate)
+            {
+                return _now;
+            }
+        }
+
+        public void Set(DateTimeOffset now)
+        {
+            lock (_gate)
+            {
+                _now = now;
+            }
+        }
+
+        public void Advance(TimeSpan by)
+        {
+            lock (_gate)
+            {
+                _now += by;
+            }
+        }
+    }
 }

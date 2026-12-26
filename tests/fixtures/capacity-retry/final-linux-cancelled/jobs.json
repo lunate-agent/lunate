@@ -1,0 +1,67 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": "501",
+      "name": "verify (macos-latest, 1/2)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:00:00Z",
+      "runner_id": 551,
+      "runner_name": "GitHub Actions 51",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "502",
+      "name": "verify (ubuntu-latest, 2/4)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:00:00Z",
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": "503",
+      "name": "verify (windows-latest, 1/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T14:59:00Z",
+      "runner_id": 553,
+      "runner_name": "GitHub Actions 53",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "504",
+      "name": "ci-ok",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:01:00Z",
+      "runner_id": 554,
+      "runner_name": "GitHub Actions 54",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    }
+  ]
+}

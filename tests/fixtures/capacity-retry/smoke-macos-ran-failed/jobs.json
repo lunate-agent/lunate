@@ -1,0 +1,73 @@
+{
+  "total_count": 4,
+  "jobs": [
+    {
+      "id": "701",
+      "name": "smoke (ubuntu-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T16:00:00Z",
+      "runner_id": 771,
+      "runner_name": "GitHub Actions 71",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "702",
+      "name": "smoke (macos-latest)",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T16:02:00Z",
+      "runner_id": 772,
+      "runner_name": "GitHub Actions 72",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "703",
+      "name": "smoke (windows-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T16:01:00Z",
+      "runner_id": 773,
+      "runner_name": "GitHub Actions 73",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "704",
+      "name": "smoke-gate",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T16:03:00Z",
+      "runner_id": 774,
+      "runner_name": "GitHub Actions 74",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    }
+  ]
+}

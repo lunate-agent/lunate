@@ -39,7 +39,9 @@ from swebench_run_support import (
     arm_id,
     arm_infrastructure_failures,
     arm_instance_spend,
+    arm_limits,
     arm_print_overlay,
+    arm_prompt_class,
     arm_tool,
     arm_tools,
     arm_tools_flag,
@@ -58,6 +60,7 @@ from swebench_run_support import (
     per_resolved_metrics,
     print_overlay_gate,
     print_overlay_home_files,
+    prompt_class_home_files,
     provider_preset,
     render_markdown,
     semantic_search_enabled,
@@ -482,6 +485,7 @@ def adapter_command(
     output_dir: Path,
     lunate_home: str | None = None,
 ) -> list[str]:
+    limits = arm_limits(definition, model)
     command = [
         sys.executable,
         str(Path(definition["_adapter"]).resolve()),
@@ -508,11 +512,13 @@ def adapter_command(
         "--max-cost",
         f"{remaining:.4f}",
         "--max-time",
-        str(definition["limits"]["maxTimeSeconds"]),
+        str(limits["maxTimeSeconds"]),
+        "--max-steps",
+        str(limits["maxSteps"]),
         "--max-workers",
         "1",
         "--timeout",
-        str(definition["instanceTimeoutSeconds"]),
+        str(limits["instanceTimeoutSeconds"]),
     ]
     if lunate_home is None:
         lunate_home = definition.get("_lunate_home")
@@ -571,6 +577,11 @@ def write_local_home(work_root: Path, model: dict) -> Path:
     return write_home(work_root, model, local_home_files(model))
 
 
+def write_prompt_class_home(work_root: Path, model: dict) -> Path:
+    """Render a prompt-class arm's prepared home: the class on the chat profile."""
+    return write_home(work_root, model, prompt_class_home_files(model))
+
+
 def arm_home(work_root: Path, model: dict) -> Path | None:
     """The prepared home an arm needs, or None for the arms that run at the product defaults."""
     if is_local_arm(model):
@@ -579,6 +590,8 @@ def arm_home(work_root: Path, model: dict) -> Path | None:
         return write_decision_home(work_root, model)
     if semantic_search_enabled(model):
         return write_semantic_search_home(work_root, model)
+    if arm_prompt_class(model):
+        return write_prompt_class_home(work_root, model)
     if arm_print_overlay(model):
         return write_print_overlay_home(work_root, model)
     return None
@@ -644,6 +657,7 @@ def read_lunate_row(
         "framing": arm_framing(model),
         "tools": arm_tools(model),
         "printOverlay": arm_print_overlay(model),
+        "promptClass": arm_prompt_class(model),
         "seconds": elapsed_seconds(instance.get("startedAt"), instance.get("finishedAt")),
         "lunateVersion": instance.get("lunateVersion"),
         "inputTokens": totals["inputTokens"],
@@ -828,6 +842,7 @@ def run_arm(
         arm_summary["framing"] = arm_framing(model)
         arm_summary["tools"] = arm_tools(model)
         arm_summary["printOverlay"] = arm_print_overlay(model)
+        arm_summary["promptClass"] = arm_prompt_class(model)
         if semantic_search_enabled(model):
             arm_summary["semanticSearch"] = "on"
             arm_summary["embeddingsModel"] = embeddings_model_id(model)

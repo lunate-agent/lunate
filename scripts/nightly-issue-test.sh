@@ -13,11 +13,11 @@
 #
 # The capacity cases (#923) cover the red the gate cannot report: a run whose red jobs were cancelled
 # before a single step started, because GitHub never acquired a hosted runner for them. A leg that never
-# started is never filed and never commented on -- the remedy is a rerun (#922) -- so attempt one names
-# the abandoned legs in the run summary and defers to the retry
-# (`.github/workflows/ci-capacity-retry.yml`), and the attempt the retry budget does not cover says the
-# rerun is the remedy and exits clean. The aggregate `ci-ok` and this reporter are derived results and
-# are never named as abandoned legs.
+# started is never filed and never commented on -- the remedy is a rerun (#922) -- so the attempts below
+# the three-retry capacity budget name the abandoned legs in the run summary and defer to the retry
+# (`.github/workflows/ci-capacity-retry.yml`, two hours apart), and the attempt the budget does not cover
+# says the rerun is the remedy and exits clean. The aggregate `ci-ok` and this reporter are derived
+# results and are never named as abandoned legs.
 #
 # The flake cases (#1072) cover the other half: a red job that ran is rerun once before anything is
 # filed. Attempt one files no card, names the red jobs in the summary and defers to
@@ -499,7 +499,7 @@ _expect_stderr "the run says no hosted runner was acquired" "no hosted runner wa
 _expect_stderr "the run defers to the capacity retry" "deferring to the capacity retry"
 _expect_summary "the summary names the first abandoned leg" "verify (macos-latest, 1/2)"
 _expect_summary "the summary names the perf leg" "perf (macos-latest)"
-_expect_summary "the summary says the run is retried" "retried once"
+_expect_summary "the summary says the run is retried" "retried up to three times"
 # The aggregate and the reporter failed because a leg did not succeed; neither is an abandoned leg.
 _expect_no_summary "the aggregate is not named as an abandoned leg" "ci-ok"
 _expect_no_summary "the reporter is not named as an abandoned leg" "red-main-issue"
@@ -507,6 +507,17 @@ _expect_no_summary "a green leg is not named in the summary" "verify (macos-late
 # The capacity path is its own: the flake retry never touches a red no runner reached.
 _expect_no_summary "a capacity red is not deferred to the flake retry" "ci-flake-retry.yml"
 _expect_no_stderr "a capacity red is not deferred to the flake rerun" "deferring to the flake rerun"
+
+# Attempts two and three are still below the capacity budget of three retries, so the run defers again
+# rather than spending the budget before the third retry has happened.
+for CASE_ATTEMPT in 2 3; do
+    _defaults
+    _run "a capacity red at attempt ${CASE_ATTEMPT} still defers" 1 "$CAPACITY_JOBS"
+    _expect_no_gh "the attempt-${CASE_ATTEMPT} capacity red opens no card" "issue create"
+    _expect_no_gh "the attempt-${CASE_ATTEMPT} capacity red comments on nothing" "issue comment"
+    _expect_stderr "the attempt-${CASE_ATTEMPT} capacity red defers" "deferring to the capacity retry"
+    _expect_summary "the summary names the longer capacity retry" "retried up to three times"
+done
 
 # An open card for such a leg gets no comment either: a leg that never started is not an event a card
 # reports on, and the retry is already the answer (#922).
@@ -516,11 +527,12 @@ _run "a capacity red comments on no open card" 1 "$CAPACITY_JOBS" "42"
 _expect_no_gh "an open card is not commented on for a leg that never started" "issue comment"
 _expect_no_gh "an open card is not duplicated" "issue create"
 
-# The attempt the retry budget does not cover: the run says the retry is spent and names the rerun, and
-# still files nothing, because a runner shortage is not a code failure to triage.
+# The attempt the capacity budget does not cover: the fourth attempt is the last, so the run says the
+# retry is spent and names the rerun, and still files nothing, because a runner shortage is not a code
+# failure to triage.
 _defaults
-CASE_ATTEMPT=2
-_run "a capacity red that survives the retry names the rerun and files nothing" 0 "$CAPACITY_JOBS"
+CASE_ATTEMPT=4
+_run "a capacity red that survives the retries names the rerun and files nothing" 0 "$CAPACITY_JOBS"
 _expect_no_gh "the spent retry files no card" "issue create"
 _expect_no_gh "the spent retry comments on nothing" "issue comment"
 _expect_stderr "the run says the retry is spent" "the capacity retry is spent"

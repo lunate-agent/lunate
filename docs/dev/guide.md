@@ -301,6 +301,8 @@ Events are our own type, named and sequenced like AG-UI's so that the TUI, ACP a
 | Extension: `UsageUpdated`, `Retrying`, `CompactionApplied`, `StepLimitReached` | Custom | Not sent, logged | Footer, notices |
 | Extension: `TodoUpdated` | Custom | Not sent, logged | Live todo block |
 
+Every event also carries a UTC `timestamp` stamped centrally by the event channel, so the `--json`
+stream is comparable with the session record and a tool call's start and end bracket its execution.
 The harness exposes them as `IAsyncEnumerable<AgentEvent>` from `AgentHarness.RunAsync(userInput, ct)`.
 
 **The loop, one turn**

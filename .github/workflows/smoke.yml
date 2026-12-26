@@ -252,3 +252,37 @@ jobs:
           grep -q "^package: $LUNATE_EXTENSION_PACKAGE " <<<"$out"
           "$LUNATE" packages --verify
           "$LUNATE" uninstall "$LUNATE_EXTENSION_PACKAGE"
+
+  smoke-gate:
+    name: smoke-gate
+    needs: [smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Read the run's jobs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp \
+            "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100&filter=all" \
+            >"${RUNNER_TEMP}/smoke-jobs.json"
+
+      - name: Decide whether the smoke completed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 scripts/smoke-gate \
+            --jobs-json "${RUNNER_TEMP}/smoke-jobs.json" \
+            --attempt "${GITHUB_RUN_ATTEMPT}" \
+            --attempts-spent "${GITHUB_RUN_ATTEMPT}"

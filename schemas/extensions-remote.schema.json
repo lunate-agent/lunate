@@ -1204,6 +1204,10 @@
         "runId": {
           "type": "string"
         },
+        "timestamp": {
+          "type": "string",
+          "description": "ISO-8601 UTC event timestamp (7 fractional digits, Z)"
+        },
         "sessionId": {
           "type": [
             "string",
@@ -1222,7 +1226,8 @@
       },
       "required": [
         "type",
-        "runId"
+        "runId",
+        "timestamp"
       ]
     }
   }

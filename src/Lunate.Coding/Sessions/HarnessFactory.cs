@@ -400,25 +400,33 @@ internal static class HarnessFactory
     internal static Session CreateSession(
         string directory,
         Workspace workspace,
-        string? sessionId = null
-    ) =>
-        SessionProvisioning.Create(directory, provisional =>
-            sessionId is null
-                ? Session.Create(
-                    provisional,
-                    workspace.WorktreeRoot,
-                    workspace.GitCommonDir,
-                    workspace.WorktreeRoot
-                )
-                : Session.Create(
-                    provisional,
-                    workspace.WorktreeRoot,
-                    workspace.GitCommonDir,
-                    workspace.WorktreeRoot,
-                    sessionId,
-                    TimeProvider.System
-                )
+        string? sessionId = null,
+        TimeProvider? timeProvider = null
+    )
+    {
+        TimeProvider clock = timeProvider ?? TimeProvider.System;
+        return SessionProvisioning.Create(
+            directory,
+            provisional =>
+                sessionId is null
+                    ? Session.Create(
+                        provisional,
+                        workspace.WorktreeRoot,
+                        workspace.GitCommonDir,
+                        workspace.WorktreeRoot,
+                        clock
+                    )
+                    : Session.Create(
+                        provisional,
+                        workspace.WorktreeRoot,
+                        workspace.GitCommonDir,
+                        workspace.WorktreeRoot,
+                        sessionId,
+                        clock
+                    ),
+            clock
         );
+    }
 
     /// <summary>
     /// Loads the model catalog with the stored custom providers layered over the files, so

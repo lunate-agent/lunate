@@ -1,0 +1,116 @@
+{
+  "schemaVersion": 1,
+  "dataset": "SWE-bench/SWE-bench_Verified",
+  "split": "test",
+  "selection": "The fixed 100-instance sample: every 5th instance id in lexicographic order of the 500-instance Verified test split (indices 0, 5, 10, ..., 495), the committed eval/swebench/instances.txt.",
+  "instancesFile": "instances.txt",
+  "models": [
+    {
+      "arm": "lunate-base-gpt-6-luna",
+      "tool": "lunate",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "note": "The Lunate base arm on the frontier model: the product's standard prompt, all tools and no prepared home."
+    },
+    {
+      "arm": "lunate-base-budget",
+      "tool": "lunate",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "note": "The Lunate base arm on the budget model: the product's standard prompt, all tools and no prepared home."
+    },
+    {
+      "arm": "lunate-small-class-gpt-6-luna",
+      "tool": "lunate",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "promptClass": "small",
+      "note": "The Lunate base arm on the frontier model with the product's small prompt class selected in the prepared home's chat profile (profiles.bench-chat.promptClass: small), not by a harness flag."
+    },
+    {
+      "arm": "lunate-small-class-budget",
+      "tool": "lunate",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "semanticSearch": "off",
+      "promptClass": "small",
+      "note": "The Lunate base arm on the budget model with the product's small prompt class selected in the prepared home's chat profile (profiles.bench-chat.promptClass: small), not by a harness flag."
+    },
+    {
+      "arm": "mini-swe-agent-gpt-6-luna",
+      "tool": "mini-swe-agent",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "pricing": {"input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125},
+      "note": "The mini-swe-agent baseline on the frontier model, on the same 50-step ceiling, cost cap and instance timeout as every other M1 arm. The committed registry omits the opencode-go alias, so the definition pins the rate the arm bills at."
+    },
+    {
+      "arm": "mini-swe-agent-budget",
+      "tool": "mini-swe-agent",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "note": "The mini-swe-agent baseline on the budget model, on the same 50-step ceiling, cost cap and instance timeout as every other M1 arm."
+    },
+    {
+      "arm": "freehand-gpt-6-luna",
+      "tool": "freehand",
+      "tier": "frontier",
+      "id": "opencode-go/gpt-6-luna",
+      "credential": "OPENCODE_GO_API_KEY",
+      "note": "The FreeHand baseline on the frontier model, on the same 50-step ceiling (its effective max_turns), cost cap and instance timeout as every other M1 arm. Its commit and version stay single-sourced from eval/swebench/freehand.json."
+    },
+    {
+      "arm": "freehand-budget",
+      "tool": "freehand",
+      "tier": "budget",
+      "id": "opencode-go/deepseek-v4.1-flash",
+      "credential": "OPENCODE_GO_API_KEY",
+      "note": "The FreeHand baseline on the budget model, on the same 50-step ceiling (its effective max_turns), cost cap and instance timeout as every other M1 arm. Its commit and version stay single-sourced from eval/swebench/freehand.json."
+    }
+  ],
+  "limits": {
+    "maxSteps": 50,
+    "maxCostUsd": 7.5,
+    "maxTimeSeconds": 1800,
+    "instanceTimeoutSeconds": 1800
+  },
+  "evaluationWorkers": 2,
+  "providerBalance": {
+    "opencode-go": {"url": "https://opencode.ai/inference/go/v1/usage", "kind": "quota"}
+  },
+  "baseline": {
+    "tool": "mini-swe-agent",
+    "version": "2.4.6",
+    "priceRegistry": "litellm-models.json",
+    "command": "mini-extra",
+    "models": {
+      "opencode-go/gpt-6-luna": "opencode_go/gpt-6-luna",
+      "opencode-go/deepseek-v4.1-flash": "opencode_go/deepseek-v4.1-flash"
+    },
+    "env": {
+      "opencode-go/gpt-6-luna": {
+        "OPENCODE_GO_API_KEY": "OPENCODE_GO_API_KEY",
+        "OPENAI_API_BASE": "https://opencode.ai/inference/go/openai/v1",
+        "OPENAI_API_KEY": "OPENCODE_GO_API_KEY"
+      },
+      "opencode-go/deepseek-v4.1-flash": {
+        "OPENCODE_GO_API_KEY": "OPENCODE_GO_API_KEY",
+        "OPENAI_API_BASE": "https://opencode.ai/inference/go/openai/v1",
+        "OPENAI_API_KEY": "OPENCODE_GO_API_KEY"
+      }
+    },
+    "apiBase": {
+      "opencode-go/gpt-6-luna": "https://opencode.ai/inference/go/openai/v1",
+      "opencode-go/deepseek-v4.1-flash": "https://opencode.ai/inference/go/openai/v1"
+    }
+  }
+}

@@ -147,6 +147,12 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="pass --max-time to Lunate so one instance cannot run past this wall clock",
     )
     parser.add_argument(
+        "--max-steps",
+        type=int,
+        metavar="N",
+        help="pass --max-steps to Lunate so one run cannot exceed N model calls",
+    )
+    parser.add_argument(
         "--max-workers",
         type=int,
         default=1,
@@ -222,6 +228,9 @@ def preflight_failure(result: dict, preflight_dir: Path) -> str | None:
     own error or empty result is passed through so an HTTP 400 or #1081's chunk failure is visible
     before spend.
     """
+    conflict = result.get("containerConflict")
+    if conflict:
+        return str(conflict)
     probes = result.get("probes") or {}
     binding = probes.get("binding") or {}
     binding_log = read_probe_text(preflight_dir, str(binding.get("logPath", "")))
@@ -321,6 +330,7 @@ def execute(args: argparse.Namespace) -> int:
         "evaluate": evaluate_mode,
         "maxCostUsd": args.max_cost,
         "maxTimeSeconds": args.max_time,
+        "maxSteps": args.max_steps,
         "maxWorkers": args.max_workers,
         "lunateHome": args.lunate_home,
         "framing": args.framing,

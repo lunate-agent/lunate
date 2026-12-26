@@ -522,9 +522,12 @@ require was skipped, so renaming, adding, or removing a matrix leg cannot silent
 coverage. The repository ruleset SHALL require the aggregate check for `main` — a one-time maintainer
 configuration outside the workflow's control. The aggregate SHALL report a result on every pull
 request: the workflow SHALL NOT apply path filters to pull-request events. A required job that is
-skipped or cancelled SHALL NOT count as success, a job that ran although the event and profile did
-not require it SHALL fail the aggregate, and a run whose profile cannot be read SHALL fail rather
-than pass.
+skipped or cancelled SHALL NOT count as success, except that once the three retries are spent (attempt four)
+a macOS leg that never acquired a runner SHALL count as **not run** rather than failed: the
+aggregate SHALL pass and carry the `not run (runner capacity)` note. A macOS leg that ran and failed
+SHALL still fail whatever the retry count, and a cancelled Linux or Windows leg SHALL still fail. A
+job that ran although the event and profile did not require it SHALL fail the aggregate, and a run
+whose profile cannot be read SHALL fail rather than pass.
 
 The required job set SHALL follow the event. A pull request SHALL require `plan`, `changes`, the
 changelog fragment guard, the platform checks (full profile) or the documentation profile (docs
@@ -733,6 +736,30 @@ NOT feed a push's verdict, because a shared runner varies by a few percent.
 - **WHEN** the aggregate check runs
 - **THEN** it decides from that run's required jobs exactly as before, not through the pull-request API path
 
+#### Scenario: A never-acquired macOS leg passes the aggregate after the capacity budget
+
+- **GIVEN** a completed fourth-attempt run whose only red job is `verify (macos-latest, 1/2)` concluded `cancelled` with `runner_name` empty and zero steps, while every other required job succeeded
+- **WHEN** the aggregate check runs
+- **THEN** it passes and carries the `not run (runner capacity)` note
+
+#### Scenario: A macOS leg that ran and failed still fails the aggregate
+
+- **GIVEN** a run whose `perf (macos-latest)` or `verify (macos-latest, 1/2)` job has a runner name, executed steps and conclusion `failure`, at any retry count
+- **WHEN** the aggregate check runs
+- **THEN** it fails and carries no capacity note
+
+#### Scenario: A cancelled non-macOS leg still fails the aggregate
+
+- **GIVEN** a fourth-attempt run whose `verify (windows-latest, 2/4)` or `verify (ubuntu-latest, 2/4)` job concluded `cancelled` with an empty runner name and zero steps
+- **WHEN** the aggregate check runs
+- **THEN** it fails, because only a never-acquired macOS leg counts as not run
+
+#### Scenario: A never-acquired macOS leg stays red before the capacity budget is spent
+
+- **GIVEN** an early-attempt run whose only red job is a macOS leg that never acquired a runner
+- **WHEN** the aggregate check runs before the three retries are spent (attempts one to three)
+- **THEN** it fails so the scheduled capacity retry can rerun the run
+
 ### Requirement: Fixture restores in the gate are bounded and honest
 
 The test suite's fixture restores SHALL restore XML solutions (`.slnx`) only and SHALL refuse a
@@ -839,25 +866,27 @@ naming the failing job and the run link, or comment on the already-open issue fo
 filing a duplicate. The reporter SHALL key the duplicate check on the job's title, so a week of red runs
 for the same failing job is one open card. A green run SHALL file nothing.
 
-The reporter SHALL NOT file a card for a red run's first attempt: the run's failed jobs SHALL be rerun once
+The reporter SHALL NOT file a card for a flake red at its first attempt: the run's failed jobs SHALL be rerun once
 first, and a card SHALL be filed only for a job that is red again in that rerun. Such a card's body SHALL
 name both runs — the first red attempt and the rerun — beside the failing job. A job that was red in the
 first attempt and not red in the rerun SHALL file no card; when an issue for that job is already open, the
 reporter SHALL comment on it with what happened at both attempts instead, and SHALL never open a second
 card for that leg. The reporter SHALL read the run's jobs across attempts, so the first attempt's reds and
 the rerun's are in the document it decides from, and SHALL read a document that carries no attempt
-information as one attempt.
+information as one attempt. A capacity red follows the capacity-retry budget below instead of this single
+flake rerun.
 
 A job that never started is not a red job of the repository's build or tests: a job whose conclusion is
-`cancelled`, whose `runner_id` is `0` and whose `steps` list is present and empty was never acquired by a
-runner, so the reporter SHALL treat it as not red, file no card and post no comment for it on the
-strength of this requirement, and SHALL name it, with the run link, in the run's own log and job summary,
-so the red run is still visible even when another job of the same run files. All three conditions SHALL
-hold, because each alone is ambiguous: a job cancelled by a superseding run also has no steps, and a
-started job can still report `runner_id: 0`. The rule SHALL NOT cover a job that ran and did not pass: a
-`cancelled` job that reached at least one step, a `failure`, a `timed_out` and every other red conclusion
-SHALL still file, and a job whose `steps` list or `runner_id` is missing or unreadable SHALL be treated as
-red, so the rule fails closed instead of passing on a document it cannot read.
+`cancelled`, whose `steps` list is present and empty, and whose `runner_id` is `0` or whose `runner_name`
+is present and empty was never acquired by a runner, so the reporter SHALL treat it as not red, file no
+card and post no comment for it on the strength of this requirement, and SHALL name it, with the run link,
+in the run's own log and job summary, so the red run is still visible even when another job of the same
+run files. All conditions SHALL hold, because each alone is ambiguous: a job cancelled by a superseding
+run also has no steps, and a started job can still report `runner_id: 0`. The rule SHALL NOT cover a job
+that ran and did not pass: a `cancelled` job that reached at least one step, a `failure`, a `timed_out`
+and every other red conclusion SHALL still file, and a job whose `steps` list is missing, or whose runner
+identity is absent in both fields or unreadable, SHALL be treated as red, so the rule fails closed instead
+of passing on a document it cannot read.
 
 The two jobs whose result is derived from the others' results — the `ci-ok` aggregate and this
 reporter — SHALL NOT be opened as a card or commented on when the run also holds a red job that ran and is
@@ -876,27 +905,38 @@ be produced for them as part of a capacity red. One red job that ran and is neit
 the run an ordinary red.
 
 The reporter SHALL NOT open a card for a capacity red, in any attempt: it SHALL record the abandoned jobs
-and what it saw in the run's job summary, SHALL fail while the retry budget is unspent, because the retry
-reruns only failed jobs and the reporter has to be one of them to observe the retry, and SHALL succeed at
-the budget with the summary naming the rerun as the remedy. The pipeline SHALL retry a capacity red's
-failed jobs once, from a workflow triggered when the run completes, because a run cannot rerun itself
-while it is in progress, and the retry SHALL be limited to a `push` to `main` and the nightly, the events
-that run the full matrix and that this requirement reports on. The budget SHALL be one retry: a run at
-its second attempt SHALL NOT be retried again, so a runner shortage costs one extra attempt rather than a
-loop. A red job that ran SHALL NEVER be retried this way, so no failure that executed is retried away.
+and what it saw in the run's job summary, SHALL fail while the capacity retry budget is unspent, because
+the retry reruns only failed jobs and the reporter has to be one of them to observe the retry, and SHALL
+succeed at the budget with the summary naming the rerun as the remedy. The pipeline SHALL retry a capacity
+red's failed jobs up to three retries (four attempts in all), two hours apart, through a scheduled re-check that reads recent
+completed CI and release-smoke runs and their jobs, because GitHub has no native delayed rerun and a
+two-hour gap cannot be a sleep inside a job. The attempt count SHALL be held in GitHub's `run_attempt` on
+the run, and a retry SHALL start only after at least two hours since the prior attempt's jobs completed.
+The retry SHALL be limited to a `push` to `main`, the nightly, and release smoke dispatches from the
+events that run the full matrix and that this requirement reports on. The budget SHALL be three retries after
+the initial run: the fourth attempt SHALL be the last, and a run at its fourth attempt SHALL NOT be
+retried again, so a runner shortage costs at most three extra attempts rather than a loop. A red job that ran SHALL NEVER be retried
+this way, so no failure that executed is retried away.
+
+Once the three retries are spent (attempt four), a macOS leg whose job never acquired a runner SHALL count
+as **not run**, not failed: `ci-ok` and the release smoke gate SHALL pass, carrying the
+`not run (runner capacity)` note, and the release record SHALL read `macOS smoke not run: capacity` instead
+of `smoke: blocked`. A macOS leg that ran and failed SHALL still block, whatever the retry count, and a
+cancelled Linux or Windows leg SHALL still fail, because those are the branch's problem rather than a
+runner supply gap.
 
 A red run with at least one job that ran and did not pass SHALL be a flake red, and the pipeline SHALL
-rerun its failed jobs once, from a workflow triggered when the run completes, under the same events and
-budget as the capacity retry, because a runner flake and an infrastructure hiccup are cleared by a rerun
-far more often than by a change in this repository. The flake retry's decision SHALL be the complement of
-the capacity-retry decision, so the two are disjoint and one run is retried at most once: a capacity red
-SHALL be retried by the capacity retry and SHALL NOT be retried by the flake retry, and a flake red SHALL
-be retried by the flake retry and SHALL NOT be retried by the capacity retry. The reporter SHALL NOT open
-a card for a flake red at the first attempt: it SHALL record the red jobs and what it saw in the run's job
-summary, SHALL fail while the retry budget is unspent — because the retry reruns only failed jobs, and the
-reporter has to be one of them to observe the rerun — and at the budget SHALL file the cards the rerun's
-reds call for. A failed job that ran SHALL NEVER be filed before its rerun, so no executed failure is
-reported until a rerun has had the chance to clear it.
+rerun its failed jobs once, from a workflow triggered when the run completes, on a `push` to `main` and
+the nightly with its own budget of one rerun, because a runner flake and an infrastructure hiccup are
+cleared by a rerun far more often than by a change in this repository. The flake retry's decision SHALL be
+the complement of the capacity-retry decision, so the two are disjoint and a run is retried by at most one
+of them: a capacity red SHALL be retried only by the capacity retry and SHALL NOT be retried by the flake
+retry, and a flake red SHALL be retried only by the flake retry and SHALL NOT be retried by the capacity
+retry. The reporter SHALL NOT open a card for a flake red at the first attempt: it SHALL record the red
+jobs and what it saw in the run's job summary, SHALL fail while its rerun budget is unspent — because the
+retry reruns only failed jobs, and the reporter has to be one of them to observe the rerun — and at that
+budget SHALL file the cards the rerun's reds call for. A failed job that ran SHALL NEVER be filed before
+its rerun, so no executed failure is reported until a rerun has had the chance to clear it.
 
 The issue SHALL be placed in the lowest-numbered open milestone whose title is a version
 (`MAJOR.MINOR.PATCH`), read from the GitHub API so the rule works on a GitHub runner from repository
@@ -968,7 +1008,7 @@ parks on a person.
 
 - **GIVEN** a red `push` run on `main` at its first attempt
 - **WHEN** the reporter and both retry decisions run
-- **THEN** a capacity red is retried only by the capacity retry, a red with a job that ran is retried only by the flake retry, and a run at its second attempt is retried by neither
+- **THEN** a capacity red is handled only by the capacity retry, a red with a job that ran is handled only by the flake retry, the flake retry reruns no run at its second attempt, and the capacity retry stops at its fourth attempt
 
 #### Scenario: A job no runner ever acquired files nothing (#922)
 
@@ -1016,13 +1056,37 @@ parks on a person.
 
 - **GIVEN** a `push` run on `main` in which `verify (macos-latest, 1/2)` and `perf (macos-latest)` were cancelled before any step started, and every job that ran succeeded
 - **WHEN** the reporter runs at the run's first attempt
-- **THEN** it opens no card, names the abandoned legs in the run's job summary, and the run's failed jobs are retried once by the capacity retry
+- **THEN** it opens no card, names the abandoned legs in the run's job summary, and the run's failed jobs are retried by the capacity retry after two hours
+
+#### Scenario: A capacity retry waits two hours and the third attempt is last
+
+- **GIVEN** a capacity red at attempt one, two or three whose last job completed less than two hours ago, and a capacity red at attempt four
+- **WHEN** the retry decision and scheduled re-check run
+- **THEN** the early run is not yet retried, a capacity red at attempt one, two or three whose last attempt completed over two hours ago is retried, and the fourth attempt is never retried again
+
+#### Scenario: A leg that ran is never retried by the capacity retry
+
+- **GIVEN** a red run whose jobs document contains any red job that executed steps, at any attempt count
+- **WHEN** the capacity retry decision runs
+- **THEN** it stops and the run is never rerun by the capacity retry
 
 #### Scenario: A capacity red that survives the retry names the rerun and files nothing
 
-- **GIVEN** the retry of that run in which the same legs were cancelled before any step started
-- **WHEN** the reporter runs at the second attempt
+- **GIVEN** the fourth attempt of that run in which the same legs were cancelled before any step started
+- **WHEN** the reporter runs at the fourth attempt
 - **THEN** it opens and comments on no card, and the run's job summary says the retry is spent and that a rerun is the remedy
+
+#### Scenario: A never-acquired macOS leg counts as not run at the spent budget
+
+- **GIVEN** a fourth-attempt run whose only red job is a macOS job concluded `cancelled` with `runner_name` empty and zero steps, and a smoke run in the same shape
+- **WHEN** `ci-ok` and the smoke gate run
+- **THEN** both pass carrying the `not run (runner capacity)` note and the release record reads `macOS smoke not run: capacity`
+
+#### Scenario: A macOS leg that ran and failed still blocks at any retry count
+
+- **GIVEN** a run whose macOS job has a runner name, executed steps and conclusion `failure`, at any attempt count
+- **WHEN** `ci-ok` and the smoke gate run
+- **THEN** both fail and carry no capacity note
 
 #### Scenario: The derived jobs are never named as abandoned legs
 

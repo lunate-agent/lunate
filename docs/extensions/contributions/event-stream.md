@@ -94,7 +94,7 @@ A single-file extension declares the same list with `#:event <kind>`, or `#:even
 An out-of-process extension observes the same stream over the wire, at parity with an in-process
 one: one subscription, no interception, the same records. The manifest's `events` declaration is
 negotiated in `initialize` and the host sends `event/<kind>` notifications whose params are the same
-JSON object `--json` writes; see [the remote wire](../../extensions-remote.md#events).
+JSON object `--json` writes, timestamp included; see [the remote wire](../../extensions-remote.md#events).
 
 - **Declare what you accept.** The child's `initialize` answer carries `events` — the kinds it
   accepts, or `["*"]`. Only the manifest's kinds the child accepts are sent.

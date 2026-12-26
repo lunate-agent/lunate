@@ -451,9 +451,10 @@ docs_profile() {
   step "doc-search eval"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_doc_search.py"
 
-  # A run whose red jobs never acquired a runner is retried once instead of being filed as a code
-  # failure: the workflow wiring and the reporter's deferral decision (#923). A red that ran is rerun
-  # once before it is filed, by a workflow whose decision is the capacity decision's complement (#1072).
+  # A run whose red jobs never acquired a runner is retried up to three times, two hours apart,
+  # and a never-acquired macOS leg counts as not run at the spent budget: the workflow wiring, gates
+  # and reporter deferral decision (#923, #1230). A red that ran is rerun once before it is filed, by
+  # a workflow whose decision is the capacity decision's complement (#1072).
   step "the runner-capacity retry"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_capacity_retry.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_flake_retry.py"
@@ -628,8 +629,9 @@ platform_checks() {
   python3 "${SCRIPT_DIR}/../tests/scripts/test_release_workflow.py"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_release_contract.py"
 
-  # The wiring test for .github/workflows/ci-capacity-retry.yml and the reporter's deferral: a run whose
-  # legs never acquired a runner is retried once instead of being filed as a code failure (#923).
+  # The wiring test for .github/workflows/ci-capacity-retry.yml, the gates and the reporter's deferral:
+  # a run whose legs never acquired a runner is retried up to three times, two hours apart, and a
+  # never-acquired macOS leg counts as not run at the spent budget (#923, #1230).
   step "the runner-capacity retry"
   python3 "${SCRIPT_DIR}/../tests/scripts/test_ci_capacity_retry.py"
   # And the flake half (#1072): a red run that ran is rerun once before it is filed, by a workflow whose

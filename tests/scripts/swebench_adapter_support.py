@@ -56,6 +56,15 @@ def record(kind, image, detail=""):
 if args[:1] == ["version"]:
     print("25.0.0")
     sys.exit(0)
+if args[:2] == ["container", "inspect"]:
+    containers = json.loads(os.environ.get("FAKE_DOCKER_CONTAINERS", "{{}}"))
+    name = args[-1]
+    record("inspect", name)
+    if name in containers:
+        print(containers[name])
+        sys.exit(0)
+    print("Error response from daemon: No such container: " + name, file=sys.stderr)
+    sys.exit(1)
 if args[:2] == ["image", "inspect"]:
     sys.exit(1 if os.environ.get("FAKE_IMAGE_MISSING") == "1" else 0)
 if args[:1] == ["pull"]:
@@ -65,11 +74,21 @@ if args[:1] == ["pull"]:
 if args[:1] == ["rmi"]:
     record("rmi", args[-1])
     sys.exit(0)
-if args[:1] == ["kill"] or args[:2] == ["rm", "-f"]:
+if args[:1] == ["kill"]:
+    record("kill", args[-1])
+    sys.exit(0)
+if args[:2] == ["rm", "-f"]:
+    record("rm", args[-1])
     sys.exit(0)
 if args[:1] != ["run"]:
     print("fake docker: unsupported " + repr(args), file=sys.stderr)
     sys.exit(64)
+
+if "--cidfile" in args:
+    Path(args[args.index("--cidfile") + 1]).write_text(
+        os.environ.get("FAKE_CONTAINER_ID", "fake-container-id") + "\\n",
+        encoding="utf-8",
+    )
 
 image = args[args.index("-lc") - 1] if "-lc" in args else ""
 script = args[args.index("-lc") + 1] if "-lc" in args else ""
@@ -241,7 +260,7 @@ class AdapterTestCase(unittest.TestCase):
         self.lunate = self.tmp / "lunate"
         self.lunate.write_bytes(b"\x7fELF" + b"\x00" * 64)
         self.lunate.chmod(0o755)
-        self.docker = self.tmp / "docker"
+        self.docker = self.tmp / "fake-docker"
         self.docker.write_text(FAKE_DOCKER.format(python=sys.executable), encoding="utf-8")
         self.docker.chmod(0o755)
         self.fake_root = self.tmp / "fake-python"

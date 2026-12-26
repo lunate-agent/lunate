@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 from swebench_infra import infra_failure_text, no_session_failure
 from swebench_process import instance_image, run_command, safe, utc_now
 from swebench_pricing import baseline_registry_for
-from swebench_run_support import arm_id, elapsed_seconds, evidence_path
+from swebench_run_support import arm_id, arm_limits, elapsed_seconds, evidence_path
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SWEBENCH_DIR = REPOSITORY / "eval" / "swebench"
@@ -47,7 +48,8 @@ def baseline_command(definition: dict, instance_id: str, model: dict, trajectory
     # a price the run definition states is what LiteLLM bills rather than only what the pre-flight
     # reads (#1132).
     registry = baseline_registry_for(definition, Path(trajectory).parent).resolve()
-    cost_limit = min(float(baseline.get("costLimitUsd") or remaining), remaining)
+    limits = arm_limits(definition, model)
+    cost_limit = min(float(limits["maxCostUsd"]), remaining)
     command = [
         definition.get("_mini_extra") or "mini-extra",
         "swebench-single",
@@ -66,7 +68,7 @@ def baseline_command(definition: dict, instance_id: str, model: dict, trajectory
         "-c",
         str((SWEBENCH_DIR / "mini-swe-agent.yaml").resolve()),
         "-c",
-        f"agent.step_limit={baseline.get('stepLimit', 50)}",
+        f"agent.step_limit={limits['maxSteps']}",
         "-c",
         f"agent.cost_limit={cost_limit:.4f}",
         "-c",
@@ -143,12 +145,25 @@ def run_baseline_instance(
     env = baseline_environment(definition, model)
     log = work_root / "logs" / f"baseline-{arm_id(model)}-{safe(instance_id)}.log"
     started = utc_now()
-    result = run_command(
-        baseline_command(definition, instance_id, model, trajectory, remaining),
-        cwd=baseline_root,
-        env=env,
-        log=log,
-    )
+    limits = arm_limits(definition, model)
+    try:
+        result = run_command(
+            baseline_command(definition, instance_id, model, trajectory, remaining),
+            cwd=baseline_root,
+            env=env,
+            log=log,
+            timeout=limits["instanceTimeoutSeconds"],
+        )
+    except subprocess.TimeoutExpired:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(
+            f"baseline timed out after {limits['instanceTimeoutSeconds']}s\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        result = subprocess.CompletedProcess(
+            args=[], returncode=124, stdout="", stderr="baseline timed out"
+        )
     finished = utc_now()
     info = {}
     if trajectory.is_file():
@@ -182,7 +197,7 @@ def run_baseline_instance(
         "--run_id",
         run_id,
         "--timeout",
-        str(definition["instanceTimeoutSeconds"]),
+        str(limits["instanceTimeoutSeconds"]),
     ]
     eval_log = work_root / "logs" / f"baseline-eval-{arm_id(model)}-{safe(instance_id)}.log"
     eval_result = run_command(eval_command, cwd=baseline_root, env=os.environ.copy(), log=eval_log)
