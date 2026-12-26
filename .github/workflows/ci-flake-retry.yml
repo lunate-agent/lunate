@@ -11,7 +11,8 @@ name: CI flake retry
 # (a shortage, not a flake); this workflow owns every other red on `main`. The two decisions are
 # complements -- `scripts/ci-issue-triage --flake-json` is "red and not capacity" -- so exactly one of
 # them owns a given run: the flake retry reruns once (stopping at attempt two), while the scheduled
-# capacity retry can retry a capacity red up to three attempts two hours apart. A run is handled by at
+# capacity retry can retry a capacity red up to three times (four attempts total), two hours apart.
+# A run is handled by at
 # most one of them.
 #
 # This cannot be a job in `ci.yml`: GitHub accepts a rerun only for a completed run, and every job of

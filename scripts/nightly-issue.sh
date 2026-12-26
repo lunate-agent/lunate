@@ -13,8 +13,8 @@
 # retry), and the card is filed only at the rerun. Its body names both attempts, the first red and the rerun. A leg the rerun
 # cleared files no card and comments on the open card for that leg when one exists. The two retries are
 # disjoint -- the flake decision is the capacity decision's complement -- so one run is owned by one
-# retry: the flake retry reruns once, while the capacity retry makes up to three attempts two hours
-# apart. A runner flake or an infrastructure hiccup passes the rerun far more often than a change fixes
+# retry: the flake retry reruns once, while the capacity retry makes up to three retries two hours
+# apart (four attempts in all). A runner flake or an infrastructure hiccup passes the rerun far more often than a change fixes
 # it, and #1069 is the case: `perf (macos-latest)` failed the startup budget at 376 ms on a busy pool.
 #
 # A job that never started files nothing. GitHub concludes a job it never acquired a hosted runner for as
@@ -55,7 +55,7 @@
 # run never loses sight of a leg it did not file. A capacity red fails, so that
 # scheduled `.github/workflows/ci-capacity-retry.yml` reruns the run's failed
 # jobs two hours later -- a succeeded job is not rerun, which is why this job has to be one of the
-# failures. The capacity budget is three attempts two hours apart; the attempt the budget does not cover
+# failures. The capacity budget is three retries two hours apart; the attempt the budget does not cover
 # says so in the same summary and exits clean, with the rerun as the remedy. `ci-ok` does not need this job, so the gate's
 # verdict is unchanged either way.
 #
@@ -64,7 +64,7 @@
 #   nightly-issue.sh --self-test
 #
 # `--attempt` defaults to `GITHUB_RUN_ATTEMPT` (then 1) and is the run's attempt number: below the flake
-# retry budget every flake red defers and fails, below the three-attempt capacity budget every capacity red
+# retry budget every flake red defers and fails, below the capacity budget of three retries every capacity red
 # defers and fails; at the budget the rerun's outcome decides — a card for a red that persists, a comment
 # for a leg the rerun cleared, and for a capacity red the summary saying the retry is spent and a rerun is
 # the remedy.
@@ -81,10 +81,10 @@ TRIAGE="${SCRIPT_DIR}/ci-issue-triage"
 LABEL_KIND="kind/bug"
 TITLE_PREFIX="CI failed: "
 # One retry of a flake red: below this attempt the reporter defers to the flake retry, and at it the
-# rerun's outcome decides what is filed. A capacity red has its own budget of three attempts, two hours
+# rerun's outcome decides what is filed. A capacity red has its own budget of three retries, two hours
 # apart, so the two retries remain disjoint while the capacity pool gets the longer grace.
 RETRY_BUDGET=2
-CAPACITY_RETRY_BUDGET=3
+CAPACITY_ATTEMPT_BUDGET=4
 
 usage() {
     echo "usage: nightly-issue.sh --jobs-json <file> --repo <owner/name> --run-url <url> [--commit <sha>] [--event <name>] [--attempt <n>]" >&2
@@ -400,7 +400,7 @@ report_flaked() {
 
 # A capacity red is named in the run, never in an issue (#922, #923). The abandoned legs never ran, so
 # there is no step to triage and no change in this repository acquires a hosted runner. The reporter
-# writes the legs into the run's job summary, calls nothing else, and fails while the three-attempt
+# writes the legs into the run's job summary, calls nothing else, and fails while the three-retry
 # capacity budget is unspent: `.github/workflows/ci-capacity-retry.yml` reruns only the run's failed jobs
 # two hours later, so this job has to be one of the failures to be here for the retry's outcome. At the
 # budget the same summary says the retry is spent and the rerun is the remedy, and the reporter exits
@@ -421,15 +421,15 @@ defer_capacity_red() {
             printf 'GitHub cancelled these legs before their first step because it never acquired a hosted runner for them, so nothing the repository builds or tests ran:\n\n'
             abandoned_lines "$abandoned"
             printf '\n'
-            if [ "$attempt" -lt "$CAPACITY_RETRY_BUDGET" ]; then
-                printf 'The run is retried up to three attempts, two hours apart (`.github/workflows/ci-capacity-retry.yml`); rerun it if it is still red afterwards.\n\n'
+            if [ "$attempt" -lt "$CAPACITY_ATTEMPT_BUDGET" ]; then
+                printf 'The run is retried up to three times, two hours apart (`.github/workflows/ci-capacity-retry.yml`); rerun it if it is still red afterwards.\n\n'
             else
                 printf 'The retry is spent, so the remedy is a rerun: this red is a runner shortage, not a code failure, and no card is filed for it.\n\n'
             fi
             printf 'Run: %s\n' "$run_url"
         } >>"$GITHUB_STEP_SUMMARY"
     fi
-    if [ "$attempt" -lt "$CAPACITY_RETRY_BUDGET" ]; then
+    if [ "$attempt" -lt "$CAPACITY_ATTEMPT_BUDGET" ]; then
         echo "nightly-issue: deferring to the capacity retry: ${run_url}" >&2
         return 1
     fi

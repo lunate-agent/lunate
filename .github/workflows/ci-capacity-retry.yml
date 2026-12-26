@@ -1,7 +1,8 @@
 name: CI capacity retry
 
 # A leg GitHub never gave a runner is retried, not reported (#923). A capacity-cancelled run is retried
-# up to three attempts, two hours apart: GitHub cancels a queued job that no hosted runner acquires in
+# up to three times (four attempts total), two hours apart: GitHub cancels a queued job that no hosted
+# runner acquires in
 # about fifteen minutes, and the macOS arm64 pool is bimodal, so one leg can be cancelled while sibling
 # macOS legs are served (run 51784181530 cancels `verify (macos-latest, 1/2)` while `2/2` and
 # `perf (macos-latest)` run; run 51755591381 cancels `smoke (macos-latest)` while Ubuntu and Windows pass).
@@ -10,8 +11,9 @@ name: CI capacity retry
 # scheduled re-check: every fifteen minutes it scans recent completed CI and Smoke runs, reads each
 # candidate's jobs with `filter=all`, and reruns only a capacity red whose current attempt completed at
 # least two hours ago and has attempts left. The attempt count is held in GitHub's `run_attempt` on the
-# run, not in repository state; the pacing is the `completed_at` of the attempt's jobs. The third attempt
-# is the last: a further capacity cancellation starts no fourth attempt and is left to the no-card note.
+# run, not in repository state; the pacing is the `completed_at` of the attempt's jobs. The fourth
+# attempt is the last: a further capacity cancellation starts no fifth attempt and is left to the
+# no-card note.
 #
 # Only capacity-cancelled legs are retried. A leg that ran and failed is the branch's problem and returns
 # `stop` from the same pure decision the reporter uses (`scripts/ci-issue-triage`), never a rerun. The
@@ -96,7 +98,7 @@ jobs:
                   attempt = run.get("run_attempt")
                   if isinstance(attempt, bool) or not isinstance(attempt, int):
                       continue
-                  if attempt < 1 or attempt >= 3:
+                  if attempt < 1 or attempt >= 4:
                       continue
                   created = parse(run.get("created_at"))
                   if created is None or created < cutoff:

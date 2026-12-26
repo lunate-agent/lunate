@@ -916,9 +916,9 @@ jobs:
   # acquired a hosted runner for concluded `cancelled` with an empty step list, the remedy is a rerun, and
   # no card or comment is produced for it. When every red job is such a leg -- or the derived `ci-ok` and
   # this job -- the reporter writes the abandoned legs into the summary and *fails*, and the scheduled
-  # `.github/workflows/ci-capacity-retry.yml` reruns this run's failed jobs up to three attempts, two
+  # `.github/workflows/ci-capacity-retry.yml` reruns this run's failed jobs up to three times, two
   # hours apart. The reporter has to be one of those failures -- `rerun-failed-jobs` reruns only
-  # failures -- so each retry either goes green or reaches the third attempt, which says the retry is
+  # failures -- so each retry either goes green or reaches the fourth attempt, which says the retry is
   # spent and a rerun is the remedy. `ci-ok` does not need this job, so the gate's verdict is unchanged
   # except that a never-acquired macOS leg counts as not run once that budget is spent. A capacity red
   # and a flake red are disjoint decisions, so one run is handled by exactly one of the two workflows.
@@ -1015,7 +1015,7 @@ jobs:
         run: |
           set -euo pipefail
           # The gate reads the current attempt's jobs to tell a capacity-cancelled macOS leg from a
-          # leg that ran and failed once the three-attempt capacity budget is spent.
+          # leg that ran and failed once the three-retry capacity budget is spent.
           gh api --paginate --slurp \
             "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100&filter=all" \
             >"${RUNNER_TEMP}/ci-ok-jobs.json"

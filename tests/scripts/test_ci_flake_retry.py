@@ -174,7 +174,7 @@ class FlakeRetryWorkflowTests(unittest.TestCase):
         self.assertIn("--flake-json", flake)
         self.assertNotIn("--capacity-json", flake)
         # The flake rerun stops at attempt two; the capacity retry is scheduled and checks its own
-        # three-attempt budget before acting, so one run is handed to exactly one of them.
+        # three-retry budget before acting, so one run is handed to exactly one of them.
         self.assertIn("github.event.workflow_run.run_attempt < 2", flake)
         self.assertNotIn("workflow_run:", capacity)
         self.assertIn("schedule:", capacity)

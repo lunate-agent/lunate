@@ -33,15 +33,16 @@ documents, so the decision is pure and its self-test needs no network. It mirror
   machine, and nothing otherwise. That is the red no code can fix, so the pipeline retries it instead of
   reporting it. One red job that ran makes the run an ordinary red.
 - `--retry-decision-json FILE --attempts-spent N` prints `retry` when the run is a capacity red with fewer
-  than three attempts spent, and `stop` for a leg that ran and failed or once three attempts are spent.
-  The retry budget is three attempts total; the third attempt is the last.
+  than three retries spent, and `stop` for a leg that ran and failed or once three retries are spent.
+  The retry budget is three retries after the initial run (four attempts total); the fourth attempt is
+  the last.
 - `--retry-due-json FILE --attempts-spent N --now ISO` prints `due` when at least two hours have passed
   since the last job of the current attempt completed, and `wait` otherwise; `--delay-seconds` overrides
   the two-hour delay for a test.
 - `--not-run-json FILE [--attempts-spent N] [--attempt N]` prints `id<TAB>name` for each never-acquired
   macOS leg when the current attempt's only red jobs are those legs (and derived gate jobs) and the
-  three-attempt capacity budget is spent. A macOS leg that ran and failed, or a cancelled Linux/Windows
-  leg, prints nothing; the gates fail closed on that empty answer.
+  three-retry capacity budget is spent (attempt four). A macOS leg that ran and failed, or a cancelled
+  Linux/Windows leg, prints nothing; the gates fail closed on that empty answer.
 - `--flake-json FILE` prints `flake` for a red run that is not a capacity red, and nothing for a green run
   or a capacity red. It is the capacity decision's complement, so the flake retry and the capacity retry
   can never both act on one run: a red whose legs never reached a machine is the capacity retry's, and
@@ -83,7 +84,9 @@ from pathlib import Path
 
 RED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
-CAPACITY_ATTEMPT_BUDGET = 3
+CAPACITY_ATTEMPT_BUDGET = 4
+# One initial run plus three retries: attempts 1-3 retry, and attempt 4 is the last (the gates treat a
+# never-acquired macOS leg there as not run).
 CAPACITY_RETRY_DELAY_SECONDS = 7200
 # GitHub Actions makes the test runner color its output even into a redirected file, so a logged failure
 # arrives as `\x1b[31mfailed\x1b[m <test>`. The gate's readers strip the escapes before matching

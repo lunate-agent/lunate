@@ -2,8 +2,9 @@
 """Decide whether a release smoke run passed, allowing a capacity-cancelled macOS leg as not run.
 
 `smoke.yml` runs this gate after its smoke matrix. It reads the run's jobs with `filter=all` and uses
-the same pure decision as `ci-ok` (`scripts/ci-issue-triage`): once the three-attempt capacity budget
-is spent, a macOS smoke leg that never acquired a runner (`cancelled`, empty `runner_name`, zero
+the same pure decision as `ci-ok` (`scripts/ci-issue-triage`): once the three-retry capacity budget
+is spent (attempt four), a macOS smoke leg that never acquired a runner (`cancelled`, empty
+`runner_name`, zero
 steps) counts as **not run** rather than failed, and the gate passes carrying
 `not run (runner capacity)` plus the release-record line `macOS smoke not run: capacity`. A macOS
 leg that ran and failed still fails the gate whatever the retry count, and a cancelled Linux or

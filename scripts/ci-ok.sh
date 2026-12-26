@@ -82,7 +82,7 @@ decide() {
     local not_run="" attempts_spent="${CI_OK_ATTEMPTS_SPENT:-${GITHUB_RUN_ATTEMPT:-}}"
     local _job_id _job_name _names=""
 
-    # Once the three-attempt capacity budget is spent, a macOS leg GitHub never gave a runner to counts
+    # Once the three-retry capacity budget is spent (attempt four), a macOS leg GitHub never gave a runner to counts
     # as not run rather than failed: its cancelled needs result is treated as a pass and the note names
     # it. A macOS leg that ran and failed, or a cancelled Linux/Windows leg, makes the pure decision
     # return nothing, so the ordinary rules below keep the gate red.

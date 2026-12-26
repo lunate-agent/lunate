@@ -1,14 +1,15 @@
-"""Pins the runner-capacity retry (#923) and its three-attempt two-hour budget (#1230).
+"""Pins the runner-capacity retry (#923) and its three-retry two-hour budget (#1230).
 
 Run 43904858046 went red on `main` without a step failing: `verify (macos-latest, 1/2)` and
 `perf (macos-latest)` were cancelled before their first step because GitHub never acquired a hosted
 macOS arm64 runner for them. The reporter names such a red in the run summary and defers it to
 `.github/workflows/ci-capacity-retry.yml`, which reruns the run's failed jobs for a capacity red.
 
-The budget is three attempts, at least two hours apart, paced by a scheduled re-check that holds the
-attempt count in GitHub's `run_attempt`. Only capacity-cancelled legs are retried; a leg that ran and
-failed returns `stop` at any attempt count, and the third attempt is the last. Once the budget is spent,
-`ci-ok` and the release smoke gate treat a never-acquired macOS job as not run, passing with the
+The budget is three retries (four attempts in all), at least two hours apart, paced by a scheduled
+re-check that holds the attempt count in GitHub's `run_attempt`. Only capacity-cancelled legs are
+retried; a leg that ran and failed returns `stop` at any attempt count, and the fourth attempt is the
+last. Once the three retries are spent, `ci-ok` and the release smoke gate treat a never-acquired
+macOS job as not run, passing with the
 `not run (runner capacity)` note and the release-record line `macOS smoke not run: capacity`.
 
 Run 51755591381 (smoke cancelled `smoke (macos-latest)`) and run 51784181530 (CI cancelled
@@ -95,13 +96,13 @@ class CapacityRetryWorkflowTests(unittest.TestCase):
         self.assertIn('run.get("head_branch") != "main"', text)
         self.assertIn("actions/runs/${run_id}/jobs?per_page=100&filter=all", text)
 
-    def test_the_budget_is_three_attempts_and_held_in_run_attempt(self) -> None:
+    def test_the_budget_is_three_retries_and_held_in_run_attempt(self) -> None:
         triage = triage_module()
         text = text_of(WORKFLOW)
 
-        self.assertEqual(triage.CAPACITY_ATTEMPT_BUDGET, 3)
+        self.assertEqual(triage.CAPACITY_ATTEMPT_BUDGET, 4)
         self.assertIn('run.get("run_attempt")', text)
-        self.assertIn("attempt >= 3", text)
+        self.assertIn("attempt >= 4", text)
         self.assertIn("--attempts-spent", text)
         self.assertNotIn("run_attempt < 2", text)
 
@@ -135,7 +136,7 @@ class CapacityRetryWorkflowTests(unittest.TestCase):
         self.assertIn("python3 scripts/ci-issue-triage --retry-decision-json", workflow)
         self.assertIn("--attempts-spent", workflow)
         self.assertIn("--capacity-json", reporter)
-        self.assertIn("CAPACITY_RETRY_BUDGET=3", reporter)
+        self.assertIn("CAPACITY_ATTEMPT_BUDGET=4", reporter)
 
     def test_the_derived_job_names_are_the_workflow_job_names(self) -> None:
         triage = triage_module()
@@ -149,12 +150,12 @@ class CapacityRetryWorkflowTests(unittest.TestCase):
                 f"{name} is not a job in ci.yml or smoke.yml",
             )
 
-    def test_the_reporter_keeps_flake_budget_one_rerun_and_capacity_budget_three(self) -> None:
+    def test_the_reporter_keeps_flake_budget_one_rerun_and_capacity_budget_three_retries(self) -> None:
         reporter = text_of(REPORTER)
 
         self.assertIn("RETRY_BUDGET=2", reporter)
-        self.assertIn("CAPACITY_RETRY_BUDGET=3", reporter)
-        self.assertIn('[ "$attempt" -lt "$CAPACITY_RETRY_BUDGET" ]', reporter)
+        self.assertIn("CAPACITY_ATTEMPT_BUDGET=4", reporter)
+        self.assertIn('[ "$attempt" -lt "$CAPACITY_ATTEMPT_BUDGET" ]', reporter)
 
     def test_the_summary_names_the_abandoned_legs_and_no_derived_job(self) -> None:
         """`ci-ok` and the reporter restate the others' results, so they are never an abandoned leg."""
@@ -181,27 +182,29 @@ class CapacityRetryWorkflowTests(unittest.TestCase):
 
 
 class RetryDecisionTests(unittest.TestCase):
-    def test_the_smoke_run_fixture_retries_until_three_attempts_are_spent(self) -> None:
+    def test_the_smoke_run_fixture_retries_until_three_retries_are_spent(self) -> None:
         triage = triage_module()
         jobs = str(FIXTURES / "51755591381" / "jobs.json")
 
         self.assertEqual(decision(triage.retry_decision, jobs, 1), "retry")
         self.assertEqual(decision(triage.retry_decision, jobs, 2), "retry")
-        self.assertEqual(decision(triage.retry_decision, jobs, 3), "stop")
+        self.assertEqual(decision(triage.retry_decision, jobs, 3), "retry")
+        self.assertEqual(decision(triage.retry_decision, jobs, 4), "stop")
 
-    def test_the_ci_run_fixture_retries_until_three_attempts_are_spent(self) -> None:
+    def test_the_ci_run_fixture_retries_until_three_retries_are_spent(self) -> None:
         triage = triage_module()
         jobs = str(FIXTURES / "51784181530" / "jobs.json")
 
         self.assertEqual(decision(triage.retry_decision, jobs, 1), "retry")
         self.assertEqual(decision(triage.retry_decision, jobs, 2), "retry")
-        self.assertEqual(decision(triage.retry_decision, jobs, 3), "stop")
+        self.assertEqual(decision(triage.retry_decision, jobs, 3), "retry")
+        self.assertEqual(decision(triage.retry_decision, jobs, 4), "stop")
 
     def test_a_leg_that_ran_and_failed_is_never_retried_at_any_attempt_count(self) -> None:
         triage = triage_module()
         jobs = str(FIXTURES / "final-macos-ran-failed" / "jobs.json")
 
-        for attempts in (1, 2, 3, 4):
+        for attempts in (1, 2, 3, 4, 5):
             with self.subTest(attempts=attempts):
                 self.assertEqual(decision(triage.retry_decision, jobs, attempts), "stop")
 
@@ -235,10 +238,12 @@ class NotRunDecisionTests(unittest.TestCase):
         jobs = str(FIXTURES / "final-macos-never-acquired" / "jobs.json")
 
         names = [
-            job["name"] for job in triage.capacity_not_run_jobs(jobs, 3, 3)
+            job["name"] for job in triage.capacity_not_run_jobs(jobs, 4, 4)
         ]
         self.assertEqual(names, ["verify (macos-latest, 1/2)"])
-        self.assertEqual(triage.capacity_not_run_jobs(jobs, 2, 2), [])
+        for attempts in (1, 2, 3):
+            with self.subTest(attempts=attempts):
+                self.assertEqual(triage.capacity_not_run_jobs(jobs, attempts, attempts), [])
 
     def test_the_captured_fixture_has_an_empty_runner_name_and_zero_steps(self) -> None:
         data = json.loads((FIXTURES / "final-macos-never-acquired" / "jobs.json").read_text())
@@ -251,7 +256,7 @@ class NotRunDecisionTests(unittest.TestCase):
     def test_a_macos_job_that_ran_and_failed_is_not_not_run(self) -> None:
         triage = triage_module()
 
-        for attempts in (1, 3, 4):
+        for attempts in (1, 3, 4, 5):
             with self.subTest(attempts=attempts):
                 self.assertEqual(
                     triage.capacity_not_run_jobs(
@@ -266,7 +271,7 @@ class NotRunDecisionTests(unittest.TestCase):
         triage = triage_module()
         self.assertEqual(
             triage.capacity_not_run_jobs(
-                str(FIXTURES / "final-linux-cancelled" / "jobs.json"), 3, 3
+                str(FIXTURES / "final-linux-cancelled" / "jobs.json"), 4, 4
             ),
             [],
         )
@@ -274,7 +279,7 @@ class NotRunDecisionTests(unittest.TestCase):
     def test_the_smoke_fixture_names_the_macos_smoke_leg(self) -> None:
         triage = triage_module()
         jobs = str(FIXTURES / "smoke-macos-never-acquired" / "jobs.json")
-        names = [job["name"] for job in triage.capacity_not_run_jobs(jobs, 3, 3)]
+        names = [job["name"] for job in triage.capacity_not_run_jobs(jobs, 4, 4)]
         self.assertEqual(names, ["smoke (macos-latest)"])
 
 
@@ -311,7 +316,7 @@ class GateTests(unittest.TestCase):
 
     def test_ci_ok_passes_a_never_acquired_macos_job_at_the_spent_budget(self) -> None:
         result = self.run_ci_ok(
-            FIXTURES / "final-macos-never-acquired" / "jobs.json", "3", "cancelled"
+            FIXTURES / "final-macos-never-acquired" / "jobs.json", "4", "cancelled"
         )
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -319,15 +324,17 @@ class GateTests(unittest.TestCase):
         self.assertIn("verify (macos-latest, 1/2)", result.stdout)
 
     def test_ci_ok_fails_a_never_acquired_macos_job_before_the_budget_is_spent(self) -> None:
-        result = self.run_ci_ok(
-            FIXTURES / "final-macos-never-acquired" / "jobs.json", "2", "cancelled"
-        )
+        for attempt in ("1", "2", "3"):
+            with self.subTest(attempt=attempt):
+                result = self.run_ci_ok(
+                    FIXTURES / "final-macos-never-acquired" / "jobs.json", attempt, "cancelled"
+                )
 
-        self.assertEqual(1, result.returncode)
-        self.assertNotIn("not run (runner capacity)", result.stdout + result.stderr)
+                self.assertEqual(1, result.returncode)
+                self.assertNotIn("not run (runner capacity)", result.stdout + result.stderr)
 
     def test_ci_ok_fails_a_macos_job_that_ran_and_failed_at_any_retry_count(self) -> None:
-        for attempt in ("1", "3", "4"):
+        for attempt in ("1", "3", "4", "5"):
             with self.subTest(attempt=attempt):
                 result = self.run_ci_ok(
                     FIXTURES / "final-macos-ran-failed" / "jobs.json", attempt, "failure"
@@ -337,7 +344,7 @@ class GateTests(unittest.TestCase):
 
     def test_ci_ok_fails_a_cancelled_linux_job(self) -> None:
         result = self.run_ci_ok(
-            FIXTURES / "final-linux-cancelled" / "jobs.json", "3", "cancelled"
+            FIXTURES / "final-linux-cancelled" / "jobs.json", "4", "cancelled"
         )
 
         self.assertEqual(1, result.returncode)
@@ -370,7 +377,7 @@ class GateTests(unittest.TestCase):
 
     def test_smoke_gate_passes_a_never_acquired_macos_job_with_the_capacity_note(self) -> None:
         result, summary = self.run_smoke_gate(
-            FIXTURES / "smoke-macos-never-acquired" / "jobs.json", "3"
+            FIXTURES / "smoke-macos-never-acquired" / "jobs.json", "4"
         )
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
@@ -378,8 +385,19 @@ class GateTests(unittest.TestCase):
         self.assertIn("macOS smoke not run: capacity", result.stdout)
         self.assertIn("macOS smoke not run: capacity", summary)
 
+    def test_smoke_gate_fails_a_never_acquired_macos_job_before_the_budget_is_spent(self) -> None:
+        for attempt in ("1", "2", "3"):
+            with self.subTest(attempt=attempt):
+                result, summary = self.run_smoke_gate(
+                    FIXTURES / "smoke-macos-never-acquired" / "jobs.json", attempt
+                )
+
+                self.assertEqual(1, result.returncode)
+                self.assertNotIn("not run (runner capacity)", result.stdout + result.stderr)
+                self.assertNotIn("macOS smoke not run: capacity", summary)
+
     def test_smoke_gate_fails_a_macos_job_that_ran_and_failed(self) -> None:
-        for attempt in ("1", "3"):
+        for attempt in ("1", "3", "4", "5"):
             with self.subTest(attempt=attempt):
                 result, summary = self.run_smoke_gate(
                     FIXTURES / "smoke-macos-ran-failed" / "jobs.json", attempt
@@ -390,7 +408,7 @@ class GateTests(unittest.TestCase):
 
     def test_smoke_gate_fails_a_cancelled_linux_job(self) -> None:
         result, summary = self.run_smoke_gate(
-            FIXTURES / "smoke-linux-cancelled" / "jobs.json", "3"
+            FIXTURES / "smoke-linux-cancelled" / "jobs.json", "4"
         )
 
         self.assertEqual(1, result.returncode)
