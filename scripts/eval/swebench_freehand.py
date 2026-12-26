@@ -59,6 +59,14 @@ FREEHAND_REQUEST_HEADER_HOOK = (
 FREEHAND_FAILED_CALL = re.compile(r"model call failed[^:]*:\s*(HTTP\s+\d+:.*)$")
 FREEHAND_PROVIDER = re.compile(r"^([A-Za-z0-9.-]+)\s+answered\s+HTTP\b")
 FREEHAND_START_API = re.compile(r"\bapi=(\S+)")
+FREEHAND_LOG_STATUS = re.compile(
+    r"\bturn\s+(\d+)\s*\|.*?\btotal\s+in\s+([\d,]+)"
+    r"(?:\s*\(cached\s+[\d,]+\))?\s+out\s+([\d,]+)"
+)
+FREEHAND_LOG_FINISHED = re.compile(
+    r"finished:\s*\S+\s+after\s+(\d+)\s+turns,\s*"
+    r"(?:cost\s+unknown|\$([0-9]+(?:\.[0-9]+)?))"
+)
 
 FREEHAND_CONTAINER_SCRIPT = """\
 set -u
@@ -398,40 +406,133 @@ def freehand_outcome(meta: object) -> dict:
     }
 
 
-def freehand_spend(meta: object) -> float | None:
-    """The arm's own reported cost, or None when it carries no positive price."""
-    if not isinstance(meta, dict):
-        return None
-    cost = meta.get("cost_usd")
-    if isinstance(cost, (int, float)) and not isinstance(cost, bool) and cost > 0:
-        return float(cost)
+def _freehand_count(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
     return None
 
 
-def freehand_tokens(meta: object) -> tuple[int | None, int | None]:
-    """The token lanes meta.json reports, or unknown when it names neither."""
-    if not isinstance(meta, dict):
-        return None, None
-    tokens = meta.get("tokens")
-    if not isinstance(tokens, dict):
-        return None, None
-    input_tokens = next(
-        (
-            tokens[key]
-            for key in ("input", "input_tokens", "inputTokens", "prompt_tokens")
-            if isinstance(tokens.get(key), int) and not isinstance(tokens.get(key), bool)
-        ),
-        None,
+def _freehand_money(value: object) -> float | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+        return float(value)
+    return None
+
+
+def _prefer_measure(primary: int | None, fallback: int | None) -> int | None:
+    """The meta count, or the log count when meta has none or a zero beside a positive log."""
+    if primary is None:
+        return fallback
+    if primary == 0 and fallback is not None and fallback > 0:
+        return fallback
+    return primary
+
+
+def freehand_log_report(log_text: str) -> dict:
+    """The final counters FreeHand's own stderr log reports."""
+    report = {
+        "turns": None,
+        "inputTokens": None,
+        "outputTokens": None,
+        "costUsd": None,
+    }
+    for line in log_text.splitlines():
+        status = FREEHAND_LOG_STATUS.search(line)
+        if status:
+            report["turns"] = _freehand_count(int(status.group(1)))
+            report["inputTokens"] = _freehand_count(
+                int(status.group(2).replace(",", ""))
+            )
+            report["outputTokens"] = _freehand_count(
+                int(status.group(3).replace(",", ""))
+            )
+        finished = FREEHAND_LOG_FINISHED.search(line)
+        if finished:
+            report["turns"] = _freehand_count(int(finished.group(1)))
+            if finished.group(2) is not None:
+                report["costUsd"] = float(finished.group(2))
+    return report
+
+
+def freehand_turns(meta: object, log_report: dict | None = None) -> int | None:
+    """FreeHand's own turn count, or None when neither its meta nor log reports one."""
+    meta_turns = None
+    if isinstance(meta, dict):
+        for key in ("turn", "turns"):
+            meta_turns = _freehand_count(meta.get(key))
+            if meta_turns is not None:
+                break
+    log_turns = _freehand_count((log_report or {}).get("turns"))
+    return _prefer_measure(meta_turns, log_turns)
+
+
+def freehand_spend(meta: object, log_report: dict | None = None) -> float | None:
+    """The arm's own reported cost, or None when it carries no positive price."""
+    if isinstance(meta, dict):
+        cost = _freehand_money(meta.get("cost_usd"))
+        if cost is not None:
+            return cost
+    log_cost = _freehand_money((log_report or {}).get("costUsd"))
+    return log_cost
+
+
+def freehand_tokens(
+    meta: object, log_report: dict | None = None
+) -> tuple[int | None, int | None]:
+    """The token lanes FreeHand's meta reports, falling back to its stderr log."""
+    meta_input = None
+    meta_output = None
+    containers = []
+    if isinstance(meta, dict):
+        containers.append(meta)
+        if isinstance(meta.get("tokens"), dict):
+            containers.append(meta["tokens"])
+    for source in containers:
+        if meta_input is None:
+            for key in ("input_tokens", "input", "inputTokens", "prompt_tokens"):
+                value = _freehand_count(source.get(key))
+                if value is not None:
+                    meta_input = value
+                    break
+        if meta_output is None:
+            for key in (
+                "output_tokens",
+                "output",
+                "outputTokens",
+                "completion_tokens",
+            ):
+                value = _freehand_count(source.get(key))
+                if value is not None:
+                    meta_output = value
+                    break
+    report = log_report or {}
+    input_tokens = _prefer_measure(
+        meta_input, _freehand_count(report.get("inputTokens"))
     )
-    output_tokens = next(
-        (
-            tokens[key]
-            for key in ("output", "output_tokens", "outputTokens", "completion_tokens")
-            if isinstance(tokens.get(key), int) and not isinstance(tokens.get(key), bool)
-        ),
-        None,
+    output_tokens = _prefer_measure(
+        meta_output, _freehand_count(report.get("outputTokens"))
     )
     return input_tokens, output_tokens
+
+
+def freehand_session_stats(meta: object, log_text: str = "") -> dict:
+    """The turns, token lanes and spend FreeHand's own session meta and log report."""
+    report = freehand_log_report(log_text)
+    input_tokens, output_tokens = freehand_tokens(meta, report)
+    return {
+        "steps": freehand_turns(meta, report),
+        "inputTokens": input_tokens,
+        "outputTokens": output_tokens,
+        "spendUsd": freehand_spend(meta, report),
+    }
+
+
+def freehand_log_text(session_dir: Path) -> str:
+    try:
+        return (session_dir / "log" / "stderr.log").read_text(
+            encoding="utf-8", errors="replace"
+        )
+    except OSError:
+        return ""
 
 
 def _read_int(path: Path) -> int | None:
@@ -472,15 +573,13 @@ def _freehand_failed_call(log_text: str) -> str | None:
     return None
 
 
-def freehand_infra_failure(meta: object, session_dir: Path) -> dict | None:
+def freehand_infra_failure(
+    meta: object, session_dir: Path, log_text: str | None = None
+) -> dict | None:
     """A provider rejection in FreeHand's own evidence is infrastructure, not an arm result."""
     summary = meta.get("finish_summary") if isinstance(meta, dict) else None
-    try:
-        log_text = (session_dir / "log" / "stderr.log").read_text(
-            encoding="utf-8", errors="replace"
-        )
-    except OSError:
-        log_text = ""
+    if log_text is None:
+        log_text = freehand_log_text(session_dir)
     lines: list[str] = []
     if isinstance(summary, str):
         lines.extend(line.strip() for line in summary.splitlines() if line.strip())
@@ -580,8 +679,10 @@ def run_freehand_instance(
             args=command, returncode=124, stdout="", stderr="freehand container timed out"
         )
     finished = utc_now()
+    log_text = freehand_log_text(session_dir)
     meta = _read_meta(session_dir / ".state" / "meta.json")
     outcome = freehand_outcome(meta)
+    stats = freehand_session_stats(meta, log_text)
     patch_path = run_dir / "patch.diff"
     collector_exit = _read_int(run_dir / "collector-exit-code")
     has_patch = (
@@ -590,7 +691,9 @@ def run_freehand_instance(
         and collector_exit in (None, 0)
     )
     exit_file_present = (run_dir / "exit-code").is_file()
-    existing_infra = outcome["infraFailure"] or freehand_infra_failure(meta, session_dir)
+    existing_infra = outcome["infraFailure"] or freehand_infra_failure(
+        meta, session_dir, log_text
+    )
     killed = signal_failure(
         exit_code=result.returncode,
         exit_file_present=exit_file_present,
@@ -603,8 +706,14 @@ def run_freehand_instance(
         existing_infra is None or existing_infra.get("kind") == "no_session"
     ):
         infra_failure = killed
-    else:
+    elif existing_infra is not None:
         infra_failure = existing_infra
+    else:
+        # A FreeHand session that reports no turns produced no session at all; a missing field is
+        # not a zero and does not trigger the zero-step rule.
+        infra_failure = no_session_failure(
+            steps=stats["steps"], completed=False, source="freehand"
+        )
     patch = patch_path.read_text(encoding="utf-8", errors="replace") if has_patch else ""
     predictions = baseline_root / f"{arm_id(model)}-{safe(instance_id)}.predictions.jsonl"
     prediction = {
@@ -661,9 +770,8 @@ def run_freehand_instance(
         result.returncode == 0
         and outcome["completed"]
         and collector_exit in (None, 0)
+        and infra_failure is None
     )
-    input_tokens, output_tokens = freehand_tokens(meta)
-    steps = int(meta.get("turns") or 0) if isinstance(meta, dict) else 0
     return {
         "instanceId": instance_id,
         "exitCode": result.returncode,
@@ -671,15 +779,15 @@ def run_freehand_instance(
         "completed": completed,
         "hasPatch": has_patch,
         "resolved": resolved,
-        "spendUsd": freehand_spend(meta),
-        "steps": steps,
+        "spendUsd": stats["spendUsd"],
+        "steps": stats["steps"],
         "decisionSteps": 0,
         "semanticSearchCalls": 0,
         "framing": None,
         "tools": None,
         "seconds": elapsed_seconds(started, finished),
-        "inputTokens": input_tokens,
-        "outputTokens": output_tokens,
+        "inputTokens": stats["inputTokens"],
+        "outputTokens": stats["outputTokens"],
         "phases": None,
         "editSteps": None,
         "failedEditSteps": None,

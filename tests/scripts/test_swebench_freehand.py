@@ -29,6 +29,7 @@ import swebench_freehand  # noqa: E402
 import swebench_run  # noqa: E402
 
 EVAL = REPOSITORY / "eval" / "swebench"
+FIXTURES = REPOSITORY / "tests" / "fixtures" / "swebench" / "freehand"
 MODEL = "opencode-go/deepseek-v4.1-flash"
 COMMIT = "e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c"
 
@@ -299,6 +300,166 @@ class SwebenchFreeHandPatchAndMetaTests(unittest.TestCase):
         for cost in (None, 0, -1):
             row = self.run_instance({"status": "done", "cost_usd": cost, "turns": 2})
             self.assertIsNone(row["spendUsd"])
+
+
+class SwebenchFreeHandSessionMetricsTests(unittest.TestCase):
+    """A FreeHand row records its own session's turns, tokens and spend (#1245)."""
+
+    def run_instance(
+        self,
+        meta: object,
+        stderr_log: str | None = None,
+        patch: str | None = "diff --git a/x b/x\n",
+    ) -> dict:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            with mock.patch.object(
+                swebench_freehand,
+                "run_command",
+                side_effect=fake_run_command(meta, patch, stderr_log=stderr_log),
+            ):
+                return swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, work, 10.0
+                )
+
+    def recorded_session(self, name: str) -> tuple[dict, str]:
+        base = FIXTURES / name
+        meta = json.loads((base / "meta.json").read_text(encoding="utf-8"))
+        log = (base / "stderr.log").read_text(encoding="utf-8")
+        return meta, log
+
+    def test_recorded_rows_carry_turns_tokens_spend_and_are_arm_results(self) -> None:
+        cases = (
+            ("recorded-9-turns", 9, 0.0032, 18432, 512),
+            ("recorded-16-turns", 16, 0.0102, 42118, 1204),
+        )
+        for name, turns, spend, input_tokens, output_tokens in cases:
+            with self.subTest(name=name):
+                meta, log = self.recorded_session(name)
+                self.assertIn(f"total in {input_tokens:,}", log)
+                self.assertIn(f"out {output_tokens:,}", log)
+
+                row = self.run_instance(meta, log)
+
+                self.assertTrue(row["resolved"])
+                self.assertTrue(row["hasPatch"])
+                self.assertEqual("done", row["exitStatus"])
+                self.assertEqual(turns, row["steps"])
+                self.assertEqual(input_tokens, row["inputTokens"])
+                self.assertEqual(output_tokens, row["outputTokens"])
+                self.assertAlmostEqual(spend, row["spendUsd"], places=6)
+                self.assertIsNone(row["infraFailure"])
+                self.assertEqual(0, row["decisionSteps"])
+                self.assertEqual(0, row["semanticSearchCalls"])
+                arm = summarize_arm("freehand", "budget", MODEL, [row])
+                self.assertEqual(0, arm["infrastructureFailureCount"])
+                self.assertEqual(1, arm["resolved"])
+                self.assertEqual(turns, arm["steps"])
+                self.assertEqual(input_tokens, arm["inputTokens"])
+                self.assertEqual(output_tokens, arm["outputTokens"])
+
+    def test_a_freehand_rows_steps_reach_steps_per_resolved(self) -> None:
+        meta, log = self.recorded_session("recorded-9-turns")
+        row = self.run_instance(meta, log)
+
+        arm = summarize_arm("freehand", "budget", MODEL, [row])
+
+        self.assertEqual(9, arm["steps"])
+        self.assertEqual(9.0, arm["stepsPerResolved"])
+
+    def test_a_genuinely_empty_freehand_session_is_still_no_session(self) -> None:
+        meta = {
+            "status": "done",
+            "turn": 0,
+            "model_calls": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "cost_usd": 0.0,
+            "cost_known": True,
+        }
+        log = (
+            "18:00:00 start: model=gpt-6-luna effort=high "
+            "api=https://opencode.ai/inference/go/openai/v1\n"
+            "18:00:00 finished: done after 0 turns, $0.00\n"
+        )
+
+        row = self.run_instance(meta, log, patch=None)
+
+        self.assertEqual(0, row["steps"])
+        self.assertEqual("no_session", row["infraFailure"]["kind"])
+        self.assertIn("no session", row["failure"])
+        self.assertFalse(row["completed"])
+        arm = summarize_arm("freehand", "budget", MODEL, [row])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+
+    def test_absent_session_fields_stay_null_not_zero(self) -> None:
+        meta = {"status": "done", "turn": 3, "cost_usd": 0.1}
+
+        row = self.run_instance(meta)
+        arm = summarize_arm("freehand", "budget", MODEL, [row])
+
+        self.assertEqual(3, row["steps"])
+        self.assertIsNone(row["inputTokens"])
+        self.assertIsNone(row["outputTokens"])
+        self.assertIsNone(arm["inputTokens"])
+        self.assertIsNone(arm["outputTokens"])
+
+    def test_log_fallbacks_supply_turns_tokens_and_spend_when_meta_omits_them(self) -> None:
+        meta = {"status": "done"}
+        log = (
+            "12:00:00 turn 5 | context 1,000 tokens | total in 7,500 (cached 1,000) "
+            "out 250 | $0.02 | 0.2 min elapsed | 1 tool calls | 9 items\n"
+            "12:00:00 finished: done after 5 turns, $0.02\n"
+        )
+
+        row = self.run_instance(meta, log)
+
+        self.assertEqual(5, row["steps"])
+        self.assertEqual(7500, row["inputTokens"])
+        self.assertEqual(250, row["outputTokens"])
+        self.assertAlmostEqual(0.02, row["spendUsd"])
+
+    def test_a_signal_killed_freehand_row_with_stats_stays_killed(self) -> None:
+        meta = {"status": "done", "turn": 4, "input_tokens": 900, "output_tokens": 80,
+                "cost_usd": 0.02}
+
+        def fake_run(command, *, cwd, env, log, timeout=None):
+            if command[0] == "docker" and command[1] == "pull":
+                return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+            if command[0] == "docker" and command[1] == "run":
+                mount = next(part for part in command if part.endswith(":/freehand-run"))
+                run_dir = Path(mount[: -len(":/freehand-run")])
+                state = run_dir / "session" / ".state"
+                state.mkdir(parents=True, exist_ok=True)
+                (state / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+                return subprocess.CompletedProcess(
+                    args=command, returncode=137, stdout="", stderr="killed"
+                )
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            with mock.patch.object(swebench_freehand, "run_command", side_effect=fake_run):
+                row = swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, root / "work", 10.0
+                )
+
+        self.assertEqual(4, row["steps"])
+        self.assertFalse(row["hasExitCodeFile"])
+        self.assertFalse(row["hasPatch"])
+        self.assertEqual("killed", row["infraFailure"]["kind"])
+        self.assertEqual("SIGKILL", row["infraFailure"]["signal"])
+        arm = summarize_arm("freehand", "budget", MODEL, [row])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
 
 
 class SwebenchFreeHandStopReasonTests(unittest.TestCase):
