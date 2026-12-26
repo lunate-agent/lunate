@@ -17,6 +17,7 @@ from pathlib import Path
 
 RUN_FAILED = "Run failed:"
 NO_SESSION = "no_session"
+PROVIDER_REJECTION = "rejected"
 RUN_STARTED = "run_started"
 # A recorded terminal event means the run itself classified the end: a rate limit, model error or
 # budget stop keeps its existing classification, never the no-session one (#1205).
@@ -47,13 +48,32 @@ AUTH_MARKERS = (
 )
 
 
+def classify_provider_rejection(message: object) -> dict | None:
+    """A provider refusing a call for a missing session header, named with its own error, or None.
+
+    The opencode-go OpenAI-compatible endpoint answers HTTP 400 ``MissingSessionID`` when
+    ``x-opencode-session`` is absent. That is the provider's rejection, not the arm's result.
+    """
+    if not isinstance(message, str) or not message.strip():
+        return None
+    for line in message.splitlines():
+        text = line.strip()
+        lowered = text.lower()
+        if "missingsessionid" not in lowered and "missing x-opencode-session" not in lowered:
+            continue
+        match = re.search(r"\bHTTP[/ ]?(\d{3})\b", text)
+        status = int(match.group(1)) if match else 400
+        return {"kind": PROVIDER_REJECTION, "status": status, "message": text}
+    return None
+
+
 def classify_infra_failure(message: object) -> dict | None:
     """``kind``, ``status`` and the provider's message for one run error, or None.
 
     The message must be the run's own failure, never a tool result: the caller passes the
     ``run_error`` event's message or the ``lunate: Run failed:`` line. A status wins over prose, so
-    a 402 whose body says "unauthorized" is still billing; a message with neither a card status nor
-    a quota/auth phrase keeps its existing classification.
+    a 402 whose body says "unauthorized" is still billing; a provider session-header rejection is
+    ``rejected``; a message with none of those keeps its existing classification.
     """
     if not isinstance(message, str) or not message.strip():
         return None
@@ -64,6 +84,9 @@ def classify_infra_failure(message: object) -> dict | None:
     status = int(match.group(1)) if match else None
     kind = "billing" if status == 402 else "auth" if status == 401 else None
     if kind is None:
+        rejection = classify_provider_rejection(text)
+        if rejection is not None:
+            return rejection
         lowered = text.lower()
         if any(marker in lowered for marker in BILLING_MARKERS):
             kind = "billing"
