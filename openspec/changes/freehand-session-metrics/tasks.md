@@ -14,4 +14,4 @@
 - [x] 2.1 Update eval/README.md with FreeHand's session metrics and empty-session classification.
 - [x] 2.2 Run the touched Python test classes, openspec validate freehand-session-metrics --type
       change --strict, openspec validate --all --strict and dotnet csharpier check .
-- [ ] 2.3 Write changes/<pr>.md under ### Development and archive the change as the last commit.
+- [x] 2.3 Write changes/<pr>.md under ### Development and archive the change as the last commit.
