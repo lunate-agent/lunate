@@ -32,6 +32,17 @@ documents, so the decision is pure and its self-test needs no network. It mirror
 - `--capacity-json FILE` prints `capacity` when every red job of the run was cancelled before it reached a
   machine, and nothing otherwise. That is the red no code can fix, so the pipeline retries it instead of
   reporting it. One red job that ran makes the run an ordinary red.
+- `--retry-decision-json FILE --attempts-spent N` prints `retry` when the run is a capacity red with fewer
+  than three retries spent, and `stop` for a leg that ran and failed or once three retries are spent.
+  The retry budget is three retries after the initial run (four attempts total); the fourth attempt is
+  the last.
+- `--retry-due-json FILE --attempts-spent N --now ISO` prints `due` when at least two hours have passed
+  since the last job of the current attempt completed, and `wait` otherwise; `--delay-seconds` overrides
+  the two-hour delay for a test.
+- `--not-run-json FILE [--attempts-spent N] [--attempt N]` prints `id<TAB>name` for each never-acquired
+  macOS leg when the current attempt's only red jobs are those legs (and derived gate jobs) and the
+  three-retry capacity budget is spent (attempt four). A macOS leg that ran and failed, or a cancelled
+  Linux/Windows leg, prints nothing; the gates fail closed on that empty answer.
 - `--flake-json FILE` prints `flake` for a red run that is not a capacity red, and nothing for a green run
   or a capacity red. It is the capacity decision's complement, so the flake retry and the capacity retry
   can never both act on one run: a red whose legs never reached a machine is the capacity retry's, and
@@ -68,10 +79,15 @@ import argparse
 import json
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 RED = {"failure", "timed_out", "cancelled", "action_required", "startup_failure"}
 VERSION = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+CAPACITY_ATTEMPT_BUDGET = 4
+# One initial run plus three retries: attempts 1-3 retry, and attempt 4 is the last (the gates treat a
+# never-acquired macOS leg there as not run).
+CAPACITY_RETRY_DELAY_SECONDS = 7200
 # GitHub Actions makes the test runner color its output even into a redirected file, so a logged failure
 # arrives as `\x1b[31mfailed\x1b[m <test>`. The gate's readers strip the escapes before matching
 # (`strip_ansi` in scripts/lib.sh); this one reads a job log the gate does not write, so it strips its
@@ -176,20 +192,32 @@ def _red_jobs(path, attempt=None):
 # did not succeed, and the reporter fails because it deferred a red to the retry. Neither carries
 # coverage of its own, so they never make a run an ordinary red beside the abandoned legs, and neither is
 # named as an abandoned leg (#923).
-DERIVED_JOBS = {"ci-ok", "red-main-issue"}
+DERIVED_JOBS = {"ci-ok", "red-main-issue", "smoke-gate"}
 
 
 def _never_acquired(job):
-    """A job GitHub cancelled before it reached a machine: no runner assigned, a present and empty step list."""
+    """A job GitHub cancelled before it reached a machine: no runner identity, a present and empty step list."""
     if str(job.get("conclusion") or "") != "cancelled":
         return False
-    runner = job.get("runner_id")
+    runner_id = job.get("runner_id")
     # A missing runner is not evidence of anything, and `False == 0` in Python, so check the type.
-    if isinstance(runner, bool) or not isinstance(runner, int) or runner != 0:
+    runner_id_zero = (
+        isinstance(runner_id, int) and not isinstance(runner_id, bool) and runner_id == 0
+    )
+    runner_name = job.get("runner_name")
+    empty_runner_name = isinstance(runner_name, str) and not runner_name.strip()
+    # Either the id GitHub writes for a never-acquired job, or the explicit empty runner name from a
+    # captured jobs document. A missing runner_id with no runner_name is still fail-closed red.
+    if not runner_id_zero and not empty_runner_name:
         return False
     steps = job.get("steps")
     # A missing list is not evidence that nothing ran, so only a present and empty one counts.
     return isinstance(steps, list) and not steps
+
+
+def _is_macos(job):
+    """Whether the job name is a macOS leg (verify, perf or release smoke)."""
+    return "macos" in str(job.get("name") or "").lower()
 
 
 def _derived(job):
@@ -211,6 +239,92 @@ def capacity_red(path, attempt=None):
     """`capacity` when the run is red only because no runner was acquired, so a retry is the report."""
     if _capacity(path, attempt):
         print("capacity")
+
+
+def _current_attempt(records, attempt, attempts_spent):
+    """The attempt to judge: the named one when present, else the document's latest attempt."""
+    if attempt is not None:
+        return attempt
+    if any(_attempt_of(job) == attempts_spent for job in records):
+        return attempts_spent
+    attempts = [_attempt_of(job) for job in records if _attempt_of(job) is not None]
+    return max(attempts) if attempts else None
+
+
+def retry_decision(path, attempts_spent):
+    """`retry` for a capacity red with attempts left; `stop` for a ran failure or a spent budget."""
+    records = _records(_load(path), "jobs")
+    attempt = _current_attempt(records, None, attempts_spent)
+    if attempts_spent < CAPACITY_ATTEMPT_BUDGET and _capacity(path, attempt):
+        print("retry")
+    else:
+        print("stop")
+
+
+def _parse_time(value):
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def retry_due(
+    path, attempts_spent, now, delay_seconds=CAPACITY_RETRY_DELAY_SECONDS, fallback_time=None
+):
+    """`due` when the current attempt's last job completed at least the delay ago."""
+    records = _records(_load(path), "jobs")
+    jobs = _attempt_jobs(records, _current_attempt(records, None, attempts_spent))
+    completed = [
+        _parse_time(job.get("completed_at"))
+        for job in jobs
+        if str(job.get("status") or "completed") == "completed"
+    ]
+    completed = [time for time in completed if time is not None]
+    if not completed:
+        fallback = _parse_time(fallback_time)
+        if fallback is not None:
+            completed = [fallback]
+    current = _parse_time(now)
+    if not completed or current is None:
+        return False
+    return (current - max(completed)).total_seconds() >= delay_seconds
+
+
+def capacity_not_run_jobs(path, attempts_spent, attempt=None):
+    """Never-acquired macOS red jobs once the capacity budget is spent, when nothing else is red."""
+    records = _records(_load(path), "jobs")
+    resolved = attempt if attempt is not None else _current_attempt(records, None, attempts_spent)
+    jobs = _attempt_jobs(records, resolved)
+    reds = [job for job in jobs if str(job.get("conclusion") or "") in RED]
+    not_run = []
+    for job in reds:
+        name = str(job.get("name") or "").strip()
+        if not name or _derived(job):
+            continue
+        if not (_never_acquired(job) and _is_macos(job)):
+            return []
+        not_run.append(job)
+    if not not_run or attempts_spent < CAPACITY_ATTEMPT_BUDGET:
+        return []
+    return not_run
+
+
+def print_not_run(path, attempts_spent, attempt=None):
+    seen = set()
+    for job in capacity_not_run_jobs(path, attempts_spent, attempt):
+        name = str(job.get("name") or "").strip()
+        if name in seen:
+            continue
+        seen.add(name)
+        print(f"{job.get('id') or ''}\t{name}")
 
 
 def flake_red(path, attempt=None):
@@ -368,6 +482,13 @@ def main(argv):
     parser.add_argument("--run-url")
     parser.add_argument("--abandoned-json")
     parser.add_argument("--capacity-json")
+    parser.add_argument("--retry-decision-json")
+    parser.add_argument("--retry-due-json")
+    parser.add_argument("--not-run-json")
+    parser.add_argument("--attempts-spent", type=int)
+    parser.add_argument("--delay-seconds", type=int, default=CAPACITY_RETRY_DELAY_SECONDS)
+    parser.add_argument("--now")
+    parser.add_argument("--fallback-time")
     parser.add_argument("--flake-json")
     parser.add_argument("--flaked-json")
     parser.add_argument("--attempt", type=int)
@@ -391,6 +512,38 @@ def main(argv):
         return 0
     if args.capacity_json:
         capacity_red(args.capacity_json, args.attempt)
+        return 0
+    if args.retry_decision_json:
+        if args.attempts_spent is None:
+            parser.error("--retry-decision-json needs --attempts-spent")
+        retry_decision(args.retry_decision_json, args.attempts_spent)
+        return 0
+    if args.retry_due_json:
+        if args.attempts_spent is None or not args.now:
+            parser.error("--retry-due-json needs --attempts-spent and --now")
+        if retry_due(
+            args.retry_due_json,
+            args.attempts_spent,
+            args.now,
+            args.delay_seconds,
+            args.fallback_time,
+        ):
+            print("due")
+        else:
+            print("wait")
+        return 0
+    if args.not_run_json:
+        attempts_spent = args.attempts_spent
+        attempt = args.attempt
+        if attempts_spent is None:
+            records = _records(_load(args.not_run_json), "jobs")
+            attempts = [
+                _attempt_of(job) for job in records if _attempt_of(job) is not None
+            ]
+            attempts_spent = max(attempts) if attempts else CAPACITY_ATTEMPT_BUDGET
+            if attempt is None and attempts:
+                attempt = max(attempts)
+        print_not_run(args.not_run_json, attempts_spent, attempt)
         return 0
     if args.flake_json:
         flake_red(args.flake_json, args.attempt)
@@ -420,8 +573,9 @@ def main(argv):
         area_label(args.log_file, Path(args.source_root))
         return 0
     parser.error(
-        "one of --jobs-json, --abandoned-json, --capacity-json, --flake-json, --flaked-json, "
-        "--milestones-json, --failed-step-json, --failed-tests-file or --log-file is required"
+        "one of --jobs-json, --abandoned-json, --capacity-json, --retry-decision-json, "
+        "--retry-due-json, --not-run-json, --flake-json, --flaked-json, --milestones-json, "
+        "--failed-step-json, --failed-tests-file or --log-file is required"
     )
 
 

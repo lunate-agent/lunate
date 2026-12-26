@@ -1,0 +1,84 @@
+{
+  "total_count": 5,
+  "jobs": [
+    {
+      "id": "301",
+      "name": "verify (macos-latest, 1/2)",
+      "status": "completed",
+      "conclusion": "cancelled",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:00:00Z",
+      "runner_id": 0,
+      "runner_name": "",
+      "steps": []
+    },
+    {
+      "id": "302",
+      "name": "verify (macos-latest, 2/2)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T14:58:00Z",
+      "runner_id": 332,
+      "runner_name": "GitHub Actions 32",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "303",
+      "name": "perf (macos-latest)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T14:57:00Z",
+      "runner_id": 333,
+      "runner_name": "GitHub Actions 33",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "304",
+      "name": "verify (ubuntu-latest, 1/4)",
+      "status": "completed",
+      "conclusion": "success",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T14:50:00Z",
+      "runner_id": 334,
+      "runner_name": "GitHub Actions 34",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "success",
+          "status": "completed"
+        }
+      ]
+    },
+    {
+      "id": "305",
+      "name": "ci-ok",
+      "status": "completed",
+      "conclusion": "failure",
+      "started_at": "2026-12-25T10:00:00Z",
+      "completed_at": "2026-12-25T15:01:00Z",
+      "runner_id": 335,
+      "runner_name": "GitHub Actions 35",
+      "steps": [
+        {
+          "name": "Run",
+          "conclusion": "failure",
+          "status": "completed"
+        }
+      ]
+    }
+  ]
+}
