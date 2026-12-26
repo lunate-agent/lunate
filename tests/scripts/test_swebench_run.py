@@ -4994,6 +4994,7 @@ class SwebenchRunSignalKilledTests(unittest.TestCase):
         trajectory: str | None = None,
         exit_file: str | None = None,
         has_exit_flag: bool | None = None,
+        has_patch: bool = False,
     ) -> Path:
         root = Path(tempfile.mkdtemp(prefix="lunate-swebench-killed-"))
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
@@ -5002,7 +5003,11 @@ class SwebenchRunSignalKilledTests(unittest.TestCase):
         (run_dir / instance_id / "trajectory.jsonl").write_text(
             self.TRAJECTORY if trajectory is None else trajectory, encoding="utf-8"
         )
-        instance = {"instanceId": instance_id, "exitCode": exit_code, "hasPatch": False}
+        instance = {
+            "instanceId": instance_id,
+            "exitCode": exit_code,
+            "hasPatch": has_patch,
+        }
         if has_exit_flag is not None:
             instance["hasExitCodeFile"] = has_exit_flag
         (run_dir / "run.json").write_text(
@@ -5100,6 +5105,20 @@ class SwebenchRunSignalKilledTests(unittest.TestCase):
                 self.assertEqual(0, arm["infrastructureFailureCount"])
                 self.assertEqual(0, arm["resolved"])
                 self.assertEqual(1, arm["unresolved"])
+
+    def test_a_signal_exit_with_a_patch_is_not_signal_killed(self) -> None:
+        run_dir = self.write_instance("alpha__one-1", exit_code=137, has_patch=True)
+
+        row = swebench_run.read_lunate_row(
+            {}, "alpha__one-1", self.model(), run_dir.parents[1], run_dir, 137
+        )
+        arm = summarize_arm("lunate", "budget", self.MODEL, [row])
+
+        self.assertTrue(row["hasPatch"])
+        self.assertIsNone(row["infraFailure"])
+        self.assertEqual(0, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(1, arm["unresolved"])
 
     def test_the_zero_step_no_session_rule_still_holds_beside_a_signal_kill(self) -> None:
         zero_dir = self.write_instance("zero__one-1", exit_code=2, trajectory="")
