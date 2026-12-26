@@ -1,0 +1,3 @@
+{"type":"run_started","runId":"run_1","sessionId":"s_20261226-120000-ab12"}
+{"type":"usage_updated","modelId":"opencode-go/deepseek-v4.1-flash","usage":{"inputTokenCount":1200,"outputTokenCount":120},"costUsd":0.01}
+{"type":"tool_call_start","runId":"run_1","callId":"c_1","toolName":"bash"}

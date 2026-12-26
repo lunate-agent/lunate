@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from swebench_budget import describe_balance
-from swebench_infra import TERMINAL_EVENTS, no_session_failure
+from swebench_infra import TERMINAL_EVENTS, no_session_failure, signal_failure
 from swebench_phases import (
     PHASES,
     count_edit_call,
@@ -1317,17 +1317,26 @@ def build_record(rows: list[dict], expected_head: object = None) -> dict:
 
 
 def row_infrastructure_failure(row: dict) -> dict | None:
-    """The infrastructure failure a row carries, or a row classified as no-session.
+    """The infrastructure failure a row carries, or a row classified as killed or no-session.
 
     A row written by the current adapter carries ``infraFailure``. An older or hand-written row
-    with an explicit ``steps == 0`` and no failure is the same host loss, so the summary derives it
-    through the one no-session classifier; a row without a step count is not assumed to be zero.
-    The row's model-call lanes, started-run marker, terminal event, limit record and whether it is
-    a completed baseline run are the evidence that classifier reads.
+    with a signal exit and no ``exit-code`` file and no patch is classified by the signal rule;
+    one with an explicit ``steps == 0`` and no failure is the same host loss, so the summary
+    derives it through the one no-session classifier; a row without a step count is not assumed
+    to be zero. The row's model-call lanes, started-run marker, terminal event, limit record and
+    whether it is a completed baseline run are the evidence that classifier reads.
     """
     infra = row.get("infraFailure")
     if isinstance(infra, dict) and infra:
         return infra
+    killed = signal_failure(
+        exit_code=row.get("exitCode"),
+        exit_file_present=row.get("hasExitCodeFile") is True,
+        has_patch=bool(row.get("hasPatch")),
+        source="summary",
+    )
+    if killed is not None:
+        return killed
     steps = row.get("steps")
     if isinstance(steps, int) and not isinstance(steps, bool):
         for name in ("decisionSteps", "embeddingCalls"):
@@ -1356,8 +1365,9 @@ def infrastructure_failures(rows: list[dict]) -> list[dict]:
             "kind": infra.get("kind"),
             "message": infra.get("message"),
         }
-        if infra.get("status") is not None:
-            failure["status"] = infra.get("status")
+        for name in ("status", "signal", "signalNumber", "exitCode"):
+            if infra.get(name) is not None:
+                failure[name] = infra.get(name)
         failures.append(failure)
     return failures
 
@@ -1580,16 +1590,20 @@ def print_overlay_gate(arms: list[dict]) -> dict | None:
         off_rows = {row["instanceId"]: row for row in off_arm.get("instances") or []}
         on_name = on_arm.get("armId") or on_arm["arm"]
         off_name = off_arm.get("armId") or off_arm["arm"]
-        missing = [
-            {
-                "arm": arm_name,
-                "instanceId": row.get("instanceId"),
-                "kind": (row_infrastructure_failure(row) or {}).get("kind"),
-            }
-            for arm_name, rows in ((on_name, on_rows), (off_name, off_rows))
-            for row in rows.values()
-            if row_infrastructure_failure(row) is not None
-        ]
+        missing = []
+        for arm_name, rows in ((on_name, on_rows), (off_name, off_rows)):
+            for row in rows.values():
+                found = row_infrastructure_failure(row)
+                if found is None:
+                    continue
+                item = {
+                    "arm": arm_name,
+                    "instanceId": row.get("instanceId"),
+                    "kind": found.get("kind"),
+                }
+                if found.get("signal") is not None:
+                    item["signal"] = found.get("signal")
+                missing.append(item)
         shared = sorted(set(on_rows) & set(off_rows))
         omitted = [
             {"arm": on_name, "instanceId": instance}
@@ -1689,6 +1703,13 @@ def per_resolved_spend(arm: dict) -> object:
     return arm.get("costPerResolvedUsd")
 
 
+def infra_row_label(item: dict) -> str:
+    """The kind and signal of one infrastructure-failure row for the rendered report."""
+    kind = str(item.get("kind") or "infrastructure failure")
+    signal = item.get("signal")
+    return f"{kind} {signal}" if signal else kind
+
+
 def render_markdown(summary: dict) -> str:
     total = (
         "unknown (an instance could not be priced)"
@@ -1780,7 +1801,8 @@ def render_markdown(summary: dict) -> str:
             ]
     if infra_rows:
         names = ", ".join(
-            f"`{item.get('instanceId')}` ({item.get('arm') or 'run'})"
+            f"`{item.get('instanceId')}` ({item.get('arm') or 'run'}, "
+            f"{infra_row_label(item)})"
             for item in infra_rows
         )
         lines += [
@@ -1972,7 +1994,10 @@ def gate_section(summary: dict) -> list[str]:
         missing = pair.get("infrastructureFailures") or []
         if missing:
             names = ", ".join(
-                f"`{item['instanceId']}` ({item['arm']})" for item in missing
+                f"`{item['instanceId']}` ({item['arm']}"
+                + (f", {infra_row_label(item)}" if item.get("signal") else "")
+                + ")"
+                for item in missing
             )
             lines.append("")
             lines.append(

@@ -77,6 +77,7 @@ from swebench_infra import (
     infra_failure_text as failure_text,
     instance_infra_failure,
     no_session_failure,
+    signal_failure,
 )
 from swebench_pricing import (
     PricingError,
@@ -614,13 +615,23 @@ def read_lunate_row(
     instance = (run_json.get("instances") or [{}])[0]
     exit_code = int(instance.get("exitCode", returncode))
     has_patch = bool(instance.get("hasPatch"))
+    exit_file = run_dir / instance_id / "exit-code"
+    exit_file_present = instance.get("hasExitCodeFile") is True or exit_file.is_file()
     # The adapter records the classification; a run written before it did is classified from the
     # same evidence here, so an old run tree reads honestly too (#1131). An instance with no
-    # session is an infrastructure failure even when the adapter recorded only exit 2 (#1205).
+    # session is an infrastructure failure even when the adapter recorded only exit 2 (#1205), and
+    # a signal exit with no exit-code file and no patch is a kill mid-run (#1242).
     trajectory = run_dir / instance_id / "trajectory.jsonl"
     infra = instance.get("infraFailure") or instance_infra_failure(
         trajectory, run_dir / instance_id / "lunate.log"
     )
+    if infra is None:
+        infra = signal_failure(
+            exit_code=exit_code,
+            exit_file_present=exit_file_present,
+            has_patch=has_patch,
+            source="exit",
+        )
     if infra is None:
         infra = no_session_failure(
             steps=totals["usageRecords"],
@@ -646,6 +657,7 @@ def read_lunate_row(
     return {
         "instanceId": instance_id,
         "exitCode": exit_code,
+        "hasExitCodeFile": exit_file_present,
         "completed": exit_code == 0 and instance.get("collectorExitCode") in (None, 0),
         "hasPatch": has_patch,
         "resolved": bool(counts and instance_id in (counts.get("resolvedIds") or [])),

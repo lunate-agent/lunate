@@ -29,6 +29,7 @@ from swebench_infra import (
     classify_provider_rejection,
     infra_failure_text,
     no_session_failure,
+    signal_failure,
 )
 from swebench_process import instance_image, run_command, safe, utc_now
 from swebench_run_support import (
@@ -581,7 +582,6 @@ def run_freehand_instance(
     finished = utc_now()
     meta = _read_meta(session_dir / ".state" / "meta.json")
     outcome = freehand_outcome(meta)
-    infra_failure = outcome["infraFailure"] or freehand_infra_failure(meta, session_dir)
     patch_path = run_dir / "patch.diff"
     collector_exit = _read_int(run_dir / "collector-exit-code")
     has_patch = (
@@ -589,6 +589,22 @@ def run_freehand_instance(
         and patch_path.stat().st_size > 0
         and collector_exit in (None, 0)
     )
+    exit_file_present = (run_dir / "exit-code").is_file()
+    existing_infra = outcome["infraFailure"] or freehand_infra_failure(meta, session_dir)
+    killed = signal_failure(
+        exit_code=result.returncode,
+        exit_file_present=exit_file_present,
+        has_patch=has_patch,
+        source="exit",
+    )
+    # A signal kill with no exit-code file and no patch is the host killing the container mid-run,
+    # so it replaces a missing-meta no-session outcome; a provider rejection keeps its own kind.
+    if killed is not None and (
+        existing_infra is None or existing_infra.get("kind") == "no_session"
+    ):
+        infra_failure = killed
+    else:
+        infra_failure = existing_infra
     patch = patch_path.read_text(encoding="utf-8", errors="replace") if has_patch else ""
     predictions = baseline_root / f"{arm_id(model)}-{safe(instance_id)}.predictions.jsonl"
     prediction = {
@@ -651,6 +667,7 @@ def run_freehand_instance(
     return {
         "instanceId": instance_id,
         "exitCode": result.returncode,
+        "hasExitCodeFile": exit_file_present,
         "completed": completed,
         "hasPatch": has_patch,
         "resolved": resolved,

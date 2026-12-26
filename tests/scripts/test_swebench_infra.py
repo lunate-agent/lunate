@@ -9,8 +9,10 @@ sys.path.insert(0, str(REPOSITORY / "scripts" / "eval"))
 
 from swebench_infra import (  # noqa: E402
     classify_infra_failure,
+    infra_failure_text,
     instance_infra_failure,
     no_session_failure,
+    signal_failure,
     trajectory_no_session_evidence,
     trajectory_steps,
 )
@@ -143,6 +145,76 @@ class SwebenchInfraClassificationTests(unittest.TestCase):
 
     def test_a_completed_baseline_run_is_never_no_session(self) -> None:
         self.assertIsNone(no_session_failure(steps=0, completed=True))
+
+
+class SwebenchSignalKilledClassificationTests(unittest.TestCase):
+    """An arm killed mid-run by a signal is infrastructure, not an unresolved result."""
+
+    def test_a_137_exit_without_exit_code_or_patch_is_killed_by_sigkill(self) -> None:
+        failure = signal_failure(
+            exit_code=137, exit_file_present=False, has_patch=False
+        )
+
+        self.assertEqual("killed", failure["kind"])
+        self.assertEqual("SIGKILL", failure["signal"])
+        self.assertEqual(9, failure["signalNumber"])
+        self.assertEqual(137, failure["exitCode"])
+        self.assertIn("SIGKILL", failure["message"])
+        self.assertIn("9", failure["message"])
+        self.assertIn("SIGKILL", infra_failure_text(failure))
+
+    def test_any_signal_exit_names_its_signal(self) -> None:
+        for exit_code, name, number in (
+            (137, "SIGKILL", 9),
+            (143, "SIGTERM", 15),
+            (139, "SIGSEGV", 11),
+            (134, "SIGABRT", 6),
+        ):
+            with self.subTest(exit_code=exit_code):
+                failure = signal_failure(
+                    exit_code=exit_code, exit_file_present=False, has_patch=False
+                )
+
+                self.assertEqual("killed", failure["kind"])
+                self.assertEqual(name, failure["signal"])
+                self.assertEqual(number, failure["signalNumber"])
+
+    def test_a_written_exit_code_file_means_the_arm_answered(self) -> None:
+        for exit_code in (137, 143, 1):
+            with self.subTest(exit_code=exit_code):
+                self.assertIsNone(
+                    signal_failure(
+                        exit_code=exit_code, exit_file_present=True, has_patch=False
+                    )
+                )
+
+    def test_a_patch_means_the_arm_answered(self) -> None:
+        self.assertIsNone(
+            signal_failure(exit_code=137, exit_file_present=False, has_patch=True)
+        )
+
+    def test_a_normal_or_timeout_exit_is_not_a_signal_kill(self) -> None:
+        for exit_code in (0, 1, 2, 124, 128, 255, None, True):
+            with self.subTest(exit_code=exit_code):
+                self.assertIsNone(
+                    signal_failure(
+                        exit_code=exit_code,
+                        exit_file_present=False,
+                        has_patch=False,
+                    )
+                )
+
+    def test_a_mid_run_trajectory_is_not_no_session_and_its_signal_names_the_kill(self) -> None:
+        trajectory = FIXTURES / "killed-mid-run.jsonl"
+
+        self.assertEqual(1, trajectory_steps(trajectory))
+        self.assertIsNone(no_session_failure(**trajectory_no_session_evidence(trajectory)))
+        self.assertEqual(
+            "SIGKILL",
+            signal_failure(
+                exit_code=137, exit_file_present=False, has_patch=False
+            )["signal"],
+        )
 
 
 if __name__ == "__main__":

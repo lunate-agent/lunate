@@ -413,6 +413,47 @@ class SwebenchPrintOverlayGateTests(unittest.TestCase):
         self.assertIn("infrastructure failures", markdown)
         self.assertNotIn("Gained 3", markdown)
 
+    def test_a_signal_killed_arm_in_the_set_refuses_a_verdict(self) -> None:
+        on_rows = [row(f"i{i}", i < 5, 6, phase_counts(2, 2, 1, 1)) for i in range(6)]
+        off_rows = [row(f"i{i}", i < 2, 8, phase_counts(4, 2, 1, 1)) for i in range(6)]
+        on_rows[4].update(
+            {
+                "exitCode": 137,
+                "hasPatch": False,
+                "hasExitCodeFile": False,
+                "resolved": False,
+                "steps": 5,
+                "failure": "infrastructure failure: arm killed by signal 9 (SIGKILL)",
+            }
+        )
+        on = paired_arm("frontier-overlay-on", True, on_rows)
+        off = paired_arm("frontier-overlay-off", False, off_rows)
+
+        gate = print_overlay_gate([on, off])
+        markdown = render_markdown(summary([on, off]))
+
+        pair = gate["pairs"][0]
+        self.assertEqual("incomplete", pair["verdict"])
+        self.assertIsNone(gate["passed"])
+        self.assertEqual(["i4"], pair["missingInstances"])
+        self.assertEqual([], pair["gained"])
+        self.assertEqual([], pair["lost"])
+        self.assertEqual(
+            [
+                {
+                    "arm": "frontier-overlay-on",
+                    "instanceId": "i4",
+                    "kind": "killed",
+                    "signal": "SIGKILL",
+                }
+            ],
+            pair["infrastructureFailures"],
+        )
+        self.assertIn("No verdict for frontier-overlay-on against frontier-overlay-off", markdown)
+        self.assertIn("`i4`", markdown)
+        self.assertIn("killed SIGKILL", markdown)
+        self.assertNotIn("Gained 3", markdown)
+
     def test_mcnemar_exact_for_small_discordant_counts(self) -> None:
         on = paired_arm(
             "frontier-overlay-on",

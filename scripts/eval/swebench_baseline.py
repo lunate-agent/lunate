@@ -7,7 +7,7 @@ import os
 import subprocess
 from pathlib import Path
 
-from swebench_infra import infra_failure_text, no_session_failure
+from swebench_infra import infra_failure_text, no_session_failure, signal_failure
 from swebench_process import instance_image, run_command, safe, utc_now
 from swebench_pricing import baseline_registry_for
 from swebench_run_support import arm_id, arm_limits, elapsed_seconds, evidence_path
@@ -227,7 +227,14 @@ def run_baseline_instance(
         and trajectory.is_file()
         and exit_status == "Submitted"
     )
-    infra_failure = no_session_failure(steps=steps, completed=completed_run)
+    infra_failure = signal_failure(
+        exit_code=result.returncode,
+        exit_file_present=False,
+        has_patch=bool(submission),
+        source="exit",
+    )
+    if infra_failure is None:
+        infra_failure = no_session_failure(steps=steps, completed=completed_run)
     if infra_failure is not None:
         failure = infra_failure_text(infra_failure)
     return {

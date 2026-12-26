@@ -258,6 +258,37 @@ class SwebenchFreeHandPatchAndMetaTests(unittest.TestCase):
         self.assertEqual(0, arm["resolved"])
         self.assertEqual(0, arm["unresolved"])
 
+    def test_a_signal_killed_freehand_run_is_killed_not_no_session(self) -> None:
+        def fake_run(command, *, cwd, env, log, timeout=None):
+            if command[0] == "docker" and command[1] == "pull":
+                return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+            if command[0] == "docker" and command[1] == "run":
+                return subprocess.CompletedProcess(
+                    args=command, returncode=137, stdout="", stderr="killed"
+                )
+            return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            work = root / "work"
+            definition = freehand_definition(root)
+            model = definition["models"][0]
+            with mock.patch.object(swebench_freehand, "run_command", side_effect=fake_run):
+                row = swebench_freehand.run_freehand_instance(
+                    definition, "alpha__one-1", model, work, 10.0
+                )
+
+        self.assertEqual(137, row["exitCode"])
+        self.assertFalse(row["hasExitCodeFile"])
+        self.assertFalse(row["hasPatch"])
+        self.assertEqual("killed", row["infraFailure"]["kind"])
+        self.assertEqual("SIGKILL", row["infraFailure"]["signal"])
+        self.assertIn("SIGKILL", row["failure"])
+        arm = summarize_arm("freehand", "budget", MODEL, [row])
+        self.assertEqual(1, arm["infrastructureFailureCount"])
+        self.assertEqual(0, arm["resolved"])
+        self.assertEqual(0, arm["unresolved"])
+
     def test_spend_comes_from_meta_cost_usd(self) -> None:
         row = self.run_instance({"status": "done", "cost_usd": 0.0423, "turns": 2})
 

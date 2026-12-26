@@ -18,10 +18,49 @@ from pathlib import Path
 RUN_FAILED = "Run failed:"
 NO_SESSION = "no_session"
 PROVIDER_REJECTION = "rejected"
+KILLED = "killed"
 RUN_STARTED = "run_started"
 # A recorded terminal event means the run itself classified the end: a rate limit, model error or
 # budget stop keeps its existing classification, never the no-session one (#1205).
 TERMINAL_EVENTS = ("run_error", "run_finished", "time_limit_reached", "cost_limit_reached")
+
+# The shell convention for a command a signal ended: 128 + the signal number. The eval containers
+# are Linux, and the common signals keep their Linux numbering in the fallback table.
+SIGNAL_EXIT_BASE = 128
+SIGNAL_MAX = 64
+SIGNAL_NAMES = {
+    1: "SIGHUP",
+    2: "SIGINT",
+    3: "SIGQUIT",
+    4: "SIGILL",
+    5: "SIGTRAP",
+    6: "SIGABRT",
+    7: "SIGBUS",
+    8: "SIGFPE",
+    9: "SIGKILL",
+    10: "SIGUSR1",
+    11: "SIGSEGV",
+    12: "SIGUSR2",
+    13: "SIGPIPE",
+    14: "SIGALRM",
+    15: "SIGTERM",
+    16: "SIGSTKFLT",
+    17: "SIGCHLD",
+    18: "SIGCONT",
+    19: "SIGSTOP",
+    20: "SIGTSTP",
+    21: "SIGTTIN",
+    22: "SIGTTOU",
+    23: "SIGURG",
+    24: "SIGXCPU",
+    25: "SIGXFSZ",
+    26: "SIGVTALRM",
+    27: "SIGPROF",
+    28: "SIGWINCH",
+    29: "SIGIO",
+    30: "SIGPWR",
+    31: "SIGSYS",
+}
 
 # The card names 401 and 402: a 401 is the credential, a 402 is the balance. A 429 stays the
 # product's transient retry and is deliberately not here.
@@ -97,6 +136,51 @@ def classify_infra_failure(message: object) -> dict | None:
     return {"kind": kind, "status": status, "message": text}
 
 
+def signal_number(exit_code: object) -> int | None:
+    """The signal number a shell-convention exit code names, or None for a normal exit."""
+    if isinstance(exit_code, bool) or not isinstance(exit_code, int):
+        return None
+    if SIGNAL_EXIT_BASE < exit_code <= SIGNAL_EXIT_BASE + SIGNAL_MAX:
+        return exit_code - SIGNAL_EXIT_BASE
+    return None
+
+
+def signal_name(number: int) -> str:
+    """The conventional name of a signal number (``SIGKILL`` for 9), never its bare number."""
+    return SIGNAL_NAMES.get(number, f"SIG{number}")
+
+
+def signal_failure(
+    *,
+    exit_code: object,
+    exit_file_present: object = False,
+    has_patch: object = False,
+    source: str = "exit",
+) -> dict | None:
+    """A run killed by a signal before writing exit-code or a patch, or None.
+
+    An arm killed mid-run leaves a signal exit (128 + signal, e.g. 137 for SIGKILL), no
+    ``exit-code`` file and no patch: the run script never answered. A written ``exit-code`` file
+    or a patch means the arm answered, even if the code in the file is a failure or itself
+    signal-shaped (#1242).
+    """
+    number = signal_number(exit_code)
+    if number is None or exit_file_present or has_patch:
+        return None
+    name = signal_name(number)
+    return {
+        "kind": KILLED,
+        "signal": name,
+        "signalNumber": number,
+        "exitCode": exit_code,
+        "status": None,
+        "message": (
+            f"arm killed by signal {number} ({name}) before writing an exit-code file or a patch"
+        ),
+        "source": source,
+    }
+
+
 def no_session_failure(
     *,
     steps: object,
@@ -150,9 +234,11 @@ def trajectory_steps(trajectory: Path) -> int:
 
 
 def infra_failure_text(failure: dict) -> str:
-    """The row's failure text: a provider wall or the missing session, never `exit 1`."""
+    """The row's failure text: a provider wall, a signal kill or the missing session, never `exit 1`."""
     if failure.get("kind") == NO_SESSION:
         return f"no session: {failure.get('message') or 'instance ended with no session'}"
+    if failure.get("kind") == KILLED:
+        return f"infrastructure failure: {failure.get('message') or 'arm killed by a signal'}"
     return f"provider {failure['kind']} error: {failure['message']}"
 
 

@@ -16,6 +16,7 @@ from swebench_infra import (
     infra_failure_text,
     instance_infra_failure,
     no_session_failure,
+    signal_failure,
     trajectory_no_session_evidence,
 )
 from swebench_support import fail, instance_image, run_command, utc_now
@@ -221,11 +222,13 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         client_code = 124
     (run_dir / "docker.log").write_text(container_stderr, encoding="utf-8", newline="\n")
     exit_file = run_dir / "exit-code"
+    exit_file_present = exit_file.is_file()
     try:
         lunate_exit = int(exit_file.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         lunate_exit = client_code
     patch = run_dir / "patch.diff"
+    patch_present = patch.is_file() and patch.stat().st_size > 0
     trajectory = run_dir / "trajectory.jsonl"
     collector_exit = _read_int(run_dir / "collector-exit-code")
     # A provider billing/auth wall is not the agent's result: it is the run's infrastructure. The
@@ -234,6 +237,15 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     infra_failure = instance_infra_failure(
         run_dir / "trajectory.jsonl", run_dir / "lunate.log"
     )
+    if infra_failure is None:
+        # A signal exit with no exit-code file and no patch is a container killed while the arm
+        # was still working, not an arm result: name the signal (#1242).
+        infra_failure = signal_failure(
+            exit_code=lunate_exit,
+            exit_file_present=exit_file_present,
+            has_patch=patch_present,
+            source="exit",
+        )
     if infra_failure is None:
         # No trajectory or no run_started/usage at all is a session that never began, not an arm
         # result: classify it as infrastructure so the summary counts it apart (#1205).
@@ -265,10 +277,11 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         "startedAt": started,
         "finishedAt": utc_now(),
         "exitCode": lunate_exit,
+        "hasExitCodeFile": exit_file_present,
         "completed": lunate_exit == 0 and collector_failure is None,
         "patchPath": f"{instance_id}/patch.diff",
         "trajectoryPath": f"{instance_id}/trajectory.jsonl",
-        "hasPatch": patch.is_file() and patch.stat().st_size > 0 and collector_failure is None,
+        "hasPatch": patch_present and collector_failure is None,
         "hasTrajectory": trajectory.is_file() and trajectory.stat().st_size > 0,
         "lunateVersion": lunate_version,
         "collectorExitCode": collector_exit,
