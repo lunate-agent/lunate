@@ -88,9 +88,9 @@ catalog cannot price. A cost limit on an unpriced model without that flag SHALL 
 
 ### Requirement: Trajectory event timestamps
 
-Every line `lunate -p --json` writes SHALL carry a `timestamp` string in ISO-8601 UTC using the same
-`O` format and zero offset as session record timestamps, so a trajectory is comparable with the
-session record without a conversion. The timestamps SHALL be non-decreasing within the emitted
+Every line `lunate -p --json` writes SHALL carry a `timestamp` string in ISO-8601 UTC with zero
+offset (the session clock's instant, formatted with seven fractional digits), so a trajectory is
+comparable with the session record without a conversion. The timestamps SHALL be non-decreasing within the emitted
 stream. The startup `warning` line, when present, SHALL carry the same field. A tool call's
 `tool_call_start` and `tool_call_end` events SHALL both be present and ordered, with `tool_call_end`
 after the tool body has executed, so one call's duration is computable from the trajectory alone.

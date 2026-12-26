@@ -69,13 +69,13 @@ directly; no new event kind is needed.
   `TimeProvider.System` and rely on wall-clock proximity. Rejected because injected clocks would
   disagree and the acceptance test could not pin the shared clock.
 - **ISO-8601 UTC format and field placement.** `RemoteEventJson.Serialize` writes `timestamp` after
-  `runId` using `timestamp.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)`, the exact
-  format and invariant culture of `SessionFormat.Serialize.Stamp`, producing
-  `2026-10-06T12:00:00.0000000+00:00`. It parses as ISO-8601 UTC with zero offset and compares
-  directly with session stamps without a conversion. The startup `warning` line also carries
-  `timestamp`, stamped from the same print-mode clock, so every line of a trajectory has one.
-  Alternative: `Z` suffix via `UtcDateTime.ToString("O")`. Rejected because the session record uses
-  the `DateTimeOffset` `"O"` form and matching it byte-for-byte avoids any perceived drift.
+  `runId` using `timestamp.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)`, producing
+  `2026-10-06T12:00:00.0000000Z` (seven fractional digits, invariant culture). It parses as
+  ISO-8601 UTC with zero offset and compares with session stamps without a conversion; the `Z` form
+  also avoids the default JSON encoder escaping a `+00:00` offset as `\u002B00:00`. The startup
+  `warning` line also carries `timestamp`, stamped from the same print-mode clock, so every line of
+  a trajectory has one. Alternative: `DateTimeOffset` `"O"` (`+00:00`). Rejected because the
+  projection's default encoder escapes the plus sign in the raw line.
 - **`ToolCallEnd` marks the end of execution.** In `ExecuteCallAsync` and `RunNestedToolAsync`, emit
   `ToolCallStart` and `ToolCallArgs` before the body, then `ToolCallEnd` after the body returns (or
   the call is denied, unknown, malformed or cancelled) and before `ToolCallResult`. In

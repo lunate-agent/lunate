@@ -22,8 +22,8 @@ records the new members.
 - `adr/0012-tool-contract.md` — no tool contract change beyond the additive event timestamp.
 - `adr/0013-agent-loop.md` — the loop still streams one ordered event path; `ToolCallEnd` timing is
   updated in the agent-loop spec.
-- `adr/0015-session-format.md` — no session format change; session timestamp format is reused as the
-  trajectory stamp format.
+- `adr/0015-session-format.md` — no session format change; the trajectory reuses the session
+  record's UTC clock instant without changing the session format.
 - `adr/0018-session-schema-2.md` — no schema version change.
 - `adr/0040-hook-based-extensibility-on-observables.md` — the remote event wire keeps the same
   single JSON projection as `--json`, now including the timestamp.

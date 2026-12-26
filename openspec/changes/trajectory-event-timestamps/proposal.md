@@ -10,9 +10,9 @@ give a call's execution duration.
 
 - Every `AgentEvent` gains an optional `Timestamp` stamped centrally by the event channel from the
   run's `TimeProvider`, converted to UTC and clamped so one channel never emits a decreasing time.
-  The union exposes it, and the shared event JSON projection writes it as `timestamp` in the same
-  ISO-8601 UTC format as session entries, so `--json`/`trajectory.jsonl` and the remote extension
-  wire remain one projection.
+  The union exposes it, and the shared event JSON projection writes it as `timestamp` in ISO-8601
+  UTC on the session record's clock, so `--json`/`trajectory.jsonl` and the remote extension wire
+  remain one projection.
 - Print mode uses one clock for the startup `warning` line, session creation/loading and the harness,
   and the warning line carries the same `timestamp` field, so every trajectory line has a parseable
   UTC timestamp on the session record's clock and the lines are non-decreasing.
