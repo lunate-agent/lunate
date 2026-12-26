@@ -207,13 +207,49 @@ class ChangelogAssembleTests(unittest.TestCase):
         self.trees.append(root)
         return root
 
-    def test_a_missing_fragment_fails_the_check(self) -> None:
+    def test_a_new_fragment_passes_the_check_with_the_changelog_untouched(self) -> None:
         root = self.tree({"1234.md": fragment("### Fixed", "- The fix (#1234).")})
+        before = (root / "CHANGELOG.md").read_bytes()
 
         result = run(root, "--check")
 
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual(before, (root / "CHANGELOG.md").read_bytes())
+
+    def test_a_missing_fragment_fails_the_strict_check(self) -> None:
+        root = self.tree({"1234.md": fragment("### Fixed", "- The fix (#1234).")})
+
+        result = run(root, "--check", "--strict")
+
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("changes/1234.md is missing from CHANGELOG.md", result.stderr)
+
+    def test_a_strict_check_passes_when_no_fragment_is_left_over(self) -> None:
+        root = self.tree({"1234.md": fragment("### Fixed", "- The fix (#1234).")})
+        run(root, "--write")
+
+        result = run(root, "--check", "--strict")
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_a_strict_check_passes_with_no_fragments(self) -> None:
+        root = self.tree({})
+
+        result = run(root, "--check", "--strict")
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+
+    def test_the_strict_option_is_a_check_only_option(self) -> None:
+        for mode in (["--write"], ["--release", "0.5.0", "--date", "2026-12-01"]):
+            with self.subTest(mode=mode):
+                root = self.tree({"1234.md": fragment("### Fixed", "- The fix (#1234).")})
+                before = snapshot(root)
+
+                result = run(root, *mode, "--strict")
+
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertIn("--strict is only valid with --check", result.stderr)
+                self.assertEqual(before, snapshot(root))
 
     def test_write_makes_the_check_pass(self) -> None:
         root = self.tree({"1234.md": fragment("### Fixed", "- The fix (#1234).")})
@@ -316,6 +352,7 @@ class ChangelogAssembleTests(unittest.TestCase):
         result = run(root, "--check")
 
         self.assertEqual(1, result.returncode)
+        self.assertIn("changes/1234.md", result.stderr)
         self.assertIn("does not end with a reference", result.stderr)
 
     def test_two_fragments_for_one_number_are_reported(self) -> None:
@@ -648,6 +685,30 @@ class ChangelogAssembleTests(unittest.TestCase):
                 normalized == ".." or normalized.startswith("../"),
                 f"an assembled link escapes the repository: {target}",
             )
+
+    def test_the_eval_fragments_assemble_under_development(self) -> None:
+        """The eval fragments #1225, #1227 and #1229 are development notes, not additions."""
+        names = ("1225.md", "1227.md", "1229.md")
+        fragments = {}
+        for name in names:
+            path = REPOSITORY_ROOT / "changes" / name
+            self.assertTrue(path.is_file(), f"changes/{name} is missing")
+            fragments[name] = path.read_text(encoding="utf-8")
+            first = next(line for line in fragments[name].splitlines() if line.strip())
+            self.assertEqual("### Development", first.strip(), f"changes/{name}")
+        root = self.tree(fragments, changelog="# Changelog\n\n## [Unreleased]\n")
+
+        written = run(root, "--write")
+        checked = run(root, "--check")
+
+        self.assertEqual(0, written.returncode, written.stderr)
+        self.assertEqual(0, checked.returncode, checked.stderr)
+        text = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+        for heading in ("### Added", "### Changed", "### Fixed"):
+            self.assertNotIn(heading, text)
+        development = body_of(text, "### Development")
+        for reference in ("(#1225)", "(#1227)", "(#1229)"):
+            self.assertIn(reference, development)
 
     def test_the_repository_tree_assembles(self) -> None:
         """The fragments this repository actually carries are grammatical and assemble."""

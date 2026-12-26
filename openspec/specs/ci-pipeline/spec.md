@@ -318,21 +318,39 @@ rule is live for every later pull request.
 
 ### Requirement: Changelog assembly
 
-A committed script, `scripts/changelog-assemble`, SHALL use only the Python 3 standard library and SHALL provide three assembly modes: `--check` SHALL succeed only when the unreleased section of `CHANGELOG.md` carries the entries the fragments produce, `--write` SHALL rewrite that section from the fragments, and `--release <version>` SHALL perform the whole release pull request edit described by the *One-command release* requirement. The generated entries SHALL live in a marker-delimited region under the `## [Unreleased]` section, one region per heading, so text a person wrote there stays where it is. Within a heading, entries SHALL be ordered by ascending pull-request number; headings SHALL appear in the order Added, Changed, Fixed, Development, and a `### Development` block SHALL be emitted once, after `### Fixed`, carrying its fragment's bullets inside its marker pair. `--write` SHALL be idempotent: a second run SHALL produce the same bytes. Content outside the unreleased section SHALL NOT change, except for the promotion `--release` makes.
+A committed script, `scripts/changelog-assemble`, SHALL use only the Python 3 standard library and SHALL provide three assembly modes. `--check` SHALL validate the fragments without requiring `CHANGELOG.md` to match them: each fragment parses, starts at a known heading, ends its bullets in pull-request references, and would assemble cleanly into the `## [Unreleased]` section, and `--check` SHALL NOT write `CHANGELOG.md`. `--check --strict` SHALL additionally assemble the fragments and require that the unreleased section of `CHANGELOG.md` carries the entries they produce, failing when a fragment is left over. `--write` SHALL rewrite that section from the fragments, and `--release <version>` SHALL perform the whole release pull request edit described by the *One-command release* requirement. The generated entries SHALL live in a marker-delimited region under the `## [Unreleased]` section, one region per heading, so text a person wrote there stays where it is. Within a heading, entries SHALL be ordered by ascending pull-request number; headings SHALL appear in the order Added, Changed, Fixed, Development, and a `### Development` block SHALL be emitted once, after `### Fixed`, carrying its fragment's bullets inside its marker pair. `--write` SHALL be idempotent: a second run SHALL produce the same bytes. Content outside the unreleased section SHALL NOT change, except for the promotion `--release` makes.
 
 Every relative link destination in an entry SHALL be resolved against the fragment's own directory and emitted relative to the repository root, because a fragment is written from `changes/` and the assembled entry is read from the root: `../adr/x.md` in `changes/1234.md` SHALL be assembled as `adr/x.md`, and `README.md` in `changes/1234.md` as `changes/README.md`. An `#anchor`, a root path (`/adr/x.md`), a URL carrying a scheme (`https:`, `http:`, `mailto:`, `tel:`, `data:`) and a link written inside an inline code span SHALL be carried as written, because each already resolves from any directory. The same SHALL hold for a reference-style definition the entry carries. A destination that resolves outside the repository from `changes/` SHALL be refused when the fragment is read, naming the fragment, the link and the path it resolves to relative to the repository root, so that `--check`, `--write`, `--check --tag` and `--release` all refuse the tree and write nothing.
 
 Every mode that assembles SHALL first refuse a `CHANGELOG.md` whose shape the assembler cannot read reliably: within one version section a level-2 or level-3 heading SHALL appear at most once, in the unreleased section every non-blank line SHALL sit under a level-3 heading, and `## [Unreleased]` SHALL appear at most once in the file. Each finding SHALL name `CHANGELOG.md`, the line carrying it and what was found there, and a run SHALL report every finding before it writes anything. The message for a line outside any heading in the unreleased section SHALL name every accepted heading, including `### Development`. The assembly SHALL count the unreleased section's entries that the generated marker region does not own, before and after the rewrite, and SHALL refuse the write, naming both counts, when they differ, so a write never carries fewer entries than it read.
 
-`--check` SHALL accept an optional `--tag <tag>`, valid only with `--check`, which SHALL additionally require, for `<version>` being the tag with its leading `v` removed, that the first level-2 heading below `## [Unreleased]` in `CHANGELOG.md` is exactly `## [<version>] - <YYYY-MM-DD>` with an exactly dashed and calendar-valid date, and that `<Version>` in `Directory.Build.props` is `<version>`. A tag without its leading `v` SHALL be refused by name. Each failure SHALL print what the check expected and what it found, and one run SHALL report every failure it finds. The Release workflow SHALL run `scripts/changelog-assemble --check --tag <tag>` at the tag, before anything is published.
+`--check` SHALL accept an optional `--strict`, valid only with `--check`, which SHALL enable the assembled comparison that fails when a fragment is left over. `--check` SHALL accept an optional `--tag <tag>`, valid only with `--check`, which SHALL additionally require, for `<version>` being the tag with its leading `v` removed, that the first level-2 heading below `## [Unreleased]` in `CHANGELOG.md` is exactly `## [<version>] - <YYYY-MM-DD>` with an exactly dashed and calendar-valid date, and that `<Version>` in `Directory.Build.props` is `<version>`. A tag without its leading `v` SHALL be refused by name. Each failure SHALL print what the check expected and what it found, and one run SHALL report every failure it finds. The Release workflow SHALL run `scripts/changelog-assemble --check --strict --tag <tag>` at the tag, before anything is published, and the release path that runs the assembler on a tree that edits `CHANGELOG.md` SHALL pass `--strict` so a fragment left over fails the run.
 
 The script SHALL provide a `--self-test` mode that reads no tree, exits non-zero when a case fails and names the failing case, and proves at least that a `../` link is rewritten for the root, that a link inside `changes/` is rewritten into `changes/`, that an anchor and a URL are carried as written, and that a link leaving the repository is refused with a message naming the fragment, the link and the resolved path.
+
+#### Scenario: A fragment-only pull request passes the check
+
+- **GIVEN** a tree whose only change is a new, valid `changes/1234.md` and whose `CHANGELOG.md` does not carry its entry
+- **WHEN** `scripts/changelog-assemble --check` runs
+- **THEN** it passes, and `CHANGELOG.md` is unchanged
 
 #### Scenario: A missing fragment fails the check
 
 - **GIVEN** a tree with `changes/1234.md` whose entry is absent from `CHANGELOG.md`
-- **WHEN** `scripts/changelog-assemble --check` runs
+- **WHEN** `scripts/changelog-assemble --check --strict` runs
 - **THEN** it fails naming the fragment
+
+#### Scenario: The strict check passes when no fragment is left over
+
+- **GIVEN** a tree whose fragments were assembled by `--write`, or a tree with no fragments
+- **WHEN** `scripts/changelog-assemble --check --strict` runs
+- **THEN** it passes
+
+#### Scenario: The strict option is a check-only option
+
+- **GIVEN** a tree with `--write` or `--release` and `--strict`
+- **WHEN** the script runs
+- **THEN** it exits with a usage error and writes nothing
 
 #### Scenario: Write makes the check pass
 
@@ -345,6 +363,12 @@ The script SHALL provide a `--self-test` mode that reads no tree, exits non-zero
 - **GIVEN** an assembled tree
 - **WHEN** `scripts/changelog-assemble --write` runs a second time
 - **THEN** the file's bytes are unchanged
+
+#### Scenario: A fragment without a reference fails the check naming the file
+
+- **GIVEN** `changes/1234.md` whose bullet ends without a pull-request reference
+- **WHEN** `scripts/changelog-assemble --check` runs
+- **THEN** it fails naming `changes/1234.md` and the reference rule
 
 #### Scenario: A repeated heading in one version section fails by name
 
@@ -403,7 +427,7 @@ The script SHALL provide a `--self-test` mode that reads no tree, exits non-zero
 #### Scenario: Release leaves the check passing
 
 - **GIVEN** a tree released by `--release <version>`
-- **WHEN** `--check` runs
+- **WHEN** `--check --strict` runs
 - **THEN** it passes, because the promoted section is no longer part of the unreleased section
 
 #### Scenario: A correct tag passes the version heading check

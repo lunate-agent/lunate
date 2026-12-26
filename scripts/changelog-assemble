@@ -7,9 +7,10 @@ inside a marker pair at the top of their heading, so text a person wrote in the 
 its place and is never rewritten.
 
 Usage:
-    changelog-assemble --check [--tag <tag>]
-                                    # fail when CHANGELOG.md is not what the fragments produce;
-                                    # with --tag, also prove the tag's release heading and version
+    changelog-assemble --check [--strict] [--tag <tag>]
+                                    # validate the fragments; --strict also fails when CHANGELOG.md
+                                    # is not what the fragments produce; with --tag, also prove the
+                                    # tag's release heading and version
     changelog-assemble --write      # rewrite the unreleased section from the fragments
     changelog-assemble --release <version> [--date YYYY-MM-DD]
                                     # do the whole release pull request edit in one run
@@ -758,6 +759,11 @@ def main() -> int:
         help="prove the fragment link rewrite and its refusal, reading no tree",
     )
     parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="with --check, fail when CHANGELOG.md does not carry the fragments",
+    )
+    parser.add_argument(
         "--tag",
         help="the release tag, e.g. v0.4.0; only with --check",
     )
@@ -787,6 +793,8 @@ def main() -> int:
 
     if arguments.tag is not None and not arguments.check:
         parser.error("--tag is only valid with --check")
+    if arguments.strict and not arguments.check:
+        parser.error("--strict is only valid with --check")
 
     root = arguments.root.resolve()
     changelog = root / "CHANGELOG.md"
@@ -829,6 +837,16 @@ def main() -> int:
         if expected != current:
             write_text(changelog, expected)
         print("changelog-assemble: wrote CHANGELOG.md")
+        return 0
+
+    if not arguments.strict:
+        if arguments.tag is None:
+            print("changelog-assemble: fragments are valid")
+        else:
+            print(
+                f"changelog-assemble: fragments are valid; CHANGELOG.md carries "
+                f"{arguments.tag}'s heading and {PROPS} its version"
+            )
         return 0
 
     if expected == current:

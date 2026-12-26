@@ -228,6 +228,11 @@ class TreeChecksScriptTests(unittest.TestCase):
             with self.subTest(check=name):
                 self.assertIn(name, text)
 
+    def test_the_release_changelog_check_is_strict(self) -> None:
+        text = text_of(SCRIPT)
+
+        self.assertIn('changelog-assemble --check --strict --tag "v${version}"', text)
+
 
 if __name__ == "__main__":
     unittest.main()
