@@ -38,6 +38,6 @@
 - [x] 4.1 Update `eval/README.md` with the signal-kill classification, evidence and gate behaviour.
 - [x] 4.2 Run the affected Python test classes with `python3 -m unittest` and the fast checks.
 - [x] 4.3 Write `changes/<pr>.md` under `### Fixed`.
-- [ ] 4.4 `openspec validate killed-arm-infrastructure-failure --strict`, then
+- [x] 4.4 `openspec validate killed-arm-infrastructure-failure --strict`, then
       `openspec validate --all --strict`.
-- [ ] 4.5 `openspec archive killed-arm-infrastructure-failure --yes` as the branch's last commit.
+- [x] 4.5 `openspec archive killed-arm-infrastructure-failure --yes` as the branch's last commit.
