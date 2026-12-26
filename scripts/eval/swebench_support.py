@@ -209,6 +209,8 @@ def check_usage(args: argparse.Namespace) -> None:
         fail("usage: --max-cost must be a positive amount of US dollars")
     if args.max_time is not None and args.max_time <= 0:
         fail("usage: --max-time must be a positive number of seconds")
+    if args.max_steps is not None and args.max_steps <= 0:
+        fail("usage: --max-steps must be a positive integer")
     if args.max_workers <= 0:
         fail("usage: --max-workers must be at least 1")
     if args.lunate_home:

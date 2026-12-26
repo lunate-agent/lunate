@@ -93,6 +93,7 @@ the selected official records, so the evaluation sees exactly the instances that
 | `--timeout <seconds>` | Container and official test timeout (default `1800`). |
 | `--max-cost <usd>` | Pass `--max-cost` to Lunate inside the container so one instance cannot spend past this amount. |
 | `--max-time <seconds>` | Pass `--max-time` to Lunate inside the container so one instance cannot run past this wall clock. |
+| `--max-steps <n>` | Pass `--max-steps` to Lunate inside the container so one run cannot exceed `n` model calls. |
 | `--lunate-home <dir>` | Copy `<dir>/settings.json` and `<dir>/providers.json`, plus an optional `<dir>/models.json` user catalog, into the run's `LUNATE_HOME`, so an arm can enable optional tools and bind usages. Credentials stay environment-only. |
 | `--framing <path>` | Prompt template whose text wraps the instance's problem statement, which replaces its `{{problem_statement}}` placeholder. HTML comments are stripped, so the template's equivalence note is not sent to the model. Without it the prompt is the bare issue text, exactly as before. A missing file or a template without the placeholder is a usage error before any container starts. |
 | `--tools <list>` | Comma-separated tool names passed to Lunate's own `--tools` selection inside the image, so the arm runs with exactly that tool set. Without it Lunate composes its full set. |
@@ -107,7 +108,7 @@ Each run writes `eval/runs/swebench/<run-id>/`:
 
 | Path | Contents |
 | --- | --- |
-| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, forwarded environment variable *names*, per-instance exit code, relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, an `infraFailure` when the instance hit a provider billing/auth wall or ended with no session (`kind: "no_session"`), official evaluation command and exit code, redaction count, and the selection's own provider `infraFailure`. |
+| `run.json` | Run id, model, dataset, the framing file and tool selection the instance ran with, the shared step ceiling `maxSteps`, forwarded environment variable *names*, per-instance exit code, relative artifact paths, the build each instance ran as `lunateVersion`, a collector failure and its traceback when the patch collector failed, an `infraFailure` when the instance hit a provider billing/auth wall or ended with no session (`kind: "no_session"`), official evaluation command and exit code, redaction count, and the selection's own provider `infraFailure`. |
 | `predictions.jsonl` | The official prediction schema: `instance_id`, `model_name_or_path`, `model_patch`. |
 | `dataset.json` | The selected official instance records, passed to the official evaluation. |
 | `evaluation.log` | Combined stdout/stderr of the official harness. |
@@ -203,11 +204,13 @@ harness collects the working-tree diff itself, so the baseline's stop is stated 
 adapter substitutes the issue for the file's `{{problem_statement}}`; a template without that
 placeholder is refused, because its prompt would drop the issue.
 
-The arms are data in `eval/swebench/run.json`: each names its `tool` (`lunate` or `mini-swe-agent`),
-its `tier`, its model id and the credential variable that serves it, and a Lunate arm names
-`semanticSearch` (`on` or `off`). A Lunate arm may also name its `framing` — a path relative to the
-definition — and its `tools`, the exact list it gives the product's own `--tools` flag; a
-`mini-swe-agent` arm may name neither, because those are Lunate's prompt and Lunate's flag. An `on`
+The arms are data in `eval/swebench/run.json`: each names its `tool` (`lunate`, `mini-swe-agent`
+or `freehand`), its `tier`, its model id and the credential variable that serves it, and a Lunate
+arm names `semanticSearch` (`on` or `off`). A Lunate arm may also name its `framing` — a path
+relative to the definition — its `tools`, the exact list it gives the product's own `--tools`
+flag, and its `promptClass` (`frontier`, `standard` or `small`), which writes the class into a
+prepared home's chat profile; a baseline arm may name none of them, because those are Lunate's
+prompt, flag and profile setting. An `on`
 arm also names the embeddings model and that model's credential (`OPENROUTER_API_KEY` for
 `openrouter/openai/text-embedding-3-small`); an `off` arm names neither, and a `mini-swe-agent` arm
 cannot enable a Lunate tool. The definition loader refuses a malformed arm instead of skipping it, a
@@ -556,6 +559,34 @@ The current run definition is pinned in `eval/swebench/`:
 | `local.json` | The local-model arm's definition: the Wall-E Lemonade endpoint (`openai-chat`), the `openai/qwen4` model id, the declared context window, no credential, and the 100-instance sample under one cap. |
 | `mini-swe-agent.yaml` | The `x-opencode-session` header the arm pins, so the OpenCode Go gateway sees the run's own session id rather than one LiteLLM generates. |
 | `freehand.json` | The FreeHand baseline arm's committed config, pinned to commit `e4bfb390e25f8eba3b4c84c55d342aa4ec1b617c` (v0.1.6), with `provider: "openai-chat"` and the opencode-go OpenAI-compatible `api_base`. |
+| `m1.json` | The M1 run definition over the committed 100-instance `instances.txt`: eight arms — Lunate base, Lunate `small`-class overlay, mini-swe-agent and FreeHand, each on `opencode-go/gpt-6-luna` and the budget model `opencode-go/deepseek-v4.1-flash` — under one shared `limits` block (50-step ceiling, $7.50 cost cap, 1800s wall limit and instance timeout). |
+
+### The M1 run definition
+
+`eval/swebench/m1.json` declares every arm M1 (#1214) measures over `eval/swebench/instances.txt`
+(the committed 100): Lunate base, Lunate with the product's `small`-class overlay,
+`mini-swe-agent` and FreeHand, each on `opencode-go/gpt-6-luna` and on the budget model
+`opencode-go/deepseek-v4.1-flash`. Run all eight arms and merge the summary with:
+
+```bash
+python3 scripts/eval/swebench_run.py --config eval/swebench/m1.json --arm all \
+  --lunate-bin artifacts/linux-x64/lunate --run-id <run-id>
+```
+
+The `limits` block states the one limit set every arm resolves: `maxSteps: 50`, `maxCostUsd: 7.5`,
+`maxTimeSeconds: 1800` and `instanceTimeoutSeconds: 1800`. The step ceiling reaches Lunate as
+`--max-steps`, `mini-swe-agent` as `agent.step_limit`, and FreeHand as its effective `max_turns`
+— overriding any value in the pin or upstream default (such as 1000), so an arm cannot measure a
+larger step budget than the one it is compared against. Existing definitions keep their top-level
+`instanceTimeoutSeconds` and `baseline.stepLimit`/`costLimitUsd` fallbacks.
+
+A Lunate arm may name `promptClass` (`frontier`, `standard` or `small`). The orchestrator writes
+that class into the arm's prepared home as `profiles.bench-chat.promptClass` with `usages.chat`
+bound to the profile, so the `small` overlay is the product's own prompt setting and not a
+harness framing or hint: the `lunate-small-class-*` arms differ from their base counterparts in
+nothing else. The class travels in the arm summary and each instance row beside `framing` and
+`printOverlay`. Both FreeHand arms take their commit and version from the single pin in
+`eval/swebench/freehand.json`; `m1.json` carries no duplicate copy of either.
 
 The committed `summary.json` and `summary.md` are the record of the five-instance run
 `rerun-624-bosgame-2` made under the previous definition; that definition is kept with its evidence

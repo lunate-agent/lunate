@@ -27,6 +27,7 @@ from swebench_run_support import (
     arm_chat_model,
     arm_credentials,
     arm_id,
+    arm_limits,
     elapsed_seconds,
     evidence_path,
     load_models,
@@ -98,10 +99,11 @@ def freehand_config_for(definition: dict, model: dict, remaining: float) -> dict
     )
     if api_base:
         config["api_base"] = api_base
-    baseline = definition.get("baseline") or {}
-    if baseline.get("stepLimit") is not None:
-        config["max_turns"] = int(baseline["stepLimit"])
-    cost_limit = min(float(baseline.get("costLimitUsd") or remaining), remaining)
+    limits = arm_limits(definition, model)
+    # The shared step ceiling always wins over the pin: an arm allowed its pin's larger ceiling
+    # would measure the ceiling rather than the agent it is compared against.
+    config["max_turns"] = int(limits["maxSteps"])
+    cost_limit = min(float(limits["maxCostUsd"]), remaining)
     if cost_limit > 0:
         config["max_cost_usd"] = round(cost_limit, 4)
     return config
@@ -439,6 +441,7 @@ def run_freehand_instance(
     )
     log = work_root / "logs" / f"freehand-{arm_id(model)}-{safe(instance_id)}.log"
     docker = definition.get("_docker") or "docker"
+    limits = arm_limits(definition, model)
     command = freehand_command(definition, instance_id, model, run_dir, session_dir, image)
     try:
         result = run_command(
@@ -446,7 +449,7 @@ def run_freehand_instance(
             cwd=baseline_root,
             env=os.environ.copy(),
             log=log,
-            timeout=definition.get("instanceTimeoutSeconds"),
+            timeout=limits["instanceTimeoutSeconds"],
         )
     except subprocess.TimeoutExpired:
         name = container_name(instance_id, f"freehand-{arm_id(model)}")
@@ -497,7 +500,7 @@ def run_freehand_instance(
         "--run_id",
         run_id,
         "--timeout",
-        str(definition["instanceTimeoutSeconds"]),
+        str(limits["instanceTimeoutSeconds"]),
     ]
     eval_log = work_root / "logs" / f"freehand-eval-{arm_id(model)}-{safe(instance_id)}.log"
     eval_result = run_command(

@@ -77,6 +77,7 @@ git ls-files --others --exclude-standard > /lunate-run/baseline-untracked.txt 2>
 args=(-p --json --yolo --model "$LUNATE_MODEL")
 if [ -n "${LUNATE_MAX_COST:-}" ]; then args+=(--max-cost "$LUNATE_MAX_COST"); fi
 if [ -n "${LUNATE_MAX_TIME:-}" ]; then args+=(--max-time "$LUNATE_MAX_TIME"); fi
+if [ -n "${LUNATE_MAX_STEPS:-}" ]; then args+=(--max-steps "$LUNATE_MAX_STEPS"); fi
 if [ -n "${LUNATE_TOOLS:-}" ]; then args+=(--tools "$LUNATE_TOOLS"); fi
 /opt/lunate/lunate "${args[@]}" "$(cat /lunate-run/prompt.md)" \\
     > /lunate-run/trajectory.jsonl 2> /lunate-run/lunate.log
@@ -180,6 +181,8 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
         command += ["--env", f"LUNATE_MAX_COST={args.max_cost}"]
     if args.max_time is not None:
         command += ["--env", f"LUNATE_MAX_TIME={args.max_time}"]
+    if args.max_steps is not None:
+        command += ["--env", f"LUNATE_MAX_STEPS={args.max_steps}"]
     if args.tools is not None:
         command += ["--env", f"LUNATE_TOOLS={args.tools}"]
     for variable in forwarded:
