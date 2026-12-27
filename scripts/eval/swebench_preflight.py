@@ -166,8 +166,8 @@ def run_preflight(args, instance: dict, run_dir: Path, forwarded: dict[str, str]
     ensure_image(args, image, run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "preflight.sh").write_text(CONTAINER_SCRIPT, encoding="utf-8", newline="\n")
-    name = preflight_container_name(instance_id, args.run_id)
-    run_name = container_name(instance_id, args.run_id)
+    name = preflight_container_name(instance_id, args.arm, args.model)
+    run_name = container_name(instance_id, args.arm, args.model)
     started = utc_now()
     if name == run_name:
         conflict = (

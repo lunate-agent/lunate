@@ -438,5 +438,56 @@ class SwebenchPromptClassHomeTests(unittest.TestCase):
         )
 
 
+class SwebenchContainerNameTests(unittest.TestCase):
+    """Every arm and instance of the committed sample computes a distinct container name."""
+
+    def test_the_committed_sample_and_every_m1_arm_compute_unique_names_within_the_limit(self) -> None:
+        from swebench_execution import CONTAINER_NAME_LIMIT, container_name
+
+        definition = m1_definition()
+        instances = load_subset(EVAL / definition["instancesFile"])
+        arms = expected_arms()
+
+        names: dict[str, str] = {}
+        for arm_name in arms:
+            model = next(
+                arm for arm in definition["models"] if arm_id(arm) == arm_name
+            )
+            for instance_id in instances:
+                key = f"{arm_name} \0 {instance_id}"
+                name = container_name(
+                    instance_id, arm_name, arm_chat_model(model)
+                )
+                self.assertLessEqual(len(name), CONTAINER_NAME_LIMIT, key)
+                self.assertNotIn(name, names, f"{key} collides with {names.get(name, '')}")
+                names[name] = key
+
+    def test_the_recorded_long_instance_arm_pair_is_distinct(self) -> None:
+        from swebench_execution import container_name
+
+        instance_id = "matplotlib__matplotlib-20488"
+        model = "opencode-go/gpt-6-luna"
+        lunate = container_name(
+            instance_id, "lunate-small-class-gpt-6-luna", model
+        )
+        freehand = container_name(instance_id, "freehand-gpt-6-luna", model)
+
+        self.assertNotEqual(lunate, freehand)
+
+    def test_a_name_is_stable_for_the_same_instance_arm_and_model(self) -> None:
+        from swebench_execution import container_name
+
+        arguments = (
+            "matplotlib__matplotlib-20488",
+            "lunate-small-class-gpt-6-luna",
+            "opencode-go/gpt-6-luna",
+        )
+
+        self.assertEqual(
+            container_name(*arguments),
+            container_name(*arguments),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

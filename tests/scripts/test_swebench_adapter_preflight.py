@@ -375,7 +375,7 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
 
         instance_id = "alpha__one-1"
         run_id = "run-preflight-collision"
-        run_name = container_name(instance_id, run_id)
+        run_name = container_name(instance_id, run_id, "example/model")
         run_dir = self.output / run_id / "preflight" / instance_id
         args = mock.Mock(
             docker=str(self.docker),
@@ -384,6 +384,7 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
             keep=True,
             timeout=5,
             run_id=run_id,
+            arm=run_id,
         )
         with mock.patch.object(
             swebench_preflight, "preflight_container_name", return_value=run_name
@@ -402,7 +403,7 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
     def test_a_preflight_container_owned_by_another_run_is_left_untouched(self) -> None:
         home = self.on_home()
         run_id = "run-preflight-live"
-        name = preflight_container_name("alpha__one-1", run_id)
+        name = preflight_container_name("alpha__one-1", run_id, "example/model")
         calls = self.tmp / "docker-calls.jsonl"
 
         result = self.run_adapter(
@@ -516,7 +517,9 @@ class SwebenchAdapterPreflightTests(AdapterTestCase):
         kills = [entry for entry in entries if entry["kind"] == "kill"]
         self.assertEqual(["created-container-id"], [entry["arg"] for entry in kills])
         self.assertEqual([], [entry for entry in entries if entry["kind"] == "rm"])
-        name = preflight_container_name("alpha__one-1", "run-preflight-timeout")
+        name = preflight_container_name(
+            "alpha__one-1", "run-preflight-timeout", "example/model"
+        )
         self.assertNotIn(name, [entry["arg"] for entry in kills])
         report = json.loads(
             (

@@ -3438,7 +3438,6 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
     def test_a_stale_container_name_is_reported_with_its_id_before_the_run_starts(self) -> None:
         from swebench_execution import container_name
         from swebench_run_support import arm_id
-        from swebench_process import safe
 
         instances = ["alpha__one-1", "beta__two-2"]
         with tempfile.TemporaryDirectory() as directory:
@@ -3446,7 +3445,7 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
             config = self.write_run(root, instances)
             (root / "lunate").write_bytes(b"x")
             model = {"tier": "budget", "id": "opencode-go/deepseek-v4.1-flash", "credential": "KEY"}
-            stale_name = container_name("alpha__one-1", f"{arm_id(model)}-{safe('alpha__one-1')}")
+            stale_name = container_name("alpha__one-1", arm_id(model), arm_chat_model(model))
             docker = self.fake_docker(root, {stale_name: "0082e79f1f98592d09e"})
             calls: list[str] = []
 
@@ -3542,18 +3541,17 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
         for model in models:
             arm = arm_id(model)
             tool = arm_tool(model)
+            model_id = arm_chat_model(model)
             for instance_id in instances:
-                run_name = run_container_name(instance_id, arm, tool)
+                run_name = run_container_name(instance_id, arm, model_id)
                 names.append(run_name)
                 run_names.append(run_name)
                 if tool == "lunate" and semantic_search_enabled(model):
-                    preflight = preflight_container_name(
-                        instance_id, f"{arm}-{safe(instance_id)}"
-                    )
+                    preflight = preflight_container_name(instance_id, arm, model_id)
                     names.append(preflight)
                     preflight_names.append(preflight)
                     self.assertNotEqual(
-                        container_name(instance_id, f"{arm}-{safe(instance_id)}"),
+                        container_name(instance_id, arm, model_id),
                         preflight,
                     )
 
@@ -3570,10 +3568,10 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = self.on_run(root, instances)
+            models = json.loads(config.read_text(encoding="utf-8"))["models"]
+            model_id = arm_chat_model(next(item for item in models if arm_id(item) == arm))
             (root / "lunate").write_bytes(b"x")
-            preflight_name = preflight_container_name(
-                instances[0], f"{arm}-{safe(instances[0])}"
-            )
+            preflight_name = preflight_container_name(instances[0], arm, model_id)
             docker = self.fake_docker(root, {preflight_name: "other-live-run-id"})
             calls: list[str] = []
 
@@ -3615,8 +3613,10 @@ class SwebenchRunContainerPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             config = self.on_run(root, instances)
+            models = json.loads(config.read_text(encoding="utf-8"))["models"]
+            model_id = arm_chat_model(next(item for item in models if arm_id(item) == arm))
             (root / "lunate").write_bytes(b"x")
-            run_name = container_name(instances[0], f"{arm}-{safe(instances[0])}")
+            run_name = container_name(instances[0], arm, model_id)
             docker = self.fake_docker(root, {})
             calls: list[str] = []
 

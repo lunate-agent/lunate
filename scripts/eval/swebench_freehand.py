@@ -341,7 +341,7 @@ def freehand_command(
 ) -> list[str]:
     """The container-only launcher: FreeHand never runs on the host."""
     docker = definition.get("_docker") or "docker"
-    name = container_name(instance_id, f"freehand-{arm_id(model)}")
+    name = container_name(instance_id, arm_id(model), arm_chat_model(model))
     command = [
         docker,
         "run",
@@ -667,7 +667,7 @@ def run_freehand_instance(
             timeout=limits["instanceTimeoutSeconds"],
         )
     except subprocess.TimeoutExpired:
-        name = container_name(instance_id, f"freehand-{arm_id(model)}")
+        name = container_name(instance_id, arm_id(model), arm_chat_model(model))
         run_command(
             [docker, "kill", name],
             cwd=baseline_root,

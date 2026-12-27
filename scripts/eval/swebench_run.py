@@ -508,6 +508,8 @@ def adapter_command(
         str(output_dir),
         "--run-id",
         f"{arm_id(model)}-{safe(instance_id)}",
+        "--arm",
+        arm_id(model),
         "--evaluate",
         "always",
         "--max-cost",
