@@ -6,6 +6,7 @@ invokes ``swebench.harness.run_evaluation``. It contains no scoring logic.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import subprocess
@@ -111,27 +112,47 @@ def ensure_image(args, image: str, run_dir: Path) -> None:
 
 
 CONTAINER_NAME_LIMIT = 63
+CONTAINER_HASH_LENGTH = 10
+RUN_CONTAINER_PREFIX = "lunate-swebench-"
+PREFLIGHT_CONTAINER_PREFIX = "lunate-preflight-"
 
 
-def container_name(instance_id: str, run_id: str) -> str:
+def _container_digest(instance_id: str, arm: str, model: str) -> str:
+    """Fixed-width identity of an invocation's (instance, arm, model), always retained."""
+    identity = "\0".join((str(instance_id), str(arm), str(model))).encode("utf-8")
+    return hashlib.sha256(identity).hexdigest()[:CONTAINER_HASH_LENGTH]
+
+
+def _named_container(
+    prefix: str, instance_id: str, arm: str, model: str
+) -> str:
+    """A readable instance head plus an identity hash the 63-character cap cannot cut."""
     safe = "".join(
         character if character.isalnum() or character in "_.-" else "_" for character in instance_id
     )
-    name = f"lunate-swebench-{safe}-{run_id}"
-    return name[:CONTAINER_NAME_LIMIT]
+    digest = _container_digest(instance_id, arm, model)
+    head_room = CONTAINER_NAME_LIMIT - len(prefix) - 1 - len(digest)
+    return f"{prefix}{safe[:head_room]}-{digest}"
 
 
-def preflight_container_name(instance_id: str, run_id: str) -> str:
+def container_name(instance_id: str, arm: str, model: str) -> str:
+    """The sample container name for one instance, arm and model.
+
+    The readable instance head stays at the front for recognition in ``podman ps``; the
+    fixed-width hash of the full instance, arm and model sits after it where truncation cannot
+    reach, so no two arms of an invocation compute the same name at the cap.
+    """
+    return _named_container(RUN_CONTAINER_PREFIX, instance_id, arm, model)
+
+
+def preflight_container_name(instance_id: str, arm: str, model: str) -> str:
     """The semantic-search pre-flight container name, distinct after truncation.
 
     The prefix differs from ``container_name``'s within the retained portion, so no truncation of
-    a pre-flight name can equal a truncated sample container name whatever the instance or run id.
+    a pre-flight name can equal a truncated sample container name whatever the instance, arm or
+    model.
     """
-    safe = "".join(
-        character if character.isalnum() or character in "_.-" else "_" for character in instance_id
-    )
-    name = f"lunate-preflight-{safe}-{run_id}"
-    return name[:CONTAINER_NAME_LIMIT]
+    return _named_container(PREFLIGHT_CONTAINER_PREFIX, instance_id, arm, model)
 
 
 def load_framing(path: Path) -> str:
@@ -173,7 +194,7 @@ def run_instance(args, instance: dict, run_dir: Path, forwarded: dict[str, str])
     )
     (run_dir / "run.sh").write_text(CONTAINER_SCRIPT, encoding="utf-8", newline="\n")
     (run_dir / "collect_patch.py").write_text(PATCH_COLLECTOR, encoding="utf-8", newline="\n")
-    name = container_name(instance_id, args.run_id)
+    name = container_name(instance_id, args.arm, args.model)
     run_command([args.docker, "rm", "-f", name], timeout=60)
     command = [args.docker, "run"]
     if not args.keep:

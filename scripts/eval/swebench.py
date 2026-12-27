@@ -116,6 +116,11 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument("--run-id", metavar="ID", help="run directory name (default: a UTC timestamp)")
     parser.add_argument(
+        "--arm",
+        metavar="ID",
+        help="arm identity used in the container name (default: the run id)",
+    )
+    parser.add_argument(
         "--evaluate",
         choices=("auto", "always", "never"),
         help="evaluation mode; auto outside --dry-run, never inside it",
@@ -271,6 +276,7 @@ def execute(args: argparse.Namespace) -> int:
     )
     run_id = args.run_id or "swebench-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     args.run_id = run_id
+    args.arm = args.arm or run_id
     home = Path(args.lunate_home) if args.lunate_home else None
     # the home's own credential references come too: its provider is not the chat model's, and a
     # missing one leaves usages.embeddings un-bindable, so the on arm's startup refuses (#1035).

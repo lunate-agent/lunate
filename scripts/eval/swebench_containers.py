@@ -1,7 +1,7 @@
 """The container-name pre-flight: detect a stale sample container before the run starts.
 
-An instance container's name is derived from its instance id and the adapter run id, so a
-container left behind by an earlier run has the same name the next run will ask for. Docker only
+An instance container's name is derived from its instance id, arm and model, so a container
+left behind by an earlier run has the same name the next run will ask for. Docker only
 reports that collision when the sample tries to start it; this check inspects every computed name
 — each arm's run container and each semantic-search pre-flight container — before the first
 instance and reports the stale name with its container id. It is report-only: it never removes,
@@ -18,7 +18,12 @@ from pathlib import Path
 
 from swebench_execution import container_name, preflight_container_name
 from swebench_process import run_command, safe
-from swebench_run_support import arm_id, arm_tool, semantic_search_enabled
+from swebench_run_support import (
+    arm_chat_model,
+    arm_id,
+    arm_tool,
+    semantic_search_enabled,
+)
 
 ABSENT_MARKERS = ("no such container", "no such object", "no such image")
 
@@ -31,11 +36,9 @@ def container_preflight_path(work_root: Path) -> Path:
     return work_root / "preflight" / "containers" / "containers.json"
 
 
-def run_container_name(instance_id: str, arm: str, tool: str) -> str:
+def run_container_name(instance_id: str, arm: str, model: str) -> str:
     """The container name the run itself asks the engine for."""
-    if tool == "freehand":
-        return container_name(instance_id, f"freehand-{arm}")
-    return container_name(instance_id, f"{arm}-{safe(instance_id)}")
+    return container_name(instance_id, arm, model)
 
 
 def container_checks(subset: list[str], models: list[dict]) -> list[dict]:
@@ -46,13 +49,14 @@ def container_checks(subset: list[str], models: list[dict]) -> list[dict]:
         tool = arm_tool(model)
         if tool not in ("lunate", "freehand"):
             continue
+        model_id = arm_chat_model(model)
         for instance_id in subset:
             checks.append(
                 {
                     "kind": "run",
                     "arm": arm,
                     "instanceId": instance_id,
-                    "name": run_container_name(instance_id, arm, tool),
+                    "name": run_container_name(instance_id, arm, model_id),
                 }
             )
         if tool == "lunate" and semantic_search_enabled(model) and subset:
@@ -63,9 +67,7 @@ def container_checks(subset: list[str], models: list[dict]) -> list[dict]:
                     "kind": "preflight",
                     "arm": arm,
                     "instanceId": instance_id,
-                    "name": preflight_container_name(
-                        instance_id, f"{arm}-{safe(instance_id)}"
-                    ),
+                    "name": preflight_container_name(instance_id, arm, model_id),
                 }
             )
     return checks
